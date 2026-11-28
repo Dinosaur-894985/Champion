@@ -147,8 +147,11 @@ func _menu_has(hud, choice: String) -> bool:
 	var cb := func(c: String): got.append(c)
 	hud.menu_choice.disconnect(_game._on_menu_choice)   # 진짜로 열리지는 않게
 	hud.menu_choice.connect(cb)
-	for b in hud._menu_buttons.get_children():
-		if b is Button and b.text.begins_with("설정"):
+	var buttons: Array = hud._menu_buttons.find_children("*", "Button", true, false)
+	if hud._menu_kind == "start":
+		buttons.append(hud._start.settings_button)   # 처음 화면은 오른쪽 위
+	for b in buttons:
+		if b is Button and not b.is_queued_for_deletion() and b.text.begins_with("설정"):
 			b.pressed.emit()
 	hud.menu_choice.disconnect(cb)
 	hud.menu_choice.connect(_game._on_menu_choice)
