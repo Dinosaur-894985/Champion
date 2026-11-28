@@ -7,6 +7,7 @@ const FONT := preload("res://fonts/NanumGothic-Bold.ttf")
 const BUILD_EDITOR := preload("res://scripts/ui/build_editor.gd")
 const DIR_INDICATOR := preload("res://scripts/ui/dir_indicator.gd")
 const SETTINGS_MENU := preload("res://scripts/ui/settings_menu.gd")
+const START_SCREEN := preload("res://scripts/ui/start_screen.gd")
 
 ## '뒤로' 를 누르면 돌아갈 메뉴 (start / pause / win / lose)
 var menu_return := "start"
@@ -43,6 +44,8 @@ var _overlay: Control
 var _menu_title: Label
 var _menu_sub: Label
 var _menu_buttons: VBoxContainer
+var _menu_box: VBoxContainer     # 보통 메뉴에서 버튼 줄이 들어가는 곳
+var _start: Control              # 처음 화면 (scripts/ui/start_screen.gd)
 var _pulse := 0.0
 var _damage_flash := 0.0
 var _low_hp := false
@@ -251,6 +254,10 @@ func _ready() -> void:
 
 	_overlay = _make_overlay()
 	_root.add_child(_overlay)
+	_start = START_SCREEN.new()
+	_start.visible = false
+	_start.choice.connect(func(c: String): menu_choice.emit(c))
+	_root.add_child(_start)
 	set_mode("practice")
 
 
@@ -301,6 +308,7 @@ func _make_overlay() -> Control:
 	box.alignment = BoxContainer.ALIGNMENT_CENTER
 	box.add_theme_constant_override("separation", 14)
 	center.add_child(box)
+	_menu_box = box
 	_menu_title = Label.new()
 	_menu_title.add_theme_font_size_override("font_size", 64)
 	_menu_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -326,6 +334,16 @@ func _add_button(text: String, choice: String, primary: bool = false, width: int
 	b.pressed.connect(func(): menu_choice.emit(choice))
 	# 누를 때 소리 (scripts/audio/audio.gd 가 버튼마다 자동으로 붙인다)
 	b.set_meta("sfx", "ui_back" if choice == "back" else ("ui_confirm" if primary else "ui_click"))
+	if _menu_kind == "start":
+		# 처음 화면: 비스듬한 큰 판, 줄마다 조금씩 어긋나게 (start_screen.stagger)
+		b.custom_minimum_size = Vector2(400, 60 if primary else 54)
+		b.add_theme_font_size_override("font_size", 24 if primary else 21)
+		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		START_SCREEN.style_button(b, "primary" if primary else "plain")
+		var m := MarginContainer.new()
+		m.add_child(b)
+		_menu_buttons.add_child(m)
+		return
 	_menu_buttons.add_child(b)
 
 
@@ -337,12 +355,14 @@ func show_menu(kind: String) -> void:
 	_menu_kind = kind
 	for c in _menu_buttons.get_children():
 		c.queue_free()
+	_use_start(kind == "start")
 	var my_build := _player.build.summary() if _player else ""
 	match kind:
 		"start":
-			_menu_title.text = "챔피언"
-			_menu_sub.text = "1대1 칼싸움"
-			_add_character_row()
+			# 왼쪽 버튼 줄, 오른쪽 내 캐릭터, 오른쪽 위 설정 (scripts/ui/start_screen.gd)
+			var slots := CharacterBuild.load_all_slots()
+			var active := CharacterBuild.active_slot() if Game.test_player_build == null else -1
+			_start.show_build(_player.build if _player else null, slots, active)
 			var first_time := not Tutorial.is_done()
 			if first_time:
 				# 처음 하는 사람: 튜토리얼을 맨 위에, 눈에 띄게
@@ -353,7 +373,6 @@ func show_menu(kind: String) -> void:
 			if not first_time:
 				_add_button("튜토리얼 (조작 배우기)", "tutorial")
 			_add_button("전적 (캐릭터 · 무기별 승률)", "records")
-			_add_button("설정 (감도 · 키 · 화질 · 소리)", "settings")
 		"pause":
 			_menu_title.text = "일시정지"
 			if _mode == "tutorial":
@@ -423,7 +442,9 @@ func show_menu(kind: String) -> void:
 			_add_button("뒤로", "back")
 	if kind in ["start", "pause", "win", "lose", "tutorial_done"] and not OS.has_feature("web"):
 		_add_button("게임 종료", "quit")
-	_overlay.visible = true
+	if kind == "start":
+		_start.stagger(_menu_buttons)
+	_overlay.visible = kind != "start"
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	get_tree().paused = true
 	if kind == "pause":
@@ -709,6 +730,23 @@ func cover(seconds: float) -> void:
 	tw.tween_callback(rect.queue_free)
 
 
+## 처음 화면을 켜고 끈다. 켜면 버튼 줄을 처음 화면 왼쪽으로 옮기고,
+## 잠시 뒤(경기장 준비가 끝난 뒤) 뒤에 가려진 경기장은 그리지 않는다 (컴퓨터 힘 아끼기)
+func _use_start(on: bool) -> void:
+	var holder: Node = _start.button_holder if on else _menu_box
+	if _menu_buttons.get_parent() != holder:
+		_menu_buttons.reparent(holder, false)
+		if not on:
+			_menu_box.move_child(_menu_buttons, -1)
+	_start.visible = on
+	if not on:
+		get_viewport().disable_3d = false
+		return
+	get_tree().create_timer(0.7, true).timeout.connect(func():
+		if is_instance_valid(_start) and _start.visible:
+			get_viewport().disable_3d = true)
+
+
 ## 메뉴에서 '뒤로'
 func go_back() -> void:
 	show_menu("opponent" if _menu_kind == "presets" else menu_return)
@@ -726,6 +764,7 @@ func menu_kind() -> String:
 func open_build_editor(b: CharacterBuild, slot := -1) -> void:
 	editor_from = _menu_kind if _menu_kind != "" else menu_return
 	_overlay.visible = false
+	_use_start(false)
 	_menu_kind = "build"
 	_editor = BUILD_EDITOR.new()
 	_editor.setup(b, slot)
@@ -779,6 +818,7 @@ func _on_editor_finished(saved: bool) -> void:
 
 func hide_menu() -> void:
 	_overlay.visible = false
+	_use_start(false)
 	_menu_kind = ""
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	get_tree().paused = false
@@ -800,7 +840,9 @@ func _unhandled_input(event: InputEvent) -> void:
 			_on_editor_finished(false)
 		elif _menu_kind == "settings" and _settings:
 			_settings.close_menu()
-		elif _menu_kind in ["opponent", "presets"]:
+		elif _menu_kind == "start":
+			open_settings()   # 처음 화면에서 Esc = 설정 (오른쪽 위 버튼과 같음)
+		elif _menu_kind in ["opponent", "presets", "records"]:
 			go_back()
 		elif _menu_kind == "pause":
 			hide_menu()

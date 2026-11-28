@@ -115,7 +115,7 @@ func _process(_delta: float) -> bool:
 			hud.menu_choice.disconnect(_game._on_menu_choice)
 			hud.menu_choice.connect(func(c: String): _choices.append(c))
 			_check("고른 캐릭터로 시작", _game.player.build.name == "번개 발" and _game.player.weapon == "daggers")
-			var texts := _button_texts(hud._menu_buttons)
+			var texts := _button_texts(hud._start)
 			_check("처음 화면 내 캐릭터 줄", "창잡이" in texts and "번개 발" in texts and "+ 새로 만들기" in texts, str(texts))
 		48:
 			_shot("r1_start")

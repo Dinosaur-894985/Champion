@@ -97,8 +97,8 @@ func _dummies() -> int:
 func _menu_has(choice: String) -> bool:
 	# 처음 화면을 다시 그려 보고 버튼이 있는지 본다
 	_game.hud.show_menu("start")
-	for b in _game.hud._menu_buttons.get_children():
-		if b is Button and not b.is_queued_for_deletion() and b.text.begins_with("튜토리얼"):
+	for b in _game.hud._menu_buttons.find_children("*", "Button", true, false):
+		if not b.is_queued_for_deletion() and not b.get_parent().is_queued_for_deletion() and b.text.begins_with("튜토리얼"):
 			return true
 	return false
 
