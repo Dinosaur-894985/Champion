@@ -57,7 +57,7 @@ func _fresh(slot: int) -> CharacterBuild:
 
 
 func _ready() -> void:
-	color = Color(0.03, 0.04, 0.06, 0.92)
+	color = Color(UiStyle.NAVY_DEEP, 0.95)
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var center := CenterContainer.new()
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -72,6 +72,7 @@ func _ready() -> void:
 	split.add_child(_make_preview())
 
 	var title := _label("캐릭터 만들기", 44)
+	title.add_theme_font_override("font", UiStyle.display())
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(title)
 	box.add_child(_slot_row())
@@ -580,6 +581,8 @@ func _button(text: String, cb: Callable, primary := false) -> Button:
 	b.text = text
 	b.custom_minimum_size = Vector2(200 if primary else 140, 50)
 	b.add_theme_font_size_override("font_size", 20 if primary else 17)
+	if primary:
+		b.theme_type_variation = "PrimaryButton"
 	b.pressed.connect(cb)
 	return b
 

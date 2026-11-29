@@ -81,7 +81,8 @@ func _ready() -> void:
 	left.alignment = BoxContainer.ALIGNMENT_CENTER
 	left.add_theme_constant_override("separation", 6)
 	add_child(left)
-	var title := _label("챔피언", 84, Color.WHITE)
+	var title := _label("챔피언", 96, Color.WHITE)
+	title.add_theme_font_override("font", UiStyle.display())
 	title.add_theme_color_override("font_outline_color", C_NAVY)
 	title.add_theme_constant_override("outline_size", 14)
 	left.add_child(title)
