@@ -510,7 +510,12 @@ func _on_part(key: String, step: int) -> void:
 	var n := CharacterBuild.STYLE_ORDER.size()
 	if key == "set":
 		_set_i = posmod(_set_i + step, n)
+		var mask := build.part("head")   # 한 벌을 바꿔도 고른 가면은 그대로
 		build.wear_set(CharacterBuild.STYLE_ORDER[_set_i])
+		build.parts["head"] = mask
+	elif key == "head":
+		var heads := FaceGear.ORDER
+		build.parts[key] = heads[posmod(heads.find(build.part(key)) + step, heads.size())]
 	else:
 		var i := CharacterBuild.STYLE_ORDER.find(build.part(key))
 		build.parts[key] = CharacterBuild.STYLE_ORDER[posmod(i + step, n)]
@@ -527,11 +532,11 @@ func _refresh_look() -> void:
 		var cur := int(build.get(key))
 		for i in _look_buttons[key].size():
 			(_look_buttons[key][i] as Button).set_pressed_no_signal(i == cur)
-	# 옷: 모든 부위가 같으면 그 한 벌 이름, 아니면 "섞어 입음"
-	var first := build.part("head")
+	# 옷: 가면 말고 모든 부위가 같으면 그 한 벌 이름, 아니면 "섞어 입음"
+	var first := build.part("torso")
 	var same := true
 	for p in CharacterBuild.PART_ORDER:
-		if build.part(p) != first:
+		if p != "head" and build.part(p) != first:
 			same = false
 		if _part_labels.has(p):
 			(_part_labels[p] as Label).text = build.part_name(p)

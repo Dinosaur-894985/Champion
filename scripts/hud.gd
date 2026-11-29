@@ -834,6 +834,11 @@ func _add_arena_row() -> void:
 		items.append([Arena.theme_name(t), "arena_" + t, t])
 	items.append(["랜덤", "arena_random", "random"])
 	_choice_row("경기장", items, Game.get_arena_choice(), 128)
+	var lays := []
+	for l in Arena.LAYOUT_ORDER:
+		lays.append([Arena.layout_name(l), "layout_" + l, l])
+	lays.append(["랜덤", "layout_random", "random"])
+	_choice_row("배치", lays, Game.get_layout_choice(), 128)
 
 
 ## [글자, 고르면 보낼 것, 값] 버튼 줄. now 와 값이 같은 버튼이 밝다.

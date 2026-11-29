@@ -24,15 +24,8 @@ func setup(pad_id: String, center: Vector3, to: Vector3, apex_y: float, mats: Di
 	apex = apex_y
 	var dir := Vector3(to.x - center.x, 0, to.z - center.z)
 	dir = dir.normalized() if dir.length() > 0.1 else Vector3.FORWARD
-	# 받침: 낮은 원판 (바닥 타일과 겹쳐 깜빡이지 않게 윗면을 조금 띄운다)
-	LowPoly.part(self, LowPoly.cyl(RADIUS + 0.25, RADIUS + 0.35, 0.14, 10), mats.navy, Vector3(0, 0.07, 0))
-	LowPoly.part(self, LowPoly.cyl(RADIUS, RADIUS, 0.04, 10), mats.teal, Vector3(0, 0.16, 0))
-	LowPoly.part(self, LowPoly.cyl(0.34, 0.34, 0.04, 8), mats.gold, Vector3(0, 0.19, 0))
-	# 날아갈 쪽을 가리키는 금색 화살표 두 개
-	var yaw := atan2(dir.x, dir.z)
-	for k in 2:
-		var arrow := LowPoly.part(self, LowPoly.prism(Vector3(0.6, 0.42, 0.03)), mats.gold,
-				dir * (0.45 + k * 0.38) + Vector3.UP * 0.2, Vector3(90, rad_to_deg(yaw), 0))
+	# 받침 모양은 배치마다 다르다 (ArenaDeco). 날아갈 쪽을 화살표가 가리킨다.
+	ArenaDeco.launch_pad(self, RADIUS, dir, mats)
 	# 솟구치는 바람: 반투명 고리가 위로 올라가며 사라진다 (움직이니 합치지 않는다)
 	for k in 3:
 		var g := MeshInstance3D.new()
@@ -46,7 +39,7 @@ func setup(pad_id: String, center: Vector3, to: Vector3, apex_y: float, mats: Di
 		gm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 		gm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 		gm.cull_mode = BaseMaterial3D.CULL_DISABLED
-		gm.albedo_color = Color(0.75, 1.0, 0.95, 0.0)
+		gm.albedo_color = ArenaDeco.gust_color(mats)
 		g.material_override = gm
 		g.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(g)

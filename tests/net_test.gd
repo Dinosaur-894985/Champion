@@ -70,12 +70,12 @@ func _initialize() -> void:
 				if t == "친구를 기다리는 중":
 					var f := FileAccess.open(_codefile, FileAccess.WRITE)
 					f.store_string(net.room_code))
-			net.host_room(b, {"arena": "sky", "wins": 2})
+			net.host_room(b, {"arena": "sky", "layout": "b", "wins": 2})
 		else:
 			net.status_changed.connect(func(t: String): print("NET guest status: %s" % t))
 		_my_build = b
 	elif _role == "host":
-		err = net.host_enet(b, {"arena": "sky", "wins": 2}, _port)
+		err = net.host_enet(b, {"arena": "sky", "layout": "b", "wins": 2}, _port)
 	else:
 		err = net.join_enet(b, "127.0.0.1", _port)
 	if err != OK:
@@ -99,6 +99,7 @@ func _process(_delta: float) -> bool:
 	var g = current_scene
 	if g is Game and g != _game:
 		_game = g
+		_layout_seen = g.arena.layout   # 방장이 고른 배치를 둘 다 쓰나
 		_on_new_round()
 	if _game == null or not is_instance_valid(_game):
 		return false
@@ -201,8 +202,13 @@ func _after_match() -> bool:
 	return false
 
 
+var _layout_seen := ""
+
+
 func _finish() -> void:
 	var net := Net.link()
+	if _layout_seen != "b":
+		_fail.append("layout %s, expected b (host setting)" % _layout_seen)
 	if not _weapon_ok:
 		_fail.append("remote build not received")
 	if _puppet_moved < 2.0:

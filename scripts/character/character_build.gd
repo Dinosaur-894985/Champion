@@ -81,11 +81,11 @@ const PRESET_LOOKS := {
 
 ## 옷과 장비: 부위마다 따로 고른다 (무기와 상관없다). 모양 이름은 BodyRig 가 그린다.
 const PART_ORDER := ["head", "torso", "arms", "legs", "feet"]
-const PART_LABELS := {"head": "모자", "torso": "몸통", "arms": "팔", "legs": "다리", "feet": "신발"}
+const PART_LABELS := {"head": "가면", "torso": "몸통", "arms": "팔", "legs": "다리", "feet": "신발"}
 const STYLE_ORDER := ["knight", "heavy", "rogue", "lancer", "monk", "shadow", "brawler"]
-## 부위마다 모양 이름 (STYLE_ORDER 순서)
+## 부위마다 모양 이름 (STYLE_ORDER 순서). 머리(가면)는 FaceGear.ORDER 에서 따로 고른다 (얼굴은 늘 가린다).
 const PART_NAMES := {
-	"head": ["맨머리", "어두운 두건", "색 두건", "수염", "짧게 깎은 머리", "검은 두건", "수염과 짧은 머리"],
+	"head": ["철가면", "기사 투구", "두건 복면", "바이저 헬멧", "나무 탈", "고글 방독면", "여우 탈"],
 	"torso": ["색 조끼", "어두운 조끼", "가벼운 조끼", "색 셔츠", "색 도복", "검은 조끼", "웃통 벗기"],
 	"arms": ["색 소매", "어깨 갑옷", "가죽 소매", "색 반소매", "무명 반소매", "검은 소매", "맨팔"],
 	"legs": ["색 바지", "어두운 바지", "가죽 바지", "색 헐렁바지", "무명 바지", "검은 바지", "넉넉한 바지"],
@@ -116,19 +116,30 @@ var parts := {"head": "knight", "torso": "knight", "arms": "knight", "legs": "kn
 
 
 ## 부위가 고른 모양 (없거나 틀리면 기사)
+## 머리는 가면 이름 (FaceGear.ORDER). 예전 저장값(옷 한 벌 이름)은 그에 맞는 가면으로 바꿔 읽는다.
 func part(p: String) -> String:
 	var v := str(parts.get(p, "knight"))
+	if p == "head":
+		return FaceGear.valid(v)
 	return v if v in STYLE_ORDER else "knight"
 
 
 func part_name(p: String) -> String:
+	if p == "head":
+		return FaceGear.label(part(p))
 	return PART_NAMES[p][STYLE_ORDER.find(part(p))]
+
+
+## 저장/온라인으로 받은 부위 값이 쓸 수 있는 값인가
+static func valid_part(p: String, v: String) -> bool:
+	return v in STYLE_ORDER or (p == "head" and FaceGear.INFO.has(v))
 
 
 ## 모든 부위를 한 벌로 맞춘다
 func wear_set(style: String) -> void:
 	for p in PART_ORDER:
 		parts[p] = style if style in STYLE_ORDER else "knight"
+	parts["head"] = FaceGear.FROM_STYLE.get(parts["head"], "iron")
 
 
 func accent() -> Color:
@@ -323,6 +334,7 @@ static func random_build(rng: RandomNumberGenerator = null) -> CharacterBuild:
 		for p in PART_ORDER:
 			if rng.randf() < 0.5:
 				b.parts[p] = STYLE_ORDER[rng.randi_range(0, STYLE_ORDER.size() - 1)]
+	b.parts["head"] = FaceGear.ORDER[rng.randi_range(0, FaceGear.ORDER.size() - 1)]
 	var pool := SKILL_ORDER.duplicate()
 	var n := 2 if rng.randf() < 0.75 else 1
 	for i in n:
@@ -452,7 +464,7 @@ static func _read(cfg: ConfigFile, sec: String, look_sec: String) -> CharacterBu
 	var pt = cfg.get_value(look_sec, "parts", {})
 	if pt is Dictionary:
 		for p in PART_ORDER:
-			if str(pt.get(p, "")) in STYLE_ORDER:
+			if valid_part(p, str(pt.get(p, ""))):
 				cand.parts[p] = str(pt[p])
 	return cand if cand.is_valid() else null
 

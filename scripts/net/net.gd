@@ -395,6 +395,6 @@ static func build_from_dict(d) -> CharacterBuild:
 	var pt = d.get("parts", {})
 	if pt is Dictionary:
 		for p in CharacterBuild.PART_ORDER:
-			if str(pt.get(p, "")) in CharacterBuild.STYLE_ORDER:
+			if CharacterBuild.valid_part(p, str(pt.get(p, ""))):
 				b.parts[p] = str(pt[p])
 	return b if b.is_valid() else null
