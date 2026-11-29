@@ -248,15 +248,9 @@ func _process(delta: float) -> void:
 # ---------------- 배경 3D ----------------
 
 func _build_world() -> void:
-	var sky_mat := ProceduralSkyMaterial.new()
-	sky_mat.sky_top_color = Color(0.26, 0.55, 0.90)
-	sky_mat.sky_horizon_color = Color(0.98, 0.90, 0.80)
-	sky_mat.ground_horizon_color = Color(0.98, 0.90, 0.80)
-	sky_mat.ground_bottom_color = Color(0.70, 0.80, 0.90)
-	sky_mat.sky_curve = 0.12
-	sky_mat.sun_angle_max = 20.0
-	var sky := Sky.new()
-	sky.sky_material = sky_mat
+	# 경기장과 같은 하늘 (구름 포함, scripts/render_style.gd)
+	var sky := RenderStyle.make_sky({"top": Color(0.26, 0.55, 0.90), "horizon": Color(0.98, 0.90, 0.80),
+			"ground_h": Color(0.98, 0.90, 0.80), "ground_b": Color(0.70, 0.80, 0.90)}, 0.42)
 	var env := Environment.new()
 	env.background_mode = Environment.BG_SKY
 	env.sky = sky

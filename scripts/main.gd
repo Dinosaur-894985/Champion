@@ -589,49 +589,57 @@ func _setup_inputs() -> void:
 
 func _build_environment(theme: String) -> void:
 	var e: Dictionary = Arena.ENV.get(theme, Arena.ENV.sky)
-	var sky_mat := ProceduralSkyMaterial.new()
-	sky_mat.sky_top_color = e.top
-	sky_mat.sky_horizon_color = e.horizon
-	sky_mat.ground_horizon_color = e.ground_h
-	sky_mat.ground_bottom_color = e.ground_b
-	sky_mat.sun_angle_max = 20.0
-	var sky := Sky.new()
-	sky.sky_material = sky_mat
+	var compat: bool = RenderingServer.get_rendering_device() == null   # 웹, 또는 그래픽 카드가 오래돼 호환 모드로 켜진 경우
 
 	var env := Environment.new()
 	env.background_mode = Environment.BG_SKY
-	env.sky = sky
-	# 주변광은 하늘색을 반만 섞고 나머지는 따뜻한 흰빛 → 밝은 바닥이 파랗게 물들지 않는다
+	env.sky = RenderStyle.make_sky(e, float(e.get("clouds", 0.45)))
+	# 주변광: 하늘색을 조금 섞은 푸른 빛 → 그늘이 회색이 아니라 시원한 푸른색이 된다
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-	env.ambient_light_sky_contribution = 0.45
+	env.ambient_light_sky_contribution = 0.6
 	env.ambient_light_color = e.ambient
-	env.ambient_light_energy = 0.7
-	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
-	env.tonemap_exposure = 0.85
+	env.ambient_light_energy = 0.42
+	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
+	# 밝은 곳이 하얗게 날아가지 않고 색이 진하게 남는 영화식 색 처리
+	env.tonemap_mode = Environment.TONE_MAPPER_ACES
+	env.tonemap_exposure = float(e.get("exposure", 0.84))
+	env.tonemap_white = 6.0
+	# 구석 그늘: 물체가 맞닿은 곳을 어둡게 (화질 '높음' 이상)
 	env.ssao_enabled = true
-	env.ssao_radius = 0.8
-	env.ssao_intensity = 1.6
+	env.ssao_radius = 1.2
+	env.ssao_intensity = 2.2
+	env.ssao_power = 1.6
+	env.ssao_detail = 0.6
+	env.ssao_light_affect = 0.15
+	# 빛 번짐: 아주 밝은 곳(해, 불꽃, 빛나는 칼)만 번지게
 	env.glow_enabled = true
-	env.glow_intensity = 0.35
-	env.glow_bloom = 0.05
+	env.glow_normalized = true
+	env.glow_intensity = 0.7
+	env.glow_strength = 1.0
+	env.glow_bloom = 0.0
+	env.glow_hdr_threshold = 1.15
+	env.glow_hdr_scale = 2.0
+	env.glow_blend_mode = Environment.GLOW_BLEND_MODE_SOFTLIGHT
+	for i in 7:
+		env.set_glow_level(i, 1.0 if i in [1, 2, 3, 4] else 0.0)
+	# 먼 곳은 하늘색 안개에 옅게 묻힌다 (깊이감). 해 쪽 안개는 햇빛 색으로
 	env.fog_enabled = true
 	env.fog_light_color = e.fog
-	env.fog_density = e.fog_density
-	env.fog_aerial_perspective = 0.4
+	env.fog_density = float(e.fog_density) * 0.8
+	env.fog_aerial_perspective = 0.55
+	env.fog_sun_scatter = 0.25
+	env.fog_sky_affect = 0.0
 	env.adjustment_enabled = true
 	env.adjustment_saturation = e.saturation
+	env.adjustment_contrast = float(e.get("contrast", 1.06))
 
-	# 웹(호환 렌더러)에서는 같은 설정이 더 밝고 물빠져 보여서 조금 눌러 준다
-	var compat: bool = RenderingServer.get_rendering_device() == null   # 웹, 또는 그래픽 카드가 오래돼 호환 모드로 켜진 경우
+	# 웹(호환 렌더러)은 같은 설정이 더 밝고 물빠져 보여서 따로 맞춘다
 	if compat:
-		env.tonemap_exposure = 0.62
-		env.ambient_light_energy = 0.5
-		env.adjustment_saturation = 1.2
-		env.adjustment_contrast = 1.08
-		if theme == "garden":
-			# 노을 정원은 하늘이 파랗게 튀고 바닥이 하얗게 날아가서 더 눌러 준다
-			env.tonemap_exposure = 0.54
-			env.adjustment_saturation = 1.06
+		env.tonemap_exposure = float(e.get("exposure_web", 0.6))
+		env.ambient_light_energy = 0.4
+		env.glow_intensity = 0.35
+		env.adjustment_saturation = float(e.saturation) * 1.08
+		env.adjustment_contrast = 1.1
 
 	var world_env := WorldEnvironment.new()
 	world_env.environment = env
@@ -640,10 +648,17 @@ func _build_environment(theme: String) -> void:
 	var sun := DirectionalLight3D.new()
 	sun.rotation_degrees = e.sun_rot
 	sun.light_color = e.sun
-	sun.light_energy = (0.75 if compat else 1.0) * float(e.sun_energy)
+	sun.light_energy = (0.85 if compat else 1.45) * float(e.sun_energy)
+	sun.light_angular_distance = 0.6     # 그림자 끝이 거리에 따라 살짝 부드러워진다
 	sun.shadow_enabled = true
-	sun.shadow_blur = 1.2
+	sun.shadow_blur = 1.0
+	sun.shadow_normal_bias = 1.2
+	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
+	sun.directional_shadow_blend_splits = true
 	sun.directional_shadow_max_distance = 70.0
 	add_child(sun)
+	# 반대편 약한 푸른 빛: 그늘 쪽 몸과 벽의 윤곽을 살린다
+	var fill := RenderStyle.make_fill(e.sun_rot, e.get("fill", Color(0.62, 0.74, 1.0)), 0.25 if compat else 0.28)
+	add_child(fill)
 	# 화질 설정(그림자, 구석 그늘, 빛 번짐, 테두리 매끄럽게)을 적용한다
-	GameSettings.register_world(env, sun)
+	GameSettings.register_world(env, sun, fill)

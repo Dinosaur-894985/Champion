@@ -141,7 +141,7 @@ const ENV := {
 	"garden": {"top": Color(0.30, 0.44, 0.82), "horizon": Color(1.0, 0.82, 0.62), "ground_h": Color(0.98, 0.78, 0.62),
 		"ground_b": Color(0.50, 0.42, 0.58), "ambient": Color(0.90, 0.86, 0.84), "fog": Color(0.98, 0.86, 0.76),
 		"fog_density": 0.0025, "sun_rot": Vector3(-34, 115, 0), "sun": Color(1.0, 0.86, 0.68), "sun_energy": 1.1,
-		"saturation": 1.16},
+		"saturation": 1.16, "exposure_web": 0.52},
 }
 
 var theme := "sky"              # Game 이 add_child 전에 정한다
@@ -321,7 +321,7 @@ func _make_materials() -> void:
 	vc.vertex_color_is_srgb = true
 	vc.roughness = 0.88
 	vc.cull_mode = BaseMaterial3D.CULL_DISABLED
-	_mats.vcolor = vc
+	_mats.vcolor = RenderStyle.finish(vc)
 	var warn := StandardMaterial3D.new()
 	warn.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	warn.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
