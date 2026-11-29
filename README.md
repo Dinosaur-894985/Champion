@@ -99,7 +99,7 @@ main 에 합쳐질 때마다 웹 버전이 자동으로 올라갑니다: https:/
 - `scripts/audio/sound_bank.gd` 소리 목록 (자동 생성)
 - `audio/` 효과음과 배경음악 파일 (전부 코드로 합성한 오리지널, `audio/CREDITS.md`)
 - `tools/audio/` 소리를 만드는 파이썬 코드
-- `fonts/` 한글 글꼴 (나눔고딕, OFL 라이선스)
+- `fonts/` 글꼴: Pretendard(본문·버튼), Black Han Sans(제목·큰 글자) — 둘 다 OFL 라이선스
 - `tests/smoke_test.gd` 자동 점검 (허수아비 베기 + 자동 조종으로 AI와 대결)
 - `tests/audio_test.gd` 소리 점검 (소리 이름 오타, 무기별 소리, 실제 대결에서 소리가 나는지)
 - `.github/workflows/build.yml` 자동 점검, Windows 실행 파일, 웹 버전 빌드
