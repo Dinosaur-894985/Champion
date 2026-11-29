@@ -562,7 +562,10 @@ func show_menu(kind: String) -> void:
 		c.queue_free()
 	_use_start(kind == "start")
 	var my_build := _player.build.summary() if _player else ""
-	match kind:
+	var mk := kind
+	if Net.online and kind in ["win", "lose"]:
+		mk = "online_result"   # 친구와 대결 결과: AI 난이도 말고 다시 대결만
+	match mk:
 		"start":
 			# 왼쪽 버튼 줄, 오른쪽 내 캐릭터, 오른쪽 위 설정 (scripts/ui/start_screen.gd)
 			var slots := CharacterBuild.load_all_slots()
@@ -573,6 +576,7 @@ func show_menu(kind: String) -> void:
 				# 처음 하는 사람: 튜토리얼을 맨 위에, 눈에 띄게
 				_add_button("튜토리얼  ·  처음이라면 여기부터!", "tutorial", true)
 			_add_button("AI와 대결", "opponent", not first_time)
+			_add_button("친구와 대결 (방 코드)", "online")
 			_add_button("캐릭터 만들기", "build")
 			_add_button("연습장 (허수아비)", "practice")
 			if not first_time:
@@ -586,6 +590,12 @@ func show_menu(kind: String) -> void:
 				_add_button("이 단계 건너뛰기", "tut_skip")
 				_add_button("튜토리얼 그만두기 (처음 화면)", "home")
 				_add_button("설정 (감도 · 키 · 화질 · 소리)", "settings")
+			elif Net.online:
+				# 온라인: 게임은 멈추지 않는다. 다시 하기나 다른 상대는 경기가 끝난 뒤에
+				_menu_sub.text = match_line() + "\n\n게임은 멈추지 않아요! 상대는 계속 움직여요"
+				_add_button("계속하기", "resume", true)
+				_add_button("경기 나가기 (처음 화면)", "home")
+				_add_button("설정 (감도 · 키 · 화질 · 소리)", "settings")
 			else:
 				_menu_sub.text = (match_line() if _mode == "duel" else "연습장") + "\n\n내 캐릭터:  " + my_build
 				_add_button("계속하기", "resume", true)
@@ -598,6 +608,31 @@ func show_menu(kind: String) -> void:
 				else:
 					_add_button("AI와 대결", "opponent")
 				_add_button("설정 (감도 · 키 · 화질 · 소리)", "settings")
+		"online_result":
+			_menu_title.text = "승리!" if kind == "win" else "패배"
+			_menu_sub.text = "%s%s %s%s" % [_enemy_title, "을(를)" if kind == "win" else "에게", "이겼어요" if kind == "win" else "졌어요", _score_text()]
+			_add_result_panel(kind == "win")
+			_add_note("둘 다 '다시 대결'을 누르면 새 경기를 시작해요")
+			_add_button("다시 대결", "retry", true)
+			_add_button("처음 화면으로", "home")
+		"online":
+			_menu_title.text = "친구와 대결"
+			_menu_sub.text = "한 명이 방을 만들어 코드를 알려 주고, 다른 한 명이 그 코드로 들어와요.\n경기장과 판 수는 방을 만든 사람이 고른 대로 해요."
+			if not NetRoom.supported():
+				_add_note("이 버전에는 온라인 연결 부품이 없어요. 최신 버전을 받아 주세요")
+			_add_character_row()
+			_add_rounds_row()
+			_add_arena_row()
+			_add_button("방 만들기", "online_host", true)
+			_add_join_row()
+			_add_net_status()
+			_add_button("뒤로", "back")
+		"online_wait":
+			_menu_title.text = "방을 만들었어요"
+			_menu_sub.text = "친구에게 아래 코드를 알려 주세요.\n친구가 '친구와 대결'에서 이 코드를 넣으면 바로 시작해요."
+			_add_room_code()
+			_add_net_status()
+			_add_button("취소", "online_cancel")
 		"win":
 			_menu_title.text = "승리!"
 			_menu_sub.text = "%s을(를) 이겼어요  ·  %s%s" % [_enemy_title, Duelist.DIFFICULTY_NAMES.get(Game.ai_difficulty(), ""), _score_text()]
@@ -695,9 +730,92 @@ func _add_rounds_row() -> void:
 	_choice_row("경기", items, str(Game.wins_needed()), 128)
 
 
+## 친구와 대결: 코드 넣는 칸 + 들어가기
+func _add_join_row() -> void:
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 8)
+	var edit := LineEdit.new()
+	edit.placeholder_text = "방 코드 %d자리" % NetRoom.CODE_LEN
+	edit.max_length = NetRoom.CODE_LEN + 2
+	edit.custom_minimum_size = Vector2(200, 46)
+	edit.alignment = HORIZONTAL_ALIGNMENT_CENTER
+	edit.add_theme_font_size_override("font_size", 22)
+	edit.text_changed.connect(func(t: String):
+		var up := t.to_upper()
+		if up != t:
+			var c := edit.caret_column
+			edit.text = up
+			edit.caret_column = c)
+	var b := Button.new()
+	b.text = "코드로 들어가기"
+	b.custom_minimum_size = Vector2(152, 46)
+	b.add_theme_font_size_override("font_size", 18)
+	b.set_meta("sfx", "ui_confirm")
+	var go := func(_t = ""): menu_choice.emit("online_join:" + edit.text)
+	b.pressed.connect(go)
+	edit.text_submitted.connect(go)
+	row.add_child(edit)
+	row.add_child(b)
+	_menu_buttons.add_child(row)
+
+
+## 방 코드 크게 + 복사 버튼 (코드는 소개 서버 사정으로 바뀔 수 있어 상태가 바뀔 때마다 다시 쓴다)
+func _add_room_code() -> void:
+	var l := Label.new()
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	l.add_theme_font_override("font", UiStyle.display())
+	l.add_theme_font_size_override("font_size", 84)
+	l.add_theme_color_override("font_color", UiStyle.GOLD)
+	var net := Net.link()
+	var show := func(_t := ""):
+		if is_instance_valid(l):
+			l.text = " ".join(net.room_code.split("")) if net.room_code != "" else "· · ·"
+	show.call()
+	net.status_changed.connect(show)
+	l.tree_exiting.connect(func(): net.status_changed.disconnect(show))
+	_menu_buttons.add_child(l)
+	var b := Button.new()
+	b.text = "코드 복사"
+	b.custom_minimum_size = Vector2(200, 44)
+	b.add_theme_font_size_override("font_size", 18)
+	b.set_meta("sfx", "ui_click")
+	b.pressed.connect(func():
+		DisplayServer.clipboard_set(net.room_code)
+		show_event("복사했어요: " + net.room_code, Color(0.7, 0.95, 1.0)))
+	var c := CenterContainer.new()
+	c.add_child(b)
+	_menu_buttons.add_child(c)
+
+
+## 연결 진행 상황 한 줄 (Net.status)
+func _add_net_status() -> void:
+	var l := Label.new()
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	l.custom_minimum_size = Vector2(560, 0)
+	l.add_theme_font_size_override("font_size", 17)
+	l.add_theme_color_override("font_color", UiStyle.SKY)
+	var net := Net.link()
+	var show := func(t: String):
+		if is_instance_valid(l):
+			l.text = t
+	show.call(net.status if not net.online else "")
+	net.status_changed.connect(show)
+	l.tree_exiting.connect(func(): net.status_changed.disconnect(show))
+	var c := CenterContainer.new()
+	c.add_child(l)
+	_menu_buttons.add_child(c)
+
+
 ## 일시정지 화면: "3판 2선승 · 2 라운드 · 1 : 0"
 func match_line() -> String:
 	var need := Game.wins_needed()
+	if Net.online:
+		var head := "친구와 대결 중  ·  핑 %dms" % int(Net.link().ping_ms)
+		if need <= 1:
+			return head + "  ·  단판"
+		return head + "  ·  %s  ·  %d 라운드  ·  %d : %d" % [Game.ROUND_NAMES[need], Game.match_round, Game.match_wins[0], Game.match_wins[1]]
 	if need <= 1:
 		return "AI와 대결 중  ·  단판"
 	return "AI와 대결 중  ·  %s  ·  %d 라운드  ·  %d : %d" % [Game.ROUND_NAMES[need], Game.match_round, Game.match_wins[0], Game.match_wins[1]]
@@ -1092,6 +1210,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			open_settings()   # 처음 화면에서 Esc = 설정 (오른쪽 위 버튼과 같음)
 		elif _menu_kind in ["opponent", "presets", "records"]:
 			go_back()
+		elif _menu_kind in ["online", "online_wait"]:
+			menu_choice.emit("online_cancel" if _menu_kind == "online_wait" else "back")
 		elif _menu_kind == "pause":
 			hide_menu()
 		elif _menu_kind == "":

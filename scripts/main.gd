@@ -58,6 +58,7 @@ var _cine_to := Vector3.ZERO
 
 
 func _ready() -> void:
+	Net.link().disconnected.connect(_on_net_failed)
 	Engine.time_scale = 1.0
 	_setup_inputs()
 	var theme := arena_theme()
@@ -534,12 +535,15 @@ func _on_menu_choice(choice: String) -> void:
 		Net.link().close()   # 온라인 대결 말고 다른 것을 골랐다: 연결을 끊고 혼자 하기로
 	if choice.begins_with("arena_"):
 		set_arena_choice(choice.substr(6))
-		hud.show_menu("opponent")
+		hud.show_menu("online" if hud.menu_kind() == "online" else "opponent")
 		return
 	if choice.begins_with("wins_"):
-		# 경기 길이 바꾸기 (상대 고르기 화면)
+		# 경기 길이 바꾸기 (상대 고르기 화면, 친구와 대결 화면)
 		set_wins_needed(int(choice.substr(5)))
-		hud.show_menu("opponent")
+		hud.show_menu("online" if hud.menu_kind() == "online" else "opponent")
+		return
+	if choice.begins_with("online"):
+		_online_choice(choice)
 		return
 	if choice.begins_with("diff_"):
 		# 난이도 바꾸기 (상대 고르기 화면): 저장하고 화면을 새로 그린다
@@ -583,6 +587,8 @@ func _on_menu_choice(choice: String) -> void:
 		"records":
 			hud.show_menu("records")
 		"back":
+			if Net.link().in_room():
+				Net.link().close()   # 방을 만들거나 찾던 중이면 그만둔다
 			hud.go_back()
 		"build":
 			hud.open_build_editor(player.build)
@@ -606,7 +612,7 @@ func _on_menu_choice(choice: String) -> void:
 			if tutorial:
 				tutorial.skip()
 		"home":
-			if Net.online:
+			if Net.online or Net.link().in_room():
 				Net.link().close()   # 온라인 대결을 그만두고 나간다
 				restart("")
 				return
@@ -634,6 +640,41 @@ func _on_menu_choice(choice: String) -> void:
 			restart(mode)
 		"quit":
 			get_tree().quit()
+
+
+## 친구와 대결 화면의 버튼들
+func _online_choice(choice: String) -> void:
+	var net := Net.link()
+	if choice == "online":
+		hud.show_menu("online")
+	elif choice == "online_host":
+		# 경기장 '랜덤'은 여기서 하나로 정해 둘이 같은 곳에서 싸운다
+		var arena_pick := get_arena_choice()
+		if arena_pick == "random":
+			arena_pick = Arena.THEME_ORDER.pick_random()
+		net.host_room(player.build, {"arena": arena_pick, "wins": wins_needed()})
+		hud.show_menu("online_wait")
+	elif choice.begins_with("online_join:"):
+		var code := NetRoom.clean_code(choice.substr(12))
+		if code.length() != NetRoom.CODE_LEN:
+			hud.show_event("방 코드 %d자리를 넣어 주세요" % NetRoom.CODE_LEN, Color(1.0, 0.75, 0.45))
+			return
+		net.join_room(player.build, code)
+	elif choice == "online_cancel":
+		net.close()
+		hud.show_menu("online")
+
+
+## 방을 만들거나 찾다가 실패했다 (기다리는 화면이면 친구와 대결 화면으로 돌아가 까닭을 보여 준다)
+func _on_net_failed(_reason: String) -> void:
+	if hud and hud.menu_kind() == "online_wait":
+		hud.show_menu("online")
+
+
+func _exit_tree() -> void:
+	var net := Net.link()
+	if net.disconnected.is_connected(_on_net_failed):
+		net.disconnected.disconnect(_on_net_failed)
 
 
 func restart(new_mode: String) -> void:

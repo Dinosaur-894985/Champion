@@ -1,20 +1,35 @@
 #!/bin/sh
 # 온라인 대결 점검: 같은 컴퓨터에서 게임 두 개(방장, 손님)를 띄워 한 경기를 시킨다 (tests/net_test.gd).
+#   VIA=room (기본): 점검용 소개 서버(tests/signal_server.gd)를 띄우고 방 코드로 WebRTC 연결 — 실제 게임과 같은 길
+#                    (webrtc/ 부품이 있어야 한다: sh tools/get_webrtc.sh)
+#   VIA=enet       : 바로 연결 (부품 없이도 된다)
 # 둘 다 "=> OK" 이고 서로 본 점수가 맞아야 통과.
-# 실행: sh tools/net_test.sh   (GODOT=godot 경로를 바꾸려면 GODOT=... sh tools/net_test.sh)
 GODOT=${GODOT:-godot}
 PORT=${PORT:-24690}
+SIG=${SIG:-9123}
+VIA=${VIA:-room}
+CODEFILE=/tmp/champion_room_code_$$.txt
+rm -f "$CODEFILE"
 FILTER='Parameter "m" is null|mesh_get_surface_count'
-$GODOT --headless -s res://tests/net_test.gd -- role=host port=$PORT 2>&1 | grep -vE "$FILTER" > net_host.log &
+ARGS="via=$VIA port=$PORT signal=ws://127.0.0.1:$SIG/peerjs codefile=$CODEFILE"
+if [ "$VIA" = "room" ]; then
+  $GODOT --headless -s res://tests/signal_server.gd -- port=$SIG seconds=170 > net_signal.log 2>&1 &
+  SIGPID=$!
+  sleep 2
+fi
+$GODOT --headless -s res://tests/net_test.gd -- role=host $ARGS 2>&1 | grep -vE "$FILTER" > net_host.log &
 HOST=$!
 sleep 2
-$GODOT --headless -s res://tests/net_test.gd -- role=guest port=$PORT 2>&1 | grep -vE "$FILTER" > net_guest.log
+$GODOT --headless -s res://tests/net_test.gd -- role=guest $ARGS 2>&1 | grep -vE "$FILTER" > net_guest.log
 wait $HOST
+[ -n "$SIGPID" ] && kill $SIGPID 2>/dev/null
+rm -f "$CODEFILE"
 echo "---- host ----"; grep -E "NET|RESULT|SCRIPT ERROR|at: " net_host.log | head -40
 echo "---- guest ----"; grep -E "NET|RESULT|SCRIPT ERROR|at: " net_guest.log | head -40
 if grep -q "NET host => OK" net_host.log && grep -q "NET guest => OK" net_guest.log; then
   echo "NETTEST => OK"
 else
   echo "NETTEST => FAIL"
+  [ -f net_signal.log ] && tail -20 net_signal.log
   exit 1
 fi
