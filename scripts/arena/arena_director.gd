@@ -20,6 +20,7 @@ const PICKUP_ORDER := ["heal", "power", "energy", "heal", "energy", "power"]
 var arena: Arena
 var fighters: Array = []
 var running := false
+var items := true              # 아이템을 내놓는가 (온라인 대결에서는 아직 끈다)
 var time := 0.0
 var pickups: Array[ArenaPickup] = []
 var collapsed := 0             # 무너진 단계 수
@@ -51,7 +52,7 @@ func _physics_process(delta: float) -> void:
 		announce.emit("바닥 붕괴!", Color(1.0, 0.4, 0.25), true)
 		Audio.play("floor_collapse")
 	# 아이템
-	if time >= _next_pickup:
+	if items and time >= _next_pickup:
 		_next_pickup = time + PICKUP_EVERY
 		_spawn_pickup()
 	_check_pickups()

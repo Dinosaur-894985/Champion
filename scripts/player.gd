@@ -1766,6 +1766,8 @@ func _die() -> void:
 
 
 func _slow_motion(ts: float, real_seconds: float) -> void:
+	if Net.online:
+		return   # 온라인 대결: 내 화면만 느려지면 상대와 시간이 어긋난다
 	Engine.time_scale = ts
 	await get_tree().create_timer(real_seconds, true, false, true).timeout
 	Engine.time_scale = 1.0
@@ -1798,33 +1800,42 @@ func _check_hits(data: Dictionary) -> void:
 		info.damage = int(round(float(info.damage) * build.damage_mult() * vkit.damage_mult())) + randi_range(-2, 2)
 		info.power = vkit.powered()
 		var result = body.take_hit(info, hit_dir, self)
-		var contact := _blade_tip.global_position
-		match result:
-			"blocked":
-				# 상대가 막았다: 칼이 튕겨 나오고 잠깐 굳는다 (부딪히는 소리는 막은 쪽이 낸다)
-				Fx.sparks(get_parent(), contact, -hit_dir)
-				combat_event.emit("막힘", Color(0.85, 0.85, 0.85))
-				_shake = 0.3
-				_react("recoil", Vector3.ZERO)
-				return
-			"parried":
-				Fx.sparks(get_parent(), contact, -hit_dir, 40, Color(1.0, 0.55, 0.3))
-				combat_event.emit("튕겨냄 당함!", Color(1.0, 0.45, 0.35))
-				_shake = 0.5
-				_react("parried", Vector3.ZERO)
-				return
-			"dodged":
-				combat_event.emit("피했다!", Color(1.0, 0.7, 0.4))
-			"wrong_guard":
-				# 방향을 못 맞춘 막기: 반만 들어갔다
-				add_gauge(info.damage * HALF_BLOCK * Weapons.GAUGE.dealt)
-				combat_event.emit("반만 막혔다", Color(1.0, 0.85, 0.5))
-				_on_hit_landed(false)
-			"none":
-				_shake = maxf(_shake, 0.25)
-			_:
-				add_gauge(info.damage * Weapons.GAUGE.dealt)
-				_on_hit_landed(info.react == "stagger")
+		if _hit_result(str(result), info, hit_dir, _blade_tip.global_position):
+			return
+
+
+## 휘두른 공격이 닿은 결과에 따라 내 쪽 반응 (튕겨 나옴, 게이지, 맞는 순간 멈춤).
+## 막혀서 휘두르기가 끊기면 true. 온라인 대결에서는 상대 컴퓨터가 보낸 결과로도 부른다 (scripts/net).
+func _hit_result(result: String, info: Dictionary, hit_dir: Vector3, contact: Vector3) -> bool:
+	match result:
+		"blocked":
+			# 상대가 막았다: 칼이 튕겨 나오고 잠깐 굳는다 (부딪히는 소리는 막은 쪽이 낸다)
+			Fx.sparks(get_parent(), contact, -hit_dir)
+			combat_event.emit("막힘", Color(0.85, 0.85, 0.85))
+			_shake = 0.3
+			_react("recoil", Vector3.ZERO)
+			return true
+		"parried":
+			Fx.sparks(get_parent(), contact, -hit_dir, 40, Color(1.0, 0.55, 0.3))
+			combat_event.emit("튕겨냄 당함!", Color(1.0, 0.45, 0.35))
+			_shake = 0.5
+			_react("parried", Vector3.ZERO)
+			return true
+		"dodged":
+			combat_event.emit("피했다!", Color(1.0, 0.7, 0.4))
+		"wrong_guard":
+			# 방향을 못 맞춘 막기: 반만 들어갔다
+			add_gauge(info.damage * HALF_BLOCK * Weapons.GAUGE.dealt)
+			combat_event.emit("반만 막혔다", Color(1.0, 0.85, 0.5))
+			_on_hit_landed(false)
+		"none":
+			_shake = maxf(_shake, 0.25)
+		"pending":
+			pass   # 온라인 상대: 맞았는지는 상대 컴퓨터가 정해서 곧 알려 준다 (scripts/net)
+		_:
+			add_gauge(info.damage * Weapons.GAUGE.dealt)
+			_on_hit_landed(info.react == "stagger")
+	return false
 
 
 func _on_hit_landed(big: bool) -> void:

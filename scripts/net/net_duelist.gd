@@ -1,0 +1,317 @@
+class_name NetDuelist
+extends Duelist
+## 온라인 상대: AI 결투사(Duelist)의 몸과 동작을 그대로 쓰되, 스스로 판단하지 않고
+## 상대 컴퓨터가 보낸 대로 움직이고 휘두른다 (scripts/net/net_match.gd 가 메시지를 넣어 준다).
+##
+##  - 위치, 바라보는 방향, 막기 방향, 경직 같은 상태: 빠른 메시지(초당 60번)를 따라간다.
+##  - 공격: "공격 시작" 메시지를 받으면 상대가 고른 동작을 상대의 준비 시간 그대로 휘두른다.
+##    휘두른 칼이 내 캐릭터에 닿았는지, 막았는지는 내 컴퓨터가 정한다 (맞는 쪽 화면 기준).
+##  - 내가 이 캐릭터를 때린 결과는 상대 컴퓨터가 정해서 보내 준다. 그래서 여기서 맞는 처리는 하지 않는다.
+##
+## 몸 모양과 애니메이션 코드는 Duelist(scripts/duelist.gd), BodyRig 를 그대로 쓴다.
+
+## Player 가 이 몸을 때릴 때 직접 처리하지 않게 하는 표시
+var net_puppet := true
+
+## 메시지를 주고받는 대결 (NetMatch)
+var link: NetMatch
+
+## 받은 상태
+var _snap_pos := Vector3.ZERO
+var _snap_vel := Vector3.ZERO
+var _snap_yaw := 0.0
+var _snap_floor := true
+var _snap_state := "free"
+var _snap_at := 0.0           # 받은 때 (초)
+var _has_snap := false
+
+## 지금 휘두르는 공격 (상대가 보낸 것)
+var _net_info := {}
+var _net_wind := 0.5
+
+const SNAP_LIMIT := 3.0        # 이만큼 넘게 어긋나면 바로 옮긴다
+const EXTRAPOLATE_MAX := 0.15  # 메시지가 늦을 때 이만큼까지만 앞질러 그린다
+
+
+func _ready() -> void:
+	difficulty = "normal"
+	super._ready()
+	active = false
+
+
+## 받은 위치·상태 (NetMatch 가 넣는다)
+func apply_snapshot(pos: Vector3, vel: Vector3, yaw: float, on_floor: bool, st: String, guard: String,
+		new_hp: int, new_stamina: float, new_gauge: float) -> void:
+	_snap_pos = pos
+	_snap_vel = vel
+	_snap_yaw = yaw
+	_snap_floor = on_floor
+	_snap_at = _now()
+	if not _has_snap:
+		_has_snap = true
+		global_position = pos
+		rotation.y = yaw
+	if new_hp != hp and not dead:
+		hp = new_hp
+		hp_changed.emit(hp, max_hp)
+	if absf(new_stamina - stamina) > 0.5:
+		stamina = new_stamina
+		stamina_changed.emit(stamina, max_stamina)
+	if absf(new_gauge - gauge) > 0.5:
+		gauge = new_gauge
+		gauge_changed.emit(gauge, Weapons.GAUGE_MAX)
+	if guard in AttackDir.ALL:
+		if guard != guard_dir and state == "block":
+			guard_dir = guard
+			rig.set_pose(MoveSet.BODY_POSES[MoveSet.block_pose(guard_dir)], 22.0)
+		guard_dir = guard
+	_set_remote_state(st)
+
+
+func _set_remote_state(st: String) -> void:
+	var prev := _snap_state
+	_snap_state = st
+	if dead:
+		return
+	if st == "dash" and prev != "dash":
+		_play("dash")
+		var v := Vector3(_snap_vel.x, 0, _snap_vel.z)
+		if v.length() > 0.5:
+			rig.dash_pulse(global_transform.basis.inverse() * v.normalized())
+	rig.low = 1.0 if st == "slide" else 0.0
+	var attacking := state in ["windup", "strike", "recover"]
+	match st:
+		"block", "iron":
+			if not attacking and state != "block":
+				sm.go("block")
+		"stagger":
+			if state != "stagger":
+				sm.go("stagger", {"time": 3.0, "big": true})
+		_:
+			if state in ["block", "stagger"]:
+				_back_to_neutral()
+
+
+## 상대가 공격을 시작했다. wind: 상대 화면에서 남은 준비 시간, info: 상대가 계산한 피해와 성질
+func net_attack(move: String, wind: float, info: Dictionary) -> void:
+	if dead:
+		return
+	if not Weapons.move(weapon, move).has("body"):
+		move = "slash1"   # 이 몸으로 그릴 수 없는 동작이면 기본 베기 모양으로
+	_attack = move
+	_net_info = info
+	_hit_done = false
+	if Weapons.move(weapon, move).has("projectile") or move == "special":
+		ammo = ammo_max   # 던질 수 있는지는 상대 컴퓨터가 이미 확인했다
+	_net_wind = maxf(wind, 0.0)
+	_combo_left = 0
+	sm.go("windup")
+
+
+## 상대가 차지 베기를 모으기 시작했다 (놓을 때 net_attack("charge") 가 온다)
+func net_charge() -> void:
+	if dead:
+		return
+	_attack = "charge"
+	_net_info = {}
+	_net_wind = 99.0
+	sm.go("windup")
+
+
+## 상대가 휘두르려다 멈췄다 (속임수)
+func net_feint() -> void:
+	if state == "windup" and not dead:
+		_play("feint")
+		_back_to_neutral()
+
+
+## 내 공격이 상대 컴퓨터에서 맞았다 (보이는 효과만. 체력은 상대가 보낸 값을 쓴다)
+func net_hit_fx(result: String, damage: int, dir: Vector3, big: bool) -> void:
+	match result:
+		"hit", "guard_broken", "wrong_guard":
+			var r: Dictionary = MoveSet.REACTIONS["stagger" if big else "flinch"]
+			rig.hit_kick(global_transform.basis.inverse() * dir, float(r.kick))
+			_play(_wsnd("hit", str(target.weapon) if target else ""))
+			if big:
+				_play("hit_big", -4.0)
+			Fx.impact(get_parent(), global_position + Vector3(0, 1.3, 0) - dir * 0.3, -dir + Vector3.UP * 0.4,
+					Color(0.75, 0.1, 0.08), 22 if big else 12)
+			if damage > 0:
+				_spawn_number(damage, big)
+		"blocked", "parried":
+			_play(_wsnd("clash"))
+		"dodged":
+			combat_event.emit("상대가 피했다!", Color(1.0, 0.7, 0.4))
+
+
+## 라운드에서 졌다 (방장이 정한 결과)
+func net_die() -> void:
+	if dead:
+		return
+	hp = 0
+	hp_changed.emit(hp, max_hp)
+	var d := Vector3.FORWARD
+	if target:
+		d = global_position - target.global_position
+		d.y = 0
+		d = d.normalized() if d.length() > 0.01 else Vector3.FORWARD
+	_die(d)
+
+
+func _now() -> float:
+	return Time.get_ticks_usec() * 0.000001
+
+
+# ---------------- 매 프레임: AI 대신 받은 대로 ----------------
+
+func _physics_process(delta: float) -> void:
+	if target and is_instance_valid(target):
+		var to_t := target.global_position - global_position
+		to_t.y = 0
+		_dist = to_t.length()
+		_dir = to_t / maxf(_dist, 0.001)
+		_dy = target.global_position.y - global_position.y
+	_iframes = 0.0
+	_turn_speed = TURN_SPEED
+	if not dead:
+		sm.tick(delta)
+	_follow(delta)
+	_footsteps(delta)
+
+
+## 받은 자리를 부드럽게 따라간다. 메시지가 조금 늦으면 받은 속도로 살짝 앞질러 그린다.
+func _follow(delta: float) -> void:
+	if not _has_snap:
+		return
+	var age := clampf(_now() - _snap_at, 0.0, EXTRAPOLATE_MAX)
+	var want := _snap_pos + _snap_vel * age
+	var err := want - global_position
+	if err.length() > SNAP_LIMIT:
+		global_position = want
+	else:
+		global_position += err * clampf(delta * 18.0, 0.0, 1.0)
+	velocity = _snap_vel
+	if not dead:
+		rotation.y = lerp_angle(rotation.y, _snap_yaw, clampf(delta * 20.0, 0.0, 1.0))
+
+
+func _process(delta: float) -> void:
+	rig.airborne = not _snap_floor and _snap_state not in ["climb", "grapple", "hang", "zip", "wallrun"]
+	rig.vy = _snap_vel.y
+	rig.animate(delta, global_transform.basis.inverse() * Vector3(_snap_vel.x, 0, _snap_vel.z))
+	_update_rope()
+	_update_trails()
+
+
+## 발소리: 몸을 직접 옮기니 바닥에 닿았는지는 받은 값으로
+func _footsteps(delta: float) -> void:
+	if not _snap_floor or state in ["stagger", "dead"] or _snap_state == "dash":
+		return
+	var hspeed := Vector2(_snap_vel.x, _snap_vel.z).length()
+	if hspeed < 1.0:
+		return
+	_step_dist += hspeed * delta
+	if _step_dist >= (2.1 if hspeed > 6.5 else 1.6):
+		_step_dist = 0.0
+		Audio.step(global_position, 2.0)
+
+
+# ---------------- AI 판단 끄기 ----------------
+
+func _think() -> void:
+	pass
+
+
+func _neutral_update(_delta: float) -> void:
+	pass
+
+
+func _try_feint() -> bool:
+	return false
+
+
+func _back_to_neutral() -> void:
+	sm.go("idle")
+	rig.set_pose(MoveSet.BODY_POSES.guard, 10.0)
+	rig.glow(rig.blade_mat.emission, 0.0)
+	rig.tremble = 0.0
+	rig.reach = 0.0
+	rig.leg_kick = 0.0
+	_net_info = {}
+	if _snap_state in ["block", "iron"]:
+		sm.go("block")
+
+
+func _block_update(_delta: float) -> void:
+	pass
+
+
+func _stagger_update(_delta: float) -> void:
+	_turn_speed = 0.0
+	if _state_t >= 3.0:
+		_back_to_neutral()
+
+
+func _windup_enter(d: Dictionary) -> void:
+	super._windup_enter(d)
+	_windup_len = maxf(_net_wind, 0.0)
+
+
+func _recover_update(delta: float) -> void:
+	var data: Dictionary = _mv(_attack)
+	rig.glow(rig.blade_mat.emission, move_toward(rig.glow_energy(), 0.0, delta * 10.0))
+	if _state_t >= float(data.ai_recover) * _atk_mult():
+		_back_to_neutral()
+
+
+## 이 몸이 휘두르는 칼은 보이기만 한다. 내 캐릭터에 닿았는지는 상대 컴퓨터가 휘두른 칼로 보고
+## "맞았는지 봐 줘" 메시지를 보내면, 내 컴퓨터가 내 막기·피하기로 정한다 (NetMatch._on_hit_request).
+func _try_hit(_data: Dictionary) -> void:
+	pass
+
+
+func _try_grab(_data: Dictionary) -> void:
+	pass
+
+
+## 필살기의 순간이동 같은 것은 받은 위치로 그린다 (여기서 몸을 옮기지 않는다)
+func _special_strike(_data: Dictionary) -> void:
+	pass
+
+
+## 내가 이 몸을 때렸다: 상대 컴퓨터에 맞았는지 물어본다. 결과는 곧 돌아온다 ("pending").
+## 수리검처럼 날아가는 것은 상대 화면에도 똑같이 날아가 거기서 정해지니 여기서는 그냥 지나간다.
+func take_hit(info: Dictionary, dir: Vector3, attacker: Node3D = null) -> String:
+	if dead or link == null:
+		return "none"
+	var w := str(attacker.get("weapon")) if attacker and attacker.get("weapon") != null else "sword"
+	var mv := str(info.get("move", ""))
+	if Weapons.move(w, mv).has("projectile") or (mv == "special" and str(Weapons.move(w, "special").get("effect", "")) == "storm"):
+		return "none"
+	link.send_hit("hit", info, dir)
+	return "pending"
+
+
+func take_grab(info: Dictionary, _attacker: Node3D) -> String:
+	if dead or link == null:
+		return "none"
+	link.send_hit("grab", info, Vector3.ZERO)
+	return "pending"
+
+
+## 이 몸이 던진 수리검(상대가 던진 것을 내 화면에 그린 것)이 내 캐릭터에 닿은 결과를 상대에게 알려 준다
+func on_projectile_result(result: String, info: Dictionary, body: Node3D) -> void:
+	if link and body == target:
+		link.send_projectile_result(result, info)
+
+
+func apply_knockback(_vec: Vector3) -> void:
+	pass
+
+
+func apply_throw(_vec: Vector3) -> void:
+	pass
+
+
+func on_pickup(_kind: String) -> void:
+	pass

@@ -93,6 +93,9 @@ jobs:
           godot --headless --fixed-fps 60 -s res://tests/roster_test.gd 2>&1 | grep -vE 'Parameter "m" is null|mesh_get_surface_count' | tee roster.log
           grep -q "ROSTER => OK" roster.log
 
+      - name: "자동 점검 (온라인 대결: 게임 두 개를 이어 한 경기)"
+        run: sh tools/net_test.sh
+
       - name: Windows 실행 파일 만들기
         run: |
           mkdir -p build/windows
