@@ -32,15 +32,9 @@ func setup(center: Vector3, top: float, mats: Dictionary, start_phase: String = 
 	col.shape = shape
 	col.position.y = -0.25
 	add_child(col)
-	# 모양: 두꺼운 판 + 금색 테두리 + 위를 가리키는 화살표
-	# 바닥에 내려와 있을 때 바닥 타일과 겹쳐 깜빡이지 않도록 모양은 조금 위로 띄운다
-	LowPoly.part(self, LowPoly.box(Vector3(SIZE, 0.5, SIZE)), mats.navy, Vector3(0, -0.235, 0))
-	LowPoly.part(self, LowPoly.box(Vector3(SIZE - 0.5, 0.02, SIZE - 0.5)), mats.stone2, Vector3(0, 0.022, 0))
-	for s in [-1.0, 1.0]:
-		LowPoly.part(self, LowPoly.box(Vector3(SIZE + 0.04, 0.06, 0.14)), mats.gold, Vector3(0, 0.0, s * SIZE * 0.5))
-		LowPoly.part(self, LowPoly.box(Vector3(0.14, 0.06, SIZE + 0.04)), mats.gold, Vector3(s * SIZE * 0.5, 0.0, 0))
-	var arrow := LowPoly.part(self, LowPoly.prism(Vector3(0.8, 0.7, 0.02)), mats.gold, Vector3(0, 0.035, 0), Vector3(-90, 0, 0))
-	arrow.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	# 모양은 배치마다 다르다 (ArenaDeco). 바닥에 내려와 있을 때 바닥 타일과 겹쳐 깜빡이지 않도록 조금 위로 띄운다
+	ArenaDeco.lift_platform(self, SIZE, mats)
+	LowPoly.merge_children(self)
 
 
 func surface_y() -> float:

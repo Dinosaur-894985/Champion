@@ -16,6 +16,7 @@ static var current_opponent: CharacterBuild = null
 static var difficulty := ""
 ## 경기장: "sky" / "garden" / "random". 비어 있으면 기록 파일에서 읽는다 (처음엔 하늘 경기장)
 static var arena_choice := ""
+static var layout_choice := ""   # 경기장 배치와 모양 (Arena.LAYOUTS: a/b/c, 또는 random)
 ## 대결 결과를 전적에 남기나 (점검에서 끌 수 있다)
 static var record_results := true
 ## 다시 불러온 뒤 처음 화면 대신 열 메뉴 (내 캐릭터를 바꿨을 때 보던 화면으로 돌아가려고)
@@ -65,6 +66,7 @@ func _ready() -> void:
 	_build_environment(theme)
 	arena = Arena.new()
 	arena.theme = theme
+	arena.layout = "a" if next_mode == "tutorial" else arena_layout()   # 튜토리얼은 늘 A 배치
 	add_child(arena)
 
 	var first_launch := next_mode == ""
@@ -316,6 +318,35 @@ static func arena_theme() -> String:
 	return _random_pick
 
 
+## 고른 배치 ("random" 포함)
+static func get_layout_choice() -> String:
+	if layout_choice == "":
+		layout_choice = str(Progress.get_value("arena", "layout", "a"))
+		if not (Arena.LAYOUTS.has(layout_choice) or layout_choice == "random"):
+			layout_choice = "a"
+	return layout_choice
+
+
+static func set_layout_choice(c: String) -> void:
+	if Arena.LAYOUTS.has(c) or c == "random":
+		layout_choice = c
+		Progress.set_value("arena", "layout", c)
+
+
+## 이번 판 배치 (랜덤이면 하나를 고른다. 온라인이면 방장이 정한 것)
+static var _random_layout := ""
+static func arena_layout() -> String:
+	if Net.online:
+		var l := str(Net.link().settings.get("layout", "a"))
+		return l if Arena.LAYOUTS.has(l) else "a"
+	var c := get_layout_choice()
+	if c != "random":
+		return c
+	if _random_layout == "":
+		_random_layout = Arena.LAYOUT_ORDER.pick_random()
+	return _random_layout
+
+
 ## 이겨야 하는 라운드 수 (처음엔 3판 2선승)
 static func wins_needed() -> int:
 	if rounds_override > 0:
@@ -537,6 +568,10 @@ func _on_menu_choice(choice: String) -> void:
 		set_arena_choice(choice.substr(6))
 		hud.show_menu("online" if hud.menu_kind() == "online" else "opponent")
 		return
+	if choice.begins_with("layout_"):
+		set_layout_choice(choice.substr(7))
+		hud.show_menu("online" if hud.menu_kind() == "online" else "opponent")
+		return
 	if choice.begins_with("wins_"):
 		# 경기 길이 바꾸기 (상대 고르기 화면, 친구와 대결 화면)
 		set_wins_needed(int(choice.substr(5)))
@@ -575,6 +610,7 @@ func _on_menu_choice(choice: String) -> void:
 			opponent_mode = choice.substr(3)
 		current_opponent = null
 		_random_pick = ""   # 새 상대: 랜덤 경기장도 새로 고른다
+		_random_layout = ""
 		restart("duel")
 		return
 	match choice:
@@ -652,7 +688,10 @@ func _online_choice(choice: String) -> void:
 		var arena_pick := get_arena_choice()
 		if arena_pick == "random":
 			arena_pick = Arena.THEME_ORDER.pick_random()
-		net.host_room(player.build, {"arena": arena_pick, "wins": wins_needed()})
+		var layout_pick := get_layout_choice()
+		if layout_pick == "random":
+			layout_pick = Arena.LAYOUT_ORDER.pick_random()
+		net.host_room(player.build, {"arena": arena_pick, "layout": layout_pick, "wins": wins_needed()})
 		hud.show_menu("online_wait")
 	elif choice.begins_with("online_join:"):
 		var code := NetRoom.clean_code(choice.substr(12))

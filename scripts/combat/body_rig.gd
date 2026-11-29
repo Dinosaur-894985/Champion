@@ -704,6 +704,8 @@ func _build() -> void:
 
 	if skinned:
 		_use_skin(body_parts)
+	# 얼굴 가리개 (모든 결투사는 얼굴을 가린다)
+	FaceGear.build(_head, s_head, build)
 	for m in find_children("*", "MeshInstance3D", true, false):
 		if not _body_meshes.has(m):
 			_body_meshes.append(m)

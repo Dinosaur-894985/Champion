@@ -37,21 +37,9 @@ func setup(pillar_id: String, center: Vector3, s: Vector3, mats: Dictionary) -> 
 	_visual.position = Vector3(0, -s.y * 0.5, 0)
 	add_child(_visual)
 	var h := s.y
-	LowPoly.part(_visual, LowPoly.box(Vector3(s.x, h, s.z)), mats.sand, Vector3(0, h * 0.5, 0), Vector3.ZERO, 0.03, 11)
-	LowPoly.part(_visual, LowPoly.box(Vector3(s.x + 0.25, 0.4, s.z + 0.25)), mats.stone2, Vector3(0, 0.2, 0))
-	# 꼭대기 띠는 흔들린(jitter) 몸통 윗면보다 조금 높게: 같은 높이면 화면을 돌릴 때 반짝인다
-	LowPoly.part(_visual, LowPoly.box(Vector3(s.x + 0.2, 0.3, s.z + 0.2)), mats.coral, Vector3(0, h - 0.11, 0))
-	# 금 간 띠: 부서지는 기둥이라는 표시 (청록 대신 모래색 + 갈라진 무늬)
-	for y in [1.3, 2.6]:
-		LowPoly.part(_visual, LowPoly.box(Vector3(s.x + 0.1, 0.12, s.z + 0.1)), mats.navy, Vector3(0, y, 0))
-	# 손잡이 (타고 오를 수 있다)
-	for f in 4:
-		var d := Vector3(cos(f * PI * 0.5), 0, sin(f * PI * 0.5))
-		var along := Vector3(-d.z, 0, d.x)
-		for k in int(h / 1.0):
-			var p := Vector3(0, 0.7 + k * 1.0, 0) + d * (s.x * 0.5 + 0.03) + along * (0.25 if k % 2 == 0 else -0.25)
-			var hold := LowPoly.part(_visual, LowPoly.box(Vector3(0.22, 0.14, 0.1)), mats.navy, p)
-			hold.rotation.y = f * PI * 0.5 + PI * 0.5
+	# 모양은 배치마다 다르다 (ArenaDeco: 사암 오벨리스크 / 석등 / 하얀 기둥 / 수정 기둥). 손잡이도 함께 붙는다.
+	ArenaDeco.obelisk(_visual, s, mats)
+	LowPoly.merge_children(_visual)
 	# 맞을수록 드러나는 금
 	var crack_mat := LowPoly.mat(Color(0.25, 0.18, 0.14))
 	var rng := RandomNumberGenerator.new()

@@ -51,7 +51,7 @@ func _check_storage() -> void:
 	old.set_value("look", "parts", {"head": "lancer", "torso": "lancer", "arms": "lancer", "legs": "lancer", "feet": "lancer"})
 	old.save(CharacterBuild.SAVE_PATH)
 	b = CharacterBuild.load_saved()
-	_check("예전 캐릭터를 1번 칸으로", b.weapon == "spear" and b.color == 5 and b.part("head") == "lancer"
+	_check("예전 캐릭터를 1번 칸으로", b.weapon == "spear" and b.color == 5 and b.part("head") == FaceGear.valid("lancer")
 		and b.name == "캐릭터 1" and CharacterBuild.load_slot(0) != null, "%s %s" % [b.name, b.weapon])
 
 	# 2번 칸에 새 캐릭터 저장 → 지금 쓰는 캐릭터가 된다

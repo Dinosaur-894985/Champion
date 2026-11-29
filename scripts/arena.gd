@@ -114,6 +114,120 @@ const LAUNCH_PADS := [
 ## 낭떠러지에 떨어진 뒤 다시 서는 자리
 const SAFE_SPOTS := [Vector3(0, 0.1, 4.5), Vector3(0, 0.1, -4.5), Vector3(-2.2, 0.1, 0), Vector3(2.2, 0.1, 0)]
 
+# ---------------- 배치 B: 미래 경기장 ----------------
+## 가운데는 넓게 비우고, 남북의 높은 탑 두 개(오르내리는 발판으로 오른다)에서 짚라인으로
+## 동서의 낮은 단상에 내려앉는다. 바깥은 계단 달린 높은 단, 벽 달리기 벽, 부서지는 기둥, 바람 발판.
+## 경기장 한가운데를 중심으로 점대칭 (어느 쪽에서 시작해도 똑같다).
+const B_TOP := 6.5
+const B_BLOCKS := [
+	{"id": "tower_n", "c": Vector2(0, -10), "s": Vector2(3, 3), "base": 0.0, "h": B_TOP, "style": "pillar", "pickup": "북쪽 탑"},
+	{"id": "tower_s", "c": Vector2(0, 10), "s": Vector2(3, 3), "base": 0.0, "h": B_TOP, "style": "pillar", "pickup": "남쪽 탑"},
+	{"id": "deck_w", "c": Vector2(-8, 0), "s": Vector2(3, 6), "base": 0.0, "h": 1.2, "style": "plinth", "pickup": "서쪽 단상"},
+	{"id": "deck_e", "c": Vector2(8, 0), "s": Vector2(3, 6), "base": 0.0, "h": 1.2, "style": "plinth", "pickup": "동쪽 단상"},
+	{"id": "dais_ne", "c": Vector2(13.5, -13.5), "s": Vector2(5, 5), "base": 0.0, "h": 3.0, "style": "terrace", "pickup": "북동쪽 단"},
+	{"id": "dais_sw", "c": Vector2(-13.5, 13.5), "s": Vector2(5, 5), "base": 0.0, "h": 3.0, "style": "terrace", "pickup": "남서쪽 단"},
+	{"id": "runwall_n", "c": Vector2(-13, -15), "s": Vector2(6, 0.6), "base": 0.0, "h": 4.0, "style": "runwall", "no_climb": true},
+	{"id": "runwall_s", "c": Vector2(13, 15), "s": Vector2(6, 0.6), "base": 0.0, "h": 4.0, "style": "runwall", "no_climb": true},
+	{"id": "obelisk_w", "c": Vector2(-20, 6), "s": Vector2(1.6, 1.6), "base": 0.0, "h": 4.6, "style": "obelisk", "pickup": "기둥 위"},
+	{"id": "obelisk_e", "c": Vector2(20, -6), "s": Vector2(1.6, 1.6), "base": 0.0, "h": 4.6, "style": "obelisk", "pickup": "기둥 위"},
+	{"id": "obelisk_n", "c": Vector2(6, -20), "s": Vector2(1.6, 1.6), "base": 0.0, "h": 4.6, "style": "obelisk", "pickup": "기둥 위"},
+	{"id": "obelisk_s", "c": Vector2(-6, 20), "s": Vector2(1.6, 1.6), "base": 0.0, "h": 4.6, "style": "obelisk", "pickup": "기둥 위"},
+	{"id": "step_n1", "c": Vector2(-19.5, -19.5), "s": Vector2(2.2, 2.2), "base": 0.0, "h": 1.1, "style": "step"},
+	{"id": "step_n2", "c": Vector2(-17.2, -20.6), "s": Vector2(2.0, 2.0), "base": 0.0, "h": 2.2, "style": "step"},
+	{"id": "step_s1", "c": Vector2(19.5, 19.5), "s": Vector2(2.2, 2.2), "base": 0.0, "h": 1.1, "style": "step"},
+	{"id": "step_s2", "c": Vector2(17.2, 20.6), "s": Vector2(2.0, 2.0), "base": 0.0, "h": 2.2, "style": "step"},
+	{"id": "planter_b1", "c": Vector2(-20, -12), "s": Vector2(1.6, 1.6), "base": 0.0, "h": 1.1, "style": "planter"},
+	{"id": "planter_b2", "c": Vector2(20, 12), "s": Vector2(1.6, 1.6), "base": 0.0, "h": 1.1, "style": "planter"},
+	{"id": "planter_a1", "c": Vector2(-25, 8), "s": Vector2(2, 2), "base": 0.0, "h": 1.1, "style": "planter"},
+	{"id": "planter_a2", "c": Vector2(25, -8), "s": Vector2(2, 2), "base": 0.0, "h": 1.1, "style": "planter"},
+	{"id": "planter_a3", "c": Vector2(-10, -25), "s": Vector2(1.6, 1.6), "base": 0.0, "h": 1.1, "style": "planter"},
+	{"id": "planter_a4", "c": Vector2(10, 25), "s": Vector2(1.6, 1.6), "base": 0.0, "h": 1.1, "style": "planter"},
+]
+const B_RAMPS := [
+	{"from": Vector3(13.5, 0, -5.6), "to": Vector3(13.5, 3.0, -11.0), "w": 3.0, "top": "dais_ne", "stairs": true},
+	{"from": Vector3(-13.5, 0, 5.6), "to": Vector3(-13.5, 3.0, 11.0), "w": 3.0, "top": "dais_sw", "stairs": true},
+]
+const B_LIFTS := [
+	{"c": Vector2(-3.05, -10), "top": B_TOP, "reach": "tower_n", "start": "bottom"},
+	{"c": Vector2(3.05, 10), "top": B_TOP, "reach": "tower_s", "start": "top"},
+]
+const B_ZIPLINES := [
+	{"id": "zip_n", "a": Vector3(1.0, B_TOP + 2.45, -9.0), "b": Vector3(7.6, 1.2 + 2.3, -1.4), "from": "tower_n", "to": "deck_e"},
+	{"id": "zip_s", "a": Vector3(-1.0, B_TOP + 2.45, 9.0), "b": Vector3(-7.6, 1.2 + 2.3, 1.4), "from": "tower_s", "to": "deck_w"},
+]
+const B_JUMP_LINKS := [["step_n1", "step_n2"], ["step_s1", "step_s2"]]
+const B_PADS := [
+	{"id": "pad_nw", "c": Vector2(-12.5, -6.5), "to": Vector3(-0.6, B_TOP, -10.0), "apex": 9.4, "area": "tower_n"},
+	{"id": "pad_se", "c": Vector2(12.5, 6.5), "to": Vector3(0.6, B_TOP, 10.0), "apex": 9.4, "area": "tower_s"},
+	{"id": "pad_w", "c": Vector2(-24.5, -2.0), "to": Vector3(-2.4, 0.0, -2.0), "apex": 9.0, "area": "ground"},
+	{"id": "pad_e", "c": Vector2(24.5, 2.0), "to": Vector3(2.4, 0.0, 2.0), "apex": 9.0, "area": "ground"},
+]
+
+# ---------------- 배치 C: 수정 숲 ----------------
+## 가운데 위로 통나무 다리가 지나가고, 그 양 끝은 바위 기둥이다 (돌계단 셋을 밟고 오른다).
+## 기둥에서 짚라인을 타면 남북의 무너진 옛 건물 지붕으로 간다. 엄폐물(바위·덤불)이 많고 길이 꼬불꼬불하다.
+## 점대칭.
+const C_TOP := 4.5
+const C_BLOCKS := [
+	{"id": "rock_w", "c": Vector2(-6.5, 0), "s": Vector2(2.2, 2.2), "base": 0.0, "h": C_TOP, "style": "pillar", "pickup": "서쪽 바위 위"},
+	{"id": "rock_e", "c": Vector2(6.5, 0), "s": Vector2(2.2, 2.2), "base": 0.0, "h": C_TOP, "style": "pillar", "pickup": "동쪽 바위 위"},
+	{"id": "log", "c": Vector2(0, 0), "s": Vector2(10.8, 1.6), "base": C_TOP - 0.5, "h": 0.5, "style": "bridge", "float": true, "pickup": "통나무 다리"},
+	{"id": "stone_w1", "c": Vector2(-6.5, 2.6), "s": Vector2(1.8, 1.8), "base": 0.0, "h": 1.1, "style": "step"},
+	{"id": "stone_w2", "c": Vector2(-9.0, 2.6), "s": Vector2(1.8, 1.8), "base": 0.0, "h": 2.2, "style": "step"},
+	{"id": "stone_w3", "c": Vector2(-8.9, 0.0), "s": Vector2(1.8, 1.8), "base": 0.0, "h": 3.3, "style": "step"},
+	{"id": "stone_e1", "c": Vector2(6.5, -2.6), "s": Vector2(1.8, 1.8), "base": 0.0, "h": 1.1, "style": "step"},
+	{"id": "stone_e2", "c": Vector2(9.0, -2.6), "s": Vector2(1.8, 1.8), "base": 0.0, "h": 2.2, "style": "step"},
+	{"id": "stone_e3", "c": Vector2(8.9, 0.0), "s": Vector2(1.8, 1.8), "base": 0.0, "h": 3.3, "style": "step"},
+	{"id": "ruin_n", "c": Vector2(0, -14), "s": Vector2(9, 4), "base": 0.0, "h": 3.0, "style": "gallery", "pickup": "북쪽 옛 건물"},
+	{"id": "ruin_s", "c": Vector2(0, 14), "s": Vector2(9, 4), "base": 0.0, "h": 3.0, "style": "gallery", "pickup": "남쪽 옛 건물"},
+	{"id": "bush_1", "c": Vector2(-3.5, -6.5), "s": Vector2(1.6, 1.6), "base": 0.0, "h": 1.1, "style": "planter"},
+	{"id": "bush_2", "c": Vector2(3.5, 6.5), "s": Vector2(1.6, 1.6), "base": 0.0, "h": 1.1, "style": "planter"},
+	{"id": "runwall_w", "c": Vector2(-14.5, -6), "s": Vector2(0.6, 6), "base": 0.0, "h": 4.0, "style": "runwall", "no_climb": true},
+	{"id": "runwall_e", "c": Vector2(14.5, 6), "s": Vector2(0.6, 6), "base": 0.0, "h": 4.0, "style": "runwall", "no_climb": true},
+	{"id": "crystal_nw", "c": Vector2(-12.5, -12.5), "s": Vector2(1.6, 1.6), "base": 0.0, "h": 4.6, "style": "obelisk", "pickup": "수정 위"},
+	{"id": "crystal_se", "c": Vector2(12.5, 12.5), "s": Vector2(1.6, 1.6), "base": 0.0, "h": 4.6, "style": "obelisk", "pickup": "수정 위"},
+	{"id": "crystal_w", "c": Vector2(-20, -8), "s": Vector2(1.6, 1.6), "base": 0.0, "h": 4.6, "style": "obelisk", "pickup": "수정 위"},
+	{"id": "crystal_e", "c": Vector2(20, 8), "s": Vector2(1.6, 1.6), "base": 0.0, "h": 4.6, "style": "obelisk", "pickup": "수정 위"},
+	{"id": "bush_3", "c": Vector2(-19, 4), "s": Vector2(2, 2), "base": 0.0, "h": 1.1, "style": "planter"},
+	{"id": "bush_4", "c": Vector2(19, -4), "s": Vector2(2, 2), "base": 0.0, "h": 1.1, "style": "planter"},
+	{"id": "bush_5", "c": Vector2(4, -19.5), "s": Vector2(2, 2), "base": 0.0, "h": 1.1, "style": "planter"},
+	{"id": "bush_6", "c": Vector2(-4, 19.5), "s": Vector2(2, 2), "base": 0.0, "h": 1.1, "style": "planter"},
+	{"id": "boulder_1", "c": Vector2(-19.5, 19.5), "s": Vector2(2.4, 2.4), "base": 0.0, "h": 2.2, "style": "step"},
+	{"id": "boulder_2", "c": Vector2(19.5, -19.5), "s": Vector2(2.4, 2.4), "base": 0.0, "h": 2.2, "style": "step"},
+	{"id": "bush_7", "c": Vector2(-25, -12), "s": Vector2(1.6, 1.6), "base": 0.0, "h": 1.1, "style": "planter"},
+	{"id": "bush_8", "c": Vector2(25, 12), "s": Vector2(1.6, 1.6), "base": 0.0, "h": 1.1, "style": "planter"},
+	{"id": "bush_9", "c": Vector2(12, -25), "s": Vector2(2, 2), "base": 0.0, "h": 1.1, "style": "planter"},
+	{"id": "bush_10", "c": Vector2(-12, 25), "s": Vector2(2, 2), "base": 0.0, "h": 1.1, "style": "planter"},
+]
+const C_RAMPS := [
+	{"from": Vector3(-9.4, 0, -14), "to": Vector3(-4.5, 3.0, -14), "w": 2.6, "top": "ruin_n", "stairs": true},
+	{"from": Vector3(9.4, 0, 14), "to": Vector3(4.5, 3.0, 14), "w": 2.6, "top": "ruin_s", "stairs": true},
+]
+const C_ZIPLINES := [
+	{"id": "zip_w", "a": Vector3(-6.3, C_TOP + 2.45, 0.6), "b": Vector3(-2.0, 3.0 + 2.3, 12.8), "from": "rock_w", "to": "ruin_s"},
+	{"id": "zip_e", "a": Vector3(6.3, C_TOP + 2.45, -0.6), "b": Vector3(2.0, 3.0 + 2.3, -12.8), "from": "rock_e", "to": "ruin_n"},
+]
+const C_JUMP_LINKS := [["stone_w1", "stone_w2"], ["stone_w2", "stone_w3"], ["stone_w3", "rock_w"],
+	["stone_e1", "stone_e2"], ["stone_e2", "stone_e3"], ["stone_e3", "rock_e"]]
+const C_TOP_LINKS := [["log", "rock_w"], ["log", "rock_e"]]
+const C_PADS := [
+	{"id": "pad_ne", "c": Vector2(10.5, -8.0), "to": Vector3(-2.0, C_TOP, 0.0), "apex": 8.2, "area": "log"},
+	{"id": "pad_sw", "c": Vector2(-10.5, 8.0), "to": Vector3(2.0, C_TOP, 0.0), "apex": 8.2, "area": "log"},
+	{"id": "pad_w", "c": Vector2(-24.5, -3.0), "to": Vector3(-2.4, 0.0, -3.0), "apex": 9.0, "area": "ground"},
+	{"id": "pad_e", "c": Vector2(24.5, 3.0), "to": Vector3(2.4, 0.0, 3.0), "apex": 9.0, "area": "ground"},
+]
+
+## 배치(= 모양) 세 가지. 경기장(하늘/정원)과 따로 고른다. 이름은 메뉴에 보인다.
+const LAYOUTS := {
+	"a": {"name": "A 고대 유적", "blocks": BLOCKS, "ramps": RAMPS, "lifts": LIFTS, "ziplines": ZIPLINES,
+		"jump_links": JUMP_LINKS, "top_links": TOP_LINKS, "pads": LAUNCH_PADS, "safe_spots": SAFE_SPOTS},
+	"b": {"name": "B 미래 경기장", "blocks": B_BLOCKS, "ramps": B_RAMPS, "lifts": B_LIFTS, "ziplines": B_ZIPLINES,
+		"jump_links": B_JUMP_LINKS, "top_links": [], "pads": B_PADS, "safe_spots": SAFE_SPOTS},
+	"c": {"name": "C 수정 숲", "blocks": C_BLOCKS, "ramps": C_RAMPS, "lifts": [], "ziplines": C_ZIPLINES,
+		"jump_links": C_JUMP_LINKS, "top_links": C_TOP_LINKS, "pads": C_PADS, "safe_spots": SAFE_SPOTS},
+}
+const LAYOUT_ORDER := ["a", "b", "c"]
+
 # ---------------- 경기장 종류 ----------------
 ## "sky"    하늘 경기장: 한낮, 하늘 위에 뜬 돌 경기장 (처음 경기장)
 ## "garden" 노을 정원: 해 질 녘 호수 위 절벽 정원. 같은 뼈대를 90도 돌려 놓아 길이 다르고,
@@ -145,6 +259,7 @@ const ENV := {
 }
 
 var theme := "sky"              # Game 이 add_child 전에 정한다
+var layout := "a"               # 배치와 모양 (LAYOUTS). Game 이 add_child 전에 정한다
 var _pal := {}                  # 지금 경기장 색
 var _lay := {}                  # 지금 경기장 표 (BLOCKS 등을 돌려 놓은 것)
 
@@ -231,44 +346,47 @@ func set_fighters(list: Array) -> void:
 func _setup_theme() -> void:
 	if not THEMES.has(theme):
 		theme = "sky"
+	if not LAYOUTS.has(layout):
+		layout = "a"
 	var t: Dictionary = THEMES[theme]
+	var lay: Dictionary = LAYOUTS[layout]
 	_pal = t.pal
 	var turn: int = t.turn
 	var blocks := []
-	for b in BLOCKS:
+	for b in lay.blocks:
 		var nb: Dictionary = b.duplicate()
 		nb.c = _rot2(b.c, turn)
 		if turn % 2 == 1:
 			nb.s = Vector2(b.s.y, b.s.x)
 		blocks.append(nb)
 	var ramps := []
-	for r in RAMPS:
+	for r in lay.ramps:
 		var nr: Dictionary = r.duplicate()
 		nr.from = _rot3(r.from, turn)
 		nr.to = _rot3(r.to, turn)
 		ramps.append(nr)
 	var lifts_t := []
-	for l in LIFTS:
+	for l in lay.lifts:
 		var nl: Dictionary = l.duplicate()
 		nl.c = _rot2(l.c, turn)
 		lifts_t.append(nl)
 	var zips := []
-	for z in ZIPLINES:
+	for z in lay.ziplines:
 		var nz: Dictionary = z.duplicate()
 		nz.a = _rot3(z.a, turn)
 		nz.b = _rot3(z.b, turn)
 		zips.append(nz)
 	var pads_t := []
-	for pd in LAUNCH_PADS:
+	for pd in lay.pads:
 		var np: Dictionary = pd.duplicate()
 		np.c = _rot2(pd.c, turn)
 		np.to = _rot3(pd.to, turn)
 		pads_t.append(np)
 	var safe := []
-	for sp in SAFE_SPOTS:
+	for sp in lay.safe_spots:
 		safe.append(_rot3(sp, turn))
 	_lay = {"blocks": blocks, "ramps": ramps, "lifts": lifts_t, "ziplines": zips, "pads": pads_t,
-		"safe_spots": safe, "jump_links": JUMP_LINKS, "top_links": TOP_LINKS, "turn": turn}
+		"safe_spots": safe, "jump_links": lay.jump_links, "top_links": lay.top_links, "turn": turn}
 
 
 ## 위에서 볼 때 가운데를 축으로 90도씩 돌린다 ((x, z) → (-z, x))
@@ -298,6 +416,11 @@ static func theme_name(t: String) -> String:
 	return str(THEMES.get(t, THEMES.sky).name)
 
 
+## 배치 이름 (메뉴)
+static func layout_name(l: String) -> String:
+	return str(LAYOUTS.get(l, LAYOUTS.a).name)
+
+
 func _make_materials() -> void:
 	_mats.stone = LowPoly.mat(_pal.stone, 0.9)
 	_mats.stone2 = LowPoly.mat(_pal.stone2, 0.9)
@@ -322,6 +445,46 @@ func _make_materials() -> void:
 	vc.roughness = 0.88
 	vc.cull_mode = BaseMaterial3D.CULL_DISABLED
 	_mats.vcolor = RenderStyle.finish(vc)
+	# 구조물 모양(ArenaDeco)이 쓰는 재질. 배치마다 모양이 다르다 (a 고대 유적, b 미래, c 수정 숲)
+	_mats.deco = layout
+	_mats.theme = theme
+	var garden := theme == "garden"
+	_mats.carve = LowPoly.mat(_pal.stone2.darkened(0.18), 0.95)
+	_mats.brass = LowPoly.mat(Color(0.80, 0.62, 0.32), 0.5, 0.45)
+	_mats.lacquer = LowPoly.mat(Color(0.70, 0.20, 0.16), 0.55)
+	_mats.wood = LowPoly.mat(Color(0.58, 0.40, 0.25), 0.85)
+	_mats.wood2 = LowPoly.mat(Color(0.50, 0.34, 0.21), 0.85)
+	_mats.wood_dark = LowPoly.mat(Color(0.28, 0.18, 0.12), 0.85)
+	_mats.white = LowPoly.mat(Color(0.90, 0.91, 0.93) if not garden else Color(0.95, 0.91, 0.88), 0.32)
+	_mats.white2 = LowPoly.mat(Color(0.78, 0.80, 0.84) if not garden else Color(0.86, 0.80, 0.78), 0.4)
+	_mats.metal = LowPoly.mat(Color(0.22, 0.24, 0.30) if not garden else Color(0.30, 0.22, 0.30), 0.45, 0.4)
+	_mats.glass = LowPoly.mat(Color(0.10, 0.14, 0.20), 0.15, 0.3)
+	var tech_col := Color(0.30, 0.92, 1.0) if not garden else Color(1.0, 0.62, 0.48)
+	var tg := StandardMaterial3D.new()
+	tg.albedo_color = tech_col
+	tg.emission_enabled = true
+	tg.emission = tech_col
+	tg.emission_energy_multiplier = 1.8
+	_mats.tech_glow = tg
+	var wg := StandardMaterial3D.new()
+	wg.albedo_color = Color(1.0, 0.45, 0.25)
+	wg.emission_enabled = true
+	wg.emission = Color(1.0, 0.4, 0.2)
+	wg.emission_energy_multiplier = 1.4
+	_mats.warn_glow = wg
+	var cry_col := Color(0.55, 0.85, 1.0) if not garden else Color(1.0, 0.62, 0.86)
+	var cry := LowPoly.mat(cry_col, 0.12, 0.15)
+	cry.emission_enabled = true
+	cry.emission = cry_col.darkened(0.2)
+	cry.emission_energy_multiplier = 0.9
+	_mats.crystal = cry
+	_mats.moss = LowPoly.mat(Color(0.36, 0.55, 0.26) if not garden else Color(0.46, 0.55, 0.30), 0.95)
+	_mats.leaf_dark = LowPoly.mat(Color(0.20, 0.38, 0.18), 0.95)
+	_mats.bark = LowPoly.mat(Color(0.36, 0.26, 0.19), 0.95)
+	_mats.bamboo = LowPoly.mat(Color(0.60, 0.68, 0.34), 0.7)
+	_mats.paper = LowPoly.mat(Color(0.96, 0.92, 0.82), 0.9)
+	_mats.rope = LowPoly.mat(Color(0.62, 0.50, 0.34), 0.95)
+	_mats.petal = LowPoly.mat(Color(0.98, 0.70, 0.80) if garden else Color(0.96, 0.62, 0.72), 0.8)
 	var warn := StandardMaterial3D.new()
 	warn.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	warn.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
@@ -588,31 +751,29 @@ func _build_block(b: Dictionary) -> void:
 	var body := _static_box(center, size)
 	if b.get("no_climb", false):
 		body.set_meta("no_climb", true)
+	# 밟고 뛰는 구조물은 배치마다 모양이 다르다 (scripts/arena/arena_deco.gd)
 	match b.style:
-		"pillar":
-			_style_pillar(center, size)
-		"house":
-			_style_house(center, size, b)
-		"tower":
-			_style_tower(center, size)
-		"gallery":
-			_style_gallery(center, size)
-		"terrace":
-			_style_terrace(center, size)
+		"pillar", "tower":
+			ArenaDeco.pillar(_cur, center, size, _mats)
+		"house", "gallery", "terrace":
+			if layout == "a":
+				match b.style:
+					"house": _style_house(center, size, b)
+					"gallery": _style_gallery(center, size)
+					"terrace": _style_terrace(center, size)
+			else:
+				var f := _face_in(b.c, size)
+				ArenaDeco.building(_cur, center, size, _mats, f.dir, f.half)
 		"bridge":
-			_style_bridge(center, size)
+			ArenaDeco.bridge(_cur, center, size, _mats)
 		"plinth":
-			_part(LowPoly.box(size), _mats.teal, center)
-			_part(LowPoly.box(Vector3(size.x + 0.08, 0.12, size.z + 0.08)), _mats.gold, center + Vector3(0, size.y * 0.5 - 0.06 + LIFT_TOP, 0))
-			_part(LowPoly.box(Vector3(size.x + 0.14, 0.2, size.z + 0.14)), _mats.stone2, center + Vector3(0, -size.y * 0.5 + 0.1, 0))
+			ArenaDeco.plinth(_cur, center, size, _mats)
 		"step":
-			var m: Material = [_mats.teal, _mats.navy, _mats.coral][int(b.h / 1.1 + 0.1) % 3]
-			_part(LowPoly.box(size), m, center)
-			_part(LowPoly.box(Vector3(size.x + 0.06, 0.12, size.z + 0.06)), _mats.stone, center + Vector3(0, size.y * 0.5 - 0.06 + LIFT_TOP, 0))
+			ArenaDeco.step(_cur, center, size, _mats, int(b.h / 1.1 + 0.1) + int(absf(b.c.x)))
 		"planter":
-			_style_planter(center, size, b)
+			ArenaDeco.planter(_cur, center, size, _mats, int(absf(b.c.x * 7.0 + b.c.y * 13.0)))
 		"runwall":
-			_style_runwall(center, size)
+			ArenaDeco.runwall(_cur, center, size, _mats)
 
 
 func _style_pillar(center: Vector3, size: Vector3) -> void:
@@ -786,14 +947,10 @@ func _build_lift(l: Dictionary) -> void:
 	_obstacles.append(Rect2(c - Vector2.ONE * ArenaLift.SIZE * 0.5, Vector2.ONE * ArenaLift.SIZE))
 	# 발판이 오가는 길을 보여주는 기둥 (장식, 충돌 없음)
 	var h: float = l.top + 1.0
-	var along_x := absf(c.y) >= absf(c.x)   # 기둥은 다리와 나란히 선다
+	var to_reach: Vector2 = (_blocks[l.reach] as Dictionary).c - c
+	var along_x := absf(to_reach.y) >= absf(to_reach.x)   # 기둥은 닿는 곳과 나란히 선다 (사이를 막지 않게)
 	var ax := Vector3.RIGHT if along_x else Vector3.BACK
-	for sx in [-1.0, 1.0]:
-		var p: Vector3 = Vector3(c.x, h * 0.5, c.y) + ax * sx * (ArenaLift.SIZE * 0.5 + 0.25)
-		_part(LowPoly.box(Vector3(0.18, h, 0.18)), _mats.navy, p)
-		for y in range(1, int(h), 2):
-			_part(LowPoly.box(Vector3(0.24, 0.12, 0.24)), _mats.gold, Vector3(p.x, y, p.z))
-	_part(LowPoly.box(_axis(along_x, Vector3(ArenaLift.SIZE + 0.7, 0.16, 0.2))), _mats.coral, Vector3(c.x, h, c.y))
+	ArenaDeco.lift_rails(_cur, c, h, ax, ArenaLift.SIZE, _mats)
 
 
 func _on_pillar_broken(pid: String) -> void:
@@ -818,22 +975,26 @@ func _build_ramp(r: Dictionary) -> void:
 	var side := Vector3(-dir.z, 0, dir.x)
 	var basis := Basis(side, Vector3.UP, -dir)   # 로컬 -z 가 올라가는 방향
 	var steps := int(ceil(rise / 0.25)) if r.stairs else 1
+	# 배치 모양에 따른 재질: [칸1, 칸2, 맨 위 칸, 옆면, 가장자리]
+	var rm: Array = {"a": [_mats.stone, _mats.stone2, _mats.teal, _mats.stone2, _mats.teal],
+		"b": [_mats.white, _mats.white2, _mats.tech_glow, _mats.metal, _mats.tech_glow],
+		"c": [_mats.stone2, _mats.rock, _mats.moss, _mats.rock2, _mats.moss]}[layout]
 	var d := run / steps
 	var h := rise / steps
 	if r.stairs:
 		for i in steps:
 			var top_y := from.y + (i + 1) * h
 			var mid := from + dir * (d * (i + 0.5))
-			var m: Material = _mats.stone if i % 2 == 0 else _mats.stone2
+			var m: Material = rm[0] if i % 2 == 0 else rm[1]
 			if i == steps - 1:
-				m = _mats.teal
+				m = rm[2]
 			var step := _part(LowPoly.box(Vector3(w, top_y - from.y, d + 0.01)), m, Vector3(mid.x, (from.y + top_y) * 0.5, mid.z))
 			step.basis = basis
 		var mid_all := from + dir * run * 0.5
 		for s in [-1.0, 1.0]:
 			var sw := MeshInstance3D.new()
 			sw.mesh = _ramp_side_mesh(run, rise)
-			sw.material_override = _mats.stone2
+			sw.material_override = rm[3]
 			sw.basis = basis
 			sw.position = Vector3(mid_all.x, from.y, mid_all.z) + side * s * (w * 0.5 + 0.03)
 			_cur.add_child(sw)
@@ -850,16 +1011,16 @@ func _build_ramp(r: Dictionary) -> void:
 		var mid := (start + stop) * 0.5
 		var length := start.distance_to(stop)
 		var ang := atan2(rise, run)
-		var slab := _part(LowPoly.box(Vector3(w, 0.3, length)), _mats.stone2, mid - Vector3.UP * 0.15)
+		var slab := _part(LowPoly.box(Vector3(w, 0.3, length)), rm[1], mid - Vector3.UP * 0.15)
 		slab.basis = basis * Basis(Vector3.RIGHT, ang)
 		var sw := MeshInstance3D.new()
 		sw.mesh = _ramp_side_mesh(run, rise, w)
-		sw.material_override = _mats.stone
+		sw.material_override = rm[0]
 		sw.basis = basis
 		sw.position = Vector3((from.x + to.x) * 0.5, from.y, (from.z + to.z) * 0.5)
 		_cur.add_child(sw)
 		for s in [-1.0, 1.0]:
-			var edge := _part(LowPoly.box(Vector3(0.12, 0.12, length)), _mats.teal, mid + side * s * (w * 0.5 - 0.06) + Vector3.UP * 0.05)
+			var edge := _part(LowPoly.box(Vector3(0.12, 0.12, length)), rm[4], mid + side * s * (w * 0.5 - 0.06) + Vector3.UP * 0.05)
 			edge.basis = slab.basis
 		_slope(start, stop, w, side)
 	var corners := [from + side * w * 0.5, from - side * w * 0.5, to + side * w * 0.5, to - side * w * 0.5]

@@ -23,13 +23,9 @@ const MODEL_SCALE := 1.06
 const PALM := 0.045
 
 ## 부위 모양 → [옷 출처, 물들일 색, 덧붙일 것]. 출처: base(맨살) / peasant / ranger.
+## 머리는 여기 없다: 가면(FaceGear)이 정한다 (머리카락 / 레인저 두건 / 안 보임).
 ## 색: accent(빌드 색), dark(빌드 색 어둡게), leather(갈색 가죽), black(검정), none(원래 색)
 const LOOKS := {
-	"head": {
-		"knight": ["hair", "none", []], "heavy": ["hood", "dark", []], "rogue": ["hood", "accent", []],
-		"lancer": ["hair", "none", ["beard"]], "monk": ["buzz", "none", []], "shadow": ["hood", "black", []],
-		"brawler": ["buzz", "none", ["beard"]],
-	},
 	"torso": {
 		"knight": ["ranger", "accent", ["belt"]], "heavy": ["ranger", "dark", ["belt"]], "rogue": ["ranger", "accent", []],
 		"lancer": ["peasant", "accent", []], "monk": ["peasant", "accent", []], "shadow": ["ranger", "black", []],
@@ -281,7 +277,10 @@ func _dress(build: CharacterBuild) -> void:
 	}
 	var looks := {}
 	for p in CharacterBuild.PART_ORDER:
-		looks[p] = LOOKS[p].get(build.part(p), LOOKS[p].knight)
+		if p != "head":
+			looks[p] = LOOKS[p].get(build.part(p), LOOKS[p].knight)
+	var head_kind := FaceGear.head_kind(build.part("head"))
+	looks["head"] = ["ranger" if head_kind == "hood" else "", "dark", []]
 	var skin_tint := _skin_tint(build.skin_color())
 	var hair_col := build.hair_color()
 
@@ -312,7 +311,6 @@ func _dress(build: CharacterBuild) -> void:
 		var src: String = looks[p][0]
 		if OUTFIT_FILES.has(src):
 			wanted[src] = true
-	var head_kind: String = looks.head[0]
 	if head_kind == "hood":
 		wanted["ranger"] = true
 	for src in wanted:
@@ -327,8 +325,6 @@ func _dress(build: CharacterBuild) -> void:
 				continue
 			var look: Array = looks[part]
 			var from: String = look[0]
-			if part == "head":
-				from = "ranger" if head_kind == "hood" else ""
 			if from != src:
 				continue
 			if PIECE_EXTRA.has(piece) and not (look[2] as Array).has(PIECE_EXTRA[piece]):
@@ -341,10 +337,6 @@ func _dress(build: CharacterBuild) -> void:
 	var hair_files: Array[String] = []
 	if head_kind == "hair":
 		hair_files.append(HAIR_FILES[clampi(build.hair, 0, HAIR_FILES.size() - 1)])
-	elif head_kind == "buzz":
-		hair_files.append("Hair_Buzzed")
-	if (looks.head[2] as Array).has("beard"):
-		hair_files.append("Hair_Beard")
 	for hf in hair_files:
 		var o: Node = (load(DIR + hf + ".glb") as PackedScene).instantiate()
 		var osk: Skeleton3D = o.find_children("*", "Skeleton3D", true, false)[0]
