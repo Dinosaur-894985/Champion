@@ -5,8 +5,138 @@ extends RefCounted
 ## 원하면 꼭짓점을 살짝 흔들어 돌, 나무처럼 자연스러운 모양을 만든다.
 
 
-## 도형을 각진 면으로 바꾼다. jitter > 0 이면 꼭짓점을 무작위로 흔든다.
+## 매끈한 모양으로 만들까 (상자는 모서리를 둥글리고, 원기둥·공은 면을 늘려 부드럽게).
+## 끄면 예전처럼 각진 로우폴리. 꼭짓점을 흔드는 것(바위, 나무)은 늘 각지게 둔다.
+static var smooth := true
+## 상자 모서리를 얼마나 둥글릴까 (가장 짧은 변 대비). 결투사 몸은 더 둥글게 (BodyRig 가 잠깐 바꾼다)
+static var round_scale := 0.14
+
+
+## 도형을 만든다. jitter > 0 이면 꼭짓점을 무작위로 흔든 각진 면 (바위, 나무),
+## 아니면 매끈한 모양 (smooth 를 끄면 각진 면).
 static func flat(mesh: Mesh, jitter: float = 0.0, seed_value: int = 0) -> ArrayMesh:
+	if smooth and jitter <= 0.0:
+		var sm := _smooth(mesh)
+		if sm:
+			return sm
+	return _faceted(mesh, jitter, seed_value)
+
+
+## 매끈한 모양. 못 만드는 도형이면 null (각진 면으로 만든다)
+static func _smooth(mesh: Mesh) -> ArrayMesh:
+	var fine := _detail_scale()
+	if mesh is BoxMesh:
+		var sz: Vector3 = (mesh as BoxMesh).size
+		var m := minf(sz.x, minf(sz.y, sz.z))
+		var body := round_scale >= 0.3    # 결투사 몸: 작은 것도 둥글고 곱게
+		if m < (0.05 if body else 0.2):
+			return null    # 얇은 판(줄무늬, 벽돌 무늬), 작은 장식은 그대로 (삼각형 아끼기)
+		return rounded_box(sz, clampf(m * round_scale, 0.008, 0.1), 2 if body else 1)
+	if mesh is CylinderMesh:
+		var c := (mesh as CylinderMesh).duplicate() as CylinderMesh
+		if c.radial_segments <= 4:
+			return null
+		var r := maxf(c.top_radius, c.bottom_radius)
+		var want := 14 if r < 0.5 else (20 if r < 5.0 else 36)
+		c.radial_segments = maxi(c.radial_segments, int(want * fine))
+		return _plain_copy(c)
+	if mesh is SphereMesh:
+		var sp := (mesh as SphereMesh).duplicate() as SphereMesh
+		sp.radial_segments = maxi(sp.radial_segments, int(18 * fine))
+		sp.rings = maxi(sp.rings, int(10 * fine))
+		return _plain_copy(sp)
+	return null
+
+
+## 화질 '낮음'이면 면 수를 줄인다
+static func _detail_scale() -> float:
+	GameSettings.ensure_loaded()
+	return 0.7 if GameSettings.quality == "low" else 1.0
+
+
+## 기본 도형의 꼭짓점과 (부드러운) 법선만 옮겨 담는다 (merge_children 이 합칠 수 있게)
+static func _plain_copy(mesh: PrimitiveMesh) -> ArrayMesh:
+	var arrays := mesh.get_mesh_arrays()
+	var out := []
+	out.resize(Mesh.ARRAY_MAX)
+	var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	var normals: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
+	var idx: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
+	var ov := PackedVector3Array()
+	var on := PackedVector3Array()
+	for i in idx:
+		ov.append(verts[i])
+		on.append(normals[i])
+	out[Mesh.ARRAY_VERTEX] = ov
+	out[Mesh.ARRAY_NORMAL] = on
+	var res := ArrayMesh.new()
+	res.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, out)
+	return res
+
+
+## 모서리가 둥근 상자. r: 둥근 모서리 반지름. bands: 모서리 띠 칸 수 (1 = 비스듬히 깎은 모서리, 2 = 둥근 모서리)
+static func rounded_box(size: Vector3, r: float, bands := 2) -> ArrayMesh:
+	var h := size / 2.0
+	r = minf(r, minf(h.x, minf(h.y, h.z)) * 0.95)
+	var inner := h - Vector3(r, r, r)
+	var coords := []
+	for a in 3:
+		var e: float = h[a]
+		var k: float = inner[a]
+		coords.append([-e, -(k + r * 0.71), -k, k, k + r * 0.71, e] if bands >= 2 else [-e, -k, k, e])
+	var ov := PackedVector3Array()
+	var on := PackedVector3Array()
+	for axis in 3:
+		var u := (axis + 1) % 3
+		var v := (axis + 2) % 3
+		for side in [-1.0, 1.0]:
+			var cu: Array = coords[u]
+			var cv: Array = coords[v]
+			var grid := []
+			for i in cu.size():
+				var row := []
+				for j in cv.size():
+					var p := Vector3.ZERO
+					p[axis] = side * h[axis]
+					p[u] = cu[i]
+					p[v] = cv[j]
+					var q := p.clamp(-inner, inner)
+					var d := p - q
+					var n := Vector3.ZERO
+					n[axis] = side
+					if d.length() > 1e-6:
+						n = d.normalized()
+					row.append([q + n * r if d.length() > 1e-6 else p, n])
+				grid.append(row)
+			for i in cu.size() - 1:
+				for j in cv.size() - 1:
+					var a0: Array = grid[i][j]
+					var a1: Array = grid[i + 1][j]
+					var a2: Array = grid[i + 1][j + 1]
+					var a3: Array = grid[i][j + 1]
+					for tri in [[a0, a1, a2], [a0, a2, a3]]:
+						var p0: Vector3 = tri[0][0]
+						var p1: Vector3 = tri[1][0]
+						var p2: Vector3 = tri[2][0]
+						var fn := (p1 - p0).cross(p2 - p0)
+						if fn.length_squared() < 1e-14:
+							continue
+						var avg: Vector3 = tri[0][1] + tri[1][1] + tri[2][1]
+						# Godot 은 시계 방향이 앞면: 바깥을 볼 때 시계 방향이 되도록
+						var order := [0, 1, 2] if fn.dot(avg) < 0.0 else [0, 2, 1]
+						for o in order:
+							ov.append(tri[o][0])
+							on.append(tri[o][1])
+	var out := []
+	out.resize(Mesh.ARRAY_MAX)
+	out[Mesh.ARRAY_VERTEX] = ov
+	out[Mesh.ARRAY_NORMAL] = on
+	var res := ArrayMesh.new()
+	res.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, out)
+	return res
+
+
+static func _faceted(mesh: Mesh, jitter: float = 0.0, seed_value: int = 0) -> ArrayMesh:
 	var arrays: Array = (mesh as PrimitiveMesh).get_mesh_arrays() if mesh is PrimitiveMesh else mesh.surface_get_arrays(0)
 	var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
 	var normals: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]

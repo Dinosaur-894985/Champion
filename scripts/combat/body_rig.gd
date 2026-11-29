@@ -98,7 +98,11 @@ func _ready() -> void:
 	if build == null:
 		build = CharacterBuild.new()
 		build.weapon = weapon
+	# 몸은 상자 모서리를 크게 둥글려 매끈한 인형처럼 (scripts/lowpoly.gd)
+	var old_round := LowPoly.round_scale
+	LowPoly.round_scale = 0.42
 	_build()
+	LowPoly.round_scale = old_round
 
 
 # ---------------- 자세 지시 ----------------

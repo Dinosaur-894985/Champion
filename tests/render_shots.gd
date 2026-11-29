@@ -68,6 +68,8 @@ func _process(_delta: float) -> bool:
 			_game.set_meta("shot_cam", cam)
 		80:
 			_shot("%s_%s_wide" % [_tag, _themes[_i]])
+			print("PRIMS %s %d draws %d" % [_themes[_i], Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME),
+					Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)])
 		85:
 			var cam2: Camera3D = _game.get_meta("shot_cam")
 			# 상대를 비스듬히 앞에서 (햇빛 쪽 + 그늘 쪽이 다 보이게)
