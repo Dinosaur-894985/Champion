@@ -118,3 +118,8 @@ godot --headless --fixed-fps 60 -s res://tests/smoke_test.gd
 # 무기 사진:  godot -s res://tests/weapon_shots.gd -- shots=폴더
 # 메뉴/캐릭터 화면 사진:  godot -s res://tests/ui_shots.gd -- shots=폴더
 ```
+
+## 만든 재료 (출처)
+
+- 결투사 몸·옷·머리카락: Quaternius (CC0) — 자세한 내용은 `assets/characters/LICENSE.md`
+- 글꼴: Pretendard, Black Han Sans (OFL) — `fonts/`
