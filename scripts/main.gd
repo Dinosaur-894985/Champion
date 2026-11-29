@@ -106,8 +106,8 @@ func _ready() -> void:
 			reopen_menu = ""
 	else:
 		hud.hide_menu()
-		if mode == "duel":
-			_countdown()
+		if mode == "duel" and not Net.online:
+			_countdown()   # 온라인은 둘 다 준비되면 NetMatch 가 시작한다
 
 
 func _setup_practice() -> void:
@@ -159,6 +159,9 @@ func _setup_tutorial() -> void:
 
 
 func _setup_duel() -> void:
+	if Net.online:
+		_setup_online()
+		return
 	player.position = arena.place(Vector3(0, 0.1, 6.0))
 	player.rotation.y = arena.yaw(0.0)
 	hud.set_mode("duel")
@@ -208,6 +211,78 @@ func _setup_duel() -> void:
 	player.controls_enabled = false
 
 
+## 온라인 대결: 상대는 AI 대신 상대 컴퓨터가 움직인다 (scripts/net). 방장은 앞쪽, 들어온 쪽은 뒤쪽에서 시작
+func _setup_online() -> void:
+	var net := Net.link()
+	var host := net.role == "host"
+	player.position = arena.place(Vector3(0, 0.1, 6.0 if host else -6.0))
+	player.rotation.y = arena.yaw(0.0 if host else PI)
+	hud.set_mode("duel")
+	var puppet := NetDuelist.new()
+	duelist = puppet
+	var ob: CharacterBuild = net.remote_build.duplicate_build()
+	ob.contrast_with(player.build)
+	puppet.build = ob
+	puppet.position = arena.place(Vector3(0, 0.1, -6.0 if host else 6.0))
+	puppet.rotation.y = arena.yaw(PI if host else 0.0)
+	puppet.arena = arena
+	add_child(puppet)
+	puppet.target = player
+	player.opponent = puppet
+	hud.set_opponent(puppet)
+	puppet.hp_changed.connect(hud.set_enemy_hp)
+	puppet.stamina_changed.connect(hud.set_enemy_stamina)
+	hud.set_enemy(puppet.build)
+	hud.set_match(match_wins, wins_needed(), match_round)
+	puppet.combat_event.connect(hud.show_event)
+	_enemy_hp_seen = puppet.hp
+	puppet.hp_changed.connect(_on_enemy_hp)
+	var seen := [player.hp]
+	player.hp_changed.connect(func(v: int, _m: int):
+		if v < seen[0]:
+			stats.taken += seen[0] - v
+		seen[0] = v)
+	player.attack_received.connect(func(r: String):
+		if r in ["blocked", "parried"]:
+			stats.perfect += 1
+		elif r == "dodged":
+			stats.dodged += 1)
+	player.attack_started.connect(func(kind: String):
+		if kind == "special":
+			stats.specials += 1
+		else:
+			stats.combo = maxi(stats.combo, player._combo_step))
+	player.controls_enabled = false
+	# 누가 이겼는지는 방장이 정한다 (NetMatch): 쓰러짐 신호를 여기서 바로 잇지 않는다
+	net_match = NetMatch.new()
+	net_match.name = "NetMatch"
+	net_match.setup(self, player, puppet)
+	add_child(net_match)
+
+
+var net_match: NetMatch
+
+
+## 온라인: 둘 다 준비되면 NetMatch 가 부른다
+func start_online_round() -> void:
+	hud.hide_menu()
+	_countdown()
+
+
+## 온라인: 연결이 끊겼다 → 알리고 처음 화면으로
+func on_online_lost(reason: String) -> void:
+	hud.show_big("연결 끊김", Color(1.0, 0.5, 0.4), 1.2)
+	hud.show_big_sub(reason, Color(1, 1, 1, 0.95), 1.6)
+	if player:
+		player.controls_enabled = false
+	if duelist:
+		duelist.active = false
+	arena.director.running = false
+	await get_tree().create_timer(2.5, true, false, true).timeout
+	if is_inside_tree():
+		restart("")
+
+
 ## 효과(불꽃, 파편, 피해 숫자, 번쩍임)를 시작 전에 한 번씩 몰래 그려 둔다.
 ## 처음 그릴 때 그래픽 준비(셰이더 컴파일)로 화면이 멈칫하는데, 특히 웹에서 심하다.
 ## 그래서 싸우는 도중이 아니라 시작 화면이 가려진 동안 미리 해 둔다.
@@ -229,6 +304,9 @@ static func set_arena_choice(c: String) -> void:
 ## 이번 판 경기장 (랜덤이면 하나를 고른다. 같은 판을 '다시 대결'하면 같은 곳)
 static var _random_pick := ""
 static func arena_theme() -> String:
+	if Net.online:
+		var t := str(Net.link().settings.get("arena", "sky"))
+		return t if Arena.THEMES.has(t) else "sky"
 	var c := get_arena_choice()
 	if c != "random":
 		return c
@@ -241,6 +319,9 @@ static func arena_theme() -> String:
 static func wins_needed() -> int:
 	if rounds_override > 0:
 		return rounds_override
+	if Net.online:
+		var w := int(Net.link().settings.get("wins", 2))
+		return w if ROUND_NAMES.has(w) else 2
 	var n := int(Progress.get_value("match", "wins", 2))
 	return n if ROUND_NAMES.has(n) else 2
 
@@ -360,7 +441,7 @@ func _on_round_end(player_won: bool) -> void:
 	hud.set_match(match_wins, need, match_round)
 	if _match_over:
 		var rec := {}
-		if record_results:
+		if record_results and not Net.online:
 			rec = Records.add_result(player.weapon, ai_difficulty(), player_won, match_time,
 					-1 if test_player_build else CharacterBuild.active_slot())
 		hud.result = {"stats": match_stats.duplicate(), "time": match_time, "record": rec}
@@ -449,6 +530,8 @@ func _cine_update() -> void:
 
 
 func _on_menu_choice(choice: String) -> void:
+	if Net.online and not (choice in ["retry", "home", "resume", "settings", "back", "quit"]):
+		Net.link().close()   # 온라인 대결 말고 다른 것을 골랐다: 연결을 끊고 혼자 하기로
 	if choice.begins_with("arena_"):
 		set_arena_choice(choice.substr(6))
 		hud.show_menu("opponent")
@@ -523,6 +606,10 @@ func _on_menu_choice(choice: String) -> void:
 			if tutorial:
 				tutorial.skip()
 		"home":
+			if Net.online:
+				Net.link().close()   # 온라인 대결을 그만두고 나간다
+				restart("")
+				return
 			if next_mode == "" and not round_over:
 				hud.show_menu("start")   # 아직 아무것도 시작 안 했다: 다시 불러올 것 없이 처음 화면
 			else:
@@ -537,6 +624,13 @@ func _on_menu_choice(choice: String) -> void:
 			else:
 				restart(choice)
 		"retry":
+			if Net.online:
+				# 온라인: 둘 다 "다시 대결"을 누르면 새 경기 (Net.request_rematch)
+				if round_over:
+					Net.link().request_rematch()
+					if Net.link().waiting_rematch():
+						hud.show_event("상대가 다시 대결을 누르길 기다리는 중", Color(0.8, 0.9, 1.0))
+				return
 			restart(mode)
 		"quit":
 			get_tree().quit()
@@ -558,6 +652,8 @@ func restart(new_mode: String) -> void:
 ## 경기장 소식(바닥 붕괴, 아이템)을 화면에 띄운다
 func _setup_arena_events() -> void:
 	arena.set_fighters([player, duelist] if duelist else [player])
+	if Net.online:
+		arena.director.items = false   # 온라인: 아이템은 아직 두 화면을 맞추지 않아 끈다
 	arena.director.announce.connect(func(text: String, color: Color, big: bool):
 		if big:
 			hud.show_big(text, color)

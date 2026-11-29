@@ -655,7 +655,7 @@ func show_menu(kind: String) -> void:
 	_home_button.visible = kind != "start"
 	_fight.visible = false
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
-	get_tree().paused = true
+	get_tree().paused = not Net.online   # 온라인 대결은 상대가 계속 움직이니 멈추지 않는다
 	if kind == "pause":
 		Audio.duck(true)
 
@@ -1002,7 +1002,7 @@ func open_build_editor(b: CharacterBuild, slot := -1) -> void:
 	_editor.finished.connect(_on_editor_finished)
 	_root.add_child(_editor)
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
-	get_tree().paused = true
+	get_tree().paused = not Net.online   # 온라인 대결은 상대가 계속 움직이니 멈추지 않는다
 
 
 ## 설정 화면을 연다 (시작 화면, 일시정지 메뉴에서)
@@ -1014,7 +1014,7 @@ func open_settings() -> void:
 	_settings.closed.connect(_on_settings_closed)
 	_root.add_child(_settings)
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
-	get_tree().paused = true
+	get_tree().paused = not Net.online   # 온라인 대결은 상대가 계속 움직이니 멈추지 않는다
 
 
 func _on_settings_closed() -> void:

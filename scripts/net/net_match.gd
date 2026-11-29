@@ -1,0 +1,271 @@
+class_name NetMatch
+extends Node
+## 온라인 대결 한 판 (라운드마다 새로 만든다. 연결은 Net 이 들고 있다).
+##
+##  보내는 것
+##    - 위치·상태: 초당 60번 (빠른 메시지)
+##    - 공격 시작(동작 이름, 남은 준비 시간), 모으기, 속이기: 상대 화면의 내 몸이 똑같이 휘두르게
+##    - "맞았는지 봐 줘": 내 칼이 상대 몸에 닿으면, 상대 컴퓨터가 상대의 막기·피하기로 정한다
+##  받는 것
+##    - 위의 것들을 상대 몸(NetDuelist)에 입힌다
+##    - "맞았는지 봐 줘"를 받으면 내 캐릭터로 판정하고 결과를 돌려준다
+##  라운드: 방장이 심판이다. 누가 먼저 쓰러졌는지 방장이 정해서 둘 다 같은 결과를 본다.
+
+const SEND_EVERY := 2           # 물리 프레임(초당 120번) 두 번에 한 번 = 초당 60번
+const INFO_KEYS := ["move", "react", "guard", "dir", "damage", "pressure", "push", "push_add", "lift",
+		"knockdown", "power", "throw", "hits"]
+
+var game: Game
+var player: Player
+var puppet: NetDuelist
+var net: Net
+
+var started := false            # 숫자 세기가 시작됐다
+var _tick := 0
+var _decided := false
+var _pending := {}              # 보낸 "맞았는지 봐 줘": id -> {kind, info}
+var _next_id := 1
+
+
+func setup(g: Game, p: Player, d: NetDuelist) -> void:
+	game = g
+	player = p
+	puppet = d
+	puppet.link = self
+
+
+func _ready() -> void:
+	net = Net.link()
+	net.message.connect(_on_msg)
+	net.snapshot.connect(_on_snap)
+	net.disconnected.connect(_on_lost)
+	player.attack_started.connect(func(kind: String): _send_attack.call_deferred(kind))
+	player.charge_started.connect(func(): net.send({"t": "charge"}))
+	player.feinted.connect(func(): net.send({"t": "feint"}))
+	player.died.connect(_on_local_died)
+	net.mark_ready(token())
+	_try_start()
+
+
+## 이번 라운드 표시 (양쪽이 같은 라운드에 와 있는지 맞춘다)
+static func token() -> String:
+	return "%d:%d" % [Net.link().match_no, Game.match_round]
+
+
+func _try_start() -> void:
+	if started:
+		return
+	if net.role == "host" and net.remote_ready == token():
+		net.send({"t": "go", "k": token()})
+		_go()
+
+
+func _go() -> void:
+	if started:
+		return
+	started = true
+	game.start_online_round()
+
+
+# ---------------- 보내기 ----------------
+
+func _physics_process(_delta: float) -> void:
+	_tick += 1
+	if _tick % SEND_EVERY != 0 or not is_instance_valid(player):
+		return
+	var p := player.global_position
+	var v := player.velocity
+	net.send_fast(["s", p.x, p.y, p.z, v.x, v.y, v.z, player.rotation.y, player.is_on_floor(),
+			player.sm.state, player.guard_dir, player.hp, player.stamina, player.gauge])
+
+
+func _process(_delta: float) -> void:
+	# 온라인에서는 메뉴를 열어도 게임이 멈추지 않는다. 대신 메뉴가 열려 있는 동안은 조종을 막는다.
+	if started and not game.round_over and is_instance_valid(player) and not player.dead:
+		player.controls_enabled = game.hud.menu_kind() == ""
+
+
+func _send_attack(kind: String) -> void:
+	if not is_instance_valid(player):
+		return
+	var wind := 0.0
+	if player._attack_phase == "windup" or (player.sm.state == "special" and player._sp_phase == "windup"):
+		wind = maxf(player._attack_timer, 0.0)
+	net.send({"t": "atk", "m": kind, "w": wind})
+
+
+## 내 칼이 상대 몸에 닿았다 (NetDuelist.take_hit / take_grab 가 부른다)
+func send_hit(kind: String, info: Dictionary, _dir: Vector3) -> void:
+	var id := _next_id
+	_next_id += 1
+	var clean := {}
+	for k in INFO_KEYS:
+		if info.has(k):
+			clean[k] = info[k]
+	_pending[id] = {"kind": kind, "info": clean}
+	net.send({"t": "hit", "id": id, "k": kind, "i": clean})
+
+
+## 상대가 던진 수리검(내 화면에 그린 것)이 내 캐릭터에 닿은 결과
+func send_projectile_result(result: String, info: Dictionary) -> void:
+	net.send({"t": "pres", "r": result, "m": str(info.get("move", "")), "hp": player.hp})
+
+
+# ---------------- 받기 ----------------
+
+func _on_snap(s: Array) -> void:
+	if s.size() < 14 or not is_instance_valid(puppet):
+		return
+	puppet.apply_snapshot(Vector3(float(s[1]), float(s[2]), float(s[3])), Vector3(float(s[4]), float(s[5]), float(s[6])),
+			float(s[7]), bool(s[8]), str(s[9]), str(s[10]), int(s[11]), float(s[12]), float(s[13]))
+
+
+func _on_msg(m: Dictionary) -> void:
+	if not is_instance_valid(puppet) or not is_instance_valid(player):
+		return
+	match str(m.t):
+		"ready":
+			_try_start()
+		"go":
+			if str(m.get("k", "")) == token():
+				_go()
+		"atk":
+			puppet.net_attack(str(m.get("m", "slash1")), clampf(float(m.get("w", 0.4)), 0.0, 3.0), {})
+		"charge":
+			puppet.net_charge()
+		"feint":
+			puppet.net_feint()
+		"hit":
+			_on_hit_request(m)
+		"res":
+			_on_hit_result(m)
+		"pres":
+			_on_projectile_result(m)
+		"died":
+			if net.role == "host":
+				_decide(true)
+		"round":
+			if net.role == "guest":
+				_apply_round(bool(m.get("host_won", false)))
+
+
+## 상대 칼이 상대 화면에서 내 몸에 닿았다: 내 막기·피하기로 판정하고 결과를 돌려준다
+func _on_hit_request(m: Dictionary) -> void:
+	var id := int(m.get("id", 0))
+	var r := "none"
+	var info := _sanitize(m.get("i", {}))
+	if started and not game.round_over and not player.dead and not puppet.dead and not info.is_empty():
+		if str(m.get("k", "")) == "grab":
+			r = player.take_grab(info, puppet)
+		else:
+			r = player.receive_attack(info, puppet)
+		puppet._hit_done = true
+	net.send({"t": "res", "id": id, "r": r, "hp": player.hp})
+
+
+## 받은 공격 정보를 확인한다: 모르는 칸은 버리고, 숫자는 말이 되는 범위로 (잘못된 메시지로 게임이 멈추지 않게)
+static func _sanitize(raw) -> Dictionary:
+	if not (raw is Dictionary):
+		return {}
+	var i := {
+		"move": str(raw.get("move", "slash1")),
+		"react": str(raw.get("react", "flinch")),
+		"guard": str(raw.get("guard", "normal")),
+		"dir": str(raw.get("dir", "")),
+		"damage": clampi(int(raw.get("damage", 0)), 0, 120),
+		"pressure": clampf(float(raw.get("pressure", 1.0)), 0.0, 4.0),
+	}
+	if not (i.react in ["flinch", "stagger", "thrown", "launch", "knockdown"]):
+		i.react = "flinch"
+	if not (i.guard in ["normal", "break", "unblockable", "grab"]):
+		i.guard = "normal"
+	for k in ["push", "push_add", "lift"]:
+		if raw.has(k):
+			i[k] = clampf(float(raw[k]), -20.0, 20.0)
+	for k in ["knockdown", "power"]:
+		if raw.has(k):
+			i[k] = bool(raw[k])
+	if raw.has("hits"):
+		i.hits = clampi(int(raw.hits), 1, 10)
+	if raw.get("throw") is Vector3:
+		i.throw = (raw.throw as Vector3).limit_length(30.0)
+	return i
+
+
+## 내 공격이 상대 컴퓨터에서 어떻게 됐나
+func _on_hit_result(m: Dictionary) -> void:
+	var id := int(m.get("id", 0))
+	if not _pending.has(id):
+		return
+	var p: Dictionary = _pending[id]
+	_pending.erase(id)
+	var r := str(m.get("r", "none"))
+	var dmg := _set_enemy_hp(int(m.get("hp", puppet.hp)))
+	if r == "none" or player.dead:
+		return
+	if p.kind == "grab":
+		player._grab_result(r, puppet)
+		return
+	var info: Dictionary = p.info
+	var dir := puppet.global_position - player.global_position
+	dir.y = 0
+	dir = dir.normalized() if dir.length() > 0.01 else -player.global_transform.basis.z
+	var mv := str(info.get("move", ""))
+	var big := str(info.get("react", "")) == "stagger" or mv in ["special", "plunge"]
+	if mv in ["special", "plunge"]:
+		if r in ["hit", "guard_broken", "wrong_guard"]:
+			player._on_hit_landed(true)
+	else:
+		player._hit_result(r, info, dir, player._blade_tip.global_position)
+	puppet.net_hit_fx(r, dmg, dir, big)
+
+
+func _on_projectile_result(m: Dictionary) -> void:
+	var r := str(m.get("r", "none"))
+	var dmg := _set_enemy_hp(int(m.get("hp", puppet.hp)))
+	player.on_projectile_result(r, {"move": str(m.get("m", "")), "damage": dmg}, puppet)
+	if r in ["hit", "guard_broken", "wrong_guard"] and dmg > 0:
+		puppet._spawn_number(dmg, false)
+
+
+## 상대 체력을 받은 값으로. 줄어든 만큼을 돌려준다.
+func _set_enemy_hp(v: int) -> int:
+	var dmg := maxi(puppet.hp - v, 0)
+	if v != puppet.hp and not puppet.dead:
+		puppet.hp = clampi(v, 0, puppet.max_hp)
+		puppet.hp_changed.emit(puppet.hp, puppet.max_hp)
+	return dmg
+
+
+# ---------------- 라운드 ----------------
+
+func _on_local_died() -> void:
+	if net.role == "host":
+		_decide(false)
+	else:
+		net.send({"t": "died"})
+
+
+## 방장만: 누가 이겼는지 정해서 알린다
+func _decide(host_won: bool) -> void:
+	if _decided:
+		return
+	_decided = true
+	net.send({"t": "round", "host_won": host_won})
+	_apply_round(host_won)
+
+
+func _apply_round(host_won: bool) -> void:
+	_decided = true
+	if game.round_over:
+		return
+	var i_won := host_won == (net.role == "host")
+	if i_won:
+		puppet.net_die()
+	game._on_round_end(i_won)
+
+
+func _on_lost(reason: String) -> void:
+	if not is_instance_valid(game):
+		return
+	game.on_online_lost(reason)

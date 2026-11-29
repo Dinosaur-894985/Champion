@@ -1,0 +1,333 @@
+class_name Net
+extends Node
+## 온라인 대결 연결: 두 컴퓨터가 서로 메시지를 주고받는다.
+##
+## 구조 (scripts/net 폴더)
+##   Net        (이 파일) 연결 하나를 맡는다. 장면을 다시 불러와도(라운드마다) 끊기지 않게
+##              게임 장면 바깥(root)에 붙어 산다. 연결 방법(MultiplayerPeer)은 바꿔 끼울 수 있다:
+##              지금은 ENet(같은 컴퓨터·같은 공유기, 점검용), 다음 단계에서 WebRTC(인터넷, 웹 버전).
+##   NetMatch   대결 한 판: 내 캐릭터 움직임을 보내고, 받은 것을 상대 캐릭터에 입힌다.
+##   NetDuelist 상대 캐릭터: AI 대신 상대 컴퓨터가 보낸 대로 움직이고 휘두른다.
+##
+## 판정 규칙: "맞는 쪽 화면 기준". 상대의 공격은 내 컴퓨터에서 내 캐릭터에 닿았는지, 막았는지 정하고
+## 그 결과를 상대에게 알려 준다. 내 화면에서 막았으면 막은 것이다.
+##
+## 메시지
+##   믿을 수 있게(순서대로, 빠짐없이): 사전 {"t": 종류, ...}  인사, 공격 시작, 결과, 라운드
+##   빠르게(잃어버려도 됨): 배열 ["s", ...]  초당 60번 보내는 위치·상태
+
+signal connected                    # 상대와 이어지고 인사까지 끝났다
+signal disconnected(reason: String) # 끊겼다
+signal message(msg: Dictionary)     # 믿을 수 있는 메시지
+signal snapshot(s: Array)           # 위치·상태
+
+const PROTO := 1                    # 서로 다른 버전끼리는 이어지지 않게
+const DEFAULT_PORT := 24680
+const PING_EVERY := 1.0
+
+## 온라인 대결 중인가 (연결되고 인사까지 끝남). 게임 곳곳에서 본다 (느린 화면 끄기 등)
+static var online := false
+static var _inst: Net
+
+var role := ""                      # "host" 방을 만든 쪽 / "guest" 들어온 쪽
+var remote_id := 0
+var remote_build: CharacterBuild
+## 방장이 정하는 경기 설정: arena(경기장), wins(이겨야 하는 판 수)
+var settings := {}
+var ping_ms := 0.0                  # 왕복 시간 (밀리초)
+var status := ""                    # 화면에 보여 줄 연결 상태
+var my_build: CharacterBuild
+
+## 몇 번째 경기인가 (다시 대결하면 1 늘어난다), 상대가 준비된 라운드 (NetMatch.token)
+var match_no := 0
+var remote_ready := ""
+var _want_rematch := false
+var _their_rematch := false
+
+var _hello_sent := false
+var _hello_got := false
+var _ping_t := 0.0
+
+
+## 연결을 맡는 노드 (없으면 만든다)
+static func link() -> Net:
+	if _inst == null or not is_instance_valid(_inst):
+		_inst = Net.new()
+		_inst.name = "Net"
+		_inst.process_mode = Node.PROCESS_MODE_ALWAYS
+		var tree := Engine.get_main_loop() as SceneTree
+		tree.root.add_child(_inst)
+	return _inst
+
+
+static func is_host() -> bool:
+	return online and _inst != null and _inst.role == "host"
+
+
+## 게임 전체가 쓰는 연결 (이 노드가 아직 장면에 안 붙었어도 쓸 수 있게 SceneTree 에서 바로 가져온다)
+var mp: MultiplayerAPI:
+	get: return (Engine.get_main_loop() as SceneTree).get_multiplayer()
+
+
+func _init() -> void:
+	multiplayer_ready()
+
+
+func multiplayer_ready() -> void:
+	mp.peer_connected.connect(_on_peer_connected)
+	mp.peer_disconnected.connect(_on_peer_disconnected)
+	mp.peer_packet.connect(_on_packet)
+	mp.server_disconnected.connect(func(): _lost("방이 닫혔어요"))
+	mp.connection_failed.connect(func(): _lost("연결하지 못했어요"))
+
+
+# ---------------- 연결 ----------------
+
+## 방 만들기 (ENet: 같은 컴퓨터, 같은 공유기). 경기 설정은 방장이 정한다.
+func host_enet(build: CharacterBuild, match_settings: Dictionary, port := DEFAULT_PORT) -> Error:
+	var p := ENetMultiplayerPeer.new()
+	var err := p.create_server(port, 1)
+	if err != OK:
+		status = "방을 만들지 못했어요 (%s)" % error_string(err)
+		return err
+	settings = match_settings.duplicate()
+	_use_peer(p, "host", build)
+	status = "상대를 기다리는 중"
+	return OK
+
+
+## 방 들어가기 (ENet)
+func join_enet(build: CharacterBuild, address := "127.0.0.1", port := DEFAULT_PORT) -> Error:
+	var p := ENetMultiplayerPeer.new()
+	var err := p.create_client(address, port)
+	if err != OK:
+		status = "들어가지 못했어요 (%s)" % error_string(err)
+		return err
+	_use_peer(p, "guest", build)
+	status = "연결하는 중"
+	return OK
+
+
+## 이미 만들어진 연결(WebRTC 등)을 쓴다. role: "host" 또는 "guest"
+func use_peer(p: MultiplayerPeer, new_role: String, build: CharacterBuild, match_settings := {}) -> void:
+	if new_role == "host":
+		settings = match_settings.duplicate()
+	_use_peer(p, new_role, build)
+
+
+func _use_peer(p: MultiplayerPeer, new_role: String, build: CharacterBuild) -> void:
+	close()
+	role = new_role
+	my_build = build.duplicate_build()
+	mp.multiplayer_peer = p
+	# WebRTC 처럼 이미 이어진 연결이면 peer_connected 가 다시 안 올 수 있다
+	for id in mp.get_peers():
+		_on_peer_connected(id)
+
+
+## 연결을 끊는다 (처음 화면으로 갈 때)
+func close() -> void:
+	var was := online or remote_id != 0
+	if mp.multiplayer_peer and not (mp.multiplayer_peer is OfflineMultiplayerPeer):
+		if remote_id != 0:
+			send({"t": "bye"})
+		mp.multiplayer_peer.close()
+	mp.multiplayer_peer = OfflineMultiplayerPeer.new()
+	online = false
+	remote_id = 0
+	_hello_sent = false
+	_hello_got = false
+	role = ""
+	match_no = 0
+	remote_ready = ""
+	_want_rematch = false
+	_their_rematch = false
+	if was:
+		status = ""
+
+
+func _on_peer_connected(id: int) -> void:
+	if remote_id != 0 and remote_id != id:
+		return   # 1대1: 세 번째 사람은 받지 않는다
+	remote_id = id
+	if not _hello_sent:
+		_hello_sent = true
+		var hello := {"t": "hello", "v": PROTO, "build": build_to_dict(my_build)}
+		if role == "host":
+			hello.settings = settings
+		send(hello)
+
+
+func _on_peer_disconnected(id: int) -> void:
+	if id == remote_id:
+		_lost("상대와 연결이 끊겼어요")
+
+
+func _lost(reason: String) -> void:
+	var was := online or remote_id != 0 or role != ""
+	close()
+	status = reason
+	if was:
+		disconnected.emit(reason)
+
+
+# ---------------- 보내기 / 받기 ----------------
+
+## 믿을 수 있는 메시지 (순서대로, 빠짐없이)
+func send(msg: Dictionary) -> void:
+	if not _can_send():
+		return
+	mp.send_bytes(var_to_bytes(msg), remote_id, MultiplayerPeer.TRANSFER_MODE_RELIABLE, 0)
+
+
+## 빠른 메시지 (늦거나 잃어버린 것은 버린다)
+func send_fast(data: Array) -> void:
+	if not _can_send():
+		return
+	mp.send_bytes(var_to_bytes(data), remote_id, MultiplayerPeer.TRANSFER_MODE_UNRELIABLE_ORDERED, 0)
+
+
+func _can_send() -> bool:
+	return remote_id != 0 and mp.multiplayer_peer != null and remote_id in mp.get_peers()
+
+
+func _on_packet(id: int, bytes: PackedByteArray) -> void:
+	if id != remote_id:
+		return
+	# 물건(Object)은 받지 않는다: 숫자, 글자, 배열, 사전만
+	var v = bytes_to_var(bytes)
+	if v is Array:
+		if online and v.size() > 0 and v[0] == "s":
+			snapshot.emit(v)
+		return
+	if not (v is Dictionary) or not v.has("t"):
+		return
+	var msg: Dictionary = v
+	match str(msg.t):
+		"hello":
+			if int(msg.get("v", 0)) != PROTO:
+				_lost("게임 버전이 달라요. 둘 다 최신 버전으로 해 주세요")
+				return
+			var b := build_from_dict(msg.get("build", {}))
+			if b == null:
+				_lost("상대 캐릭터 정보가 잘못됐어요")
+				return
+			remote_build = b
+			if role == "guest" and msg.get("settings") is Dictionary:
+				settings = msg.settings
+			_hello_got = true
+			if _hello_sent and not online:
+				online = true
+				status = "연결됨"
+				connected.emit()
+		"ping":
+			send({"t": "pong", "c": msg.get("c", 0)})
+		"pong":
+			var rtt := float(Time.get_ticks_msec() - int(msg.get("c", 0)))
+			ping_ms = rtt if ping_ms <= 0.0 else lerpf(ping_ms, rtt, 0.25)
+		"bye":
+			_lost("상대가 나갔어요")
+		"ready":
+			remote_ready = str(msg.get("k", ""))
+			message.emit(msg)
+		"rematch":
+			_their_rematch = true
+			_check_rematch()
+		"rematch_go":
+			_do_rematch()
+		_:
+			if online:
+				message.emit(msg)
+
+
+func _process(delta: float) -> void:
+	if remote_id == 0:
+		return
+	_ping_t -= delta
+	if _ping_t <= 0.0:
+		_ping_t = PING_EVERY
+		send({"t": "ping", "c": Time.get_ticks_msec()})
+
+
+## 이 라운드 준비됐다 (장면을 불러온 뒤 NetMatch 가 부른다)
+func mark_ready(token: String) -> void:
+	send({"t": "ready", "k": token})
+
+
+## 경기를 시작한다: 둘 다 대결 장면으로 (연결되고 나서 부른다)
+func begin_match() -> void:
+	match_no += 1
+	remote_ready = ""
+	_want_rematch = false
+	_their_rematch = false
+	Game.reset_match()
+	Game.next_mode = "duel"
+	var tree := get_tree()
+	if tree.current_scene is Game:
+		(tree.current_scene as Game).restart("duel")
+	else:
+		tree.change_scene_to_file("res://scenes/main.tscn")
+
+
+## 경기가 끝나고 "다시 대결": 둘 다 누르면 방장이 새 경기를 시작한다
+func request_rematch() -> void:
+	_want_rematch = true
+	send({"t": "rematch"})
+	_check_rematch()
+
+
+func waiting_rematch() -> bool:
+	return _want_rematch and not _their_rematch
+
+
+func _check_rematch() -> void:
+	if role == "host" and _want_rematch and _their_rematch:
+		send({"t": "rematch_go"})
+		_do_rematch()
+
+
+func _do_rematch() -> void:
+	begin_match()
+
+
+## 한쪽 방향으로 걸리는 시간 (초). 아직 모르면 0.
+func one_way() -> float:
+	return ping_ms * 0.0005
+
+
+# ---------------- 캐릭터 정보 주고받기 ----------------
+
+static func build_to_dict(b: CharacterBuild) -> Dictionary:
+	return {"name": b.name, "weapon": b.weapon, "stats": b.stats.duplicate(), "skills": b.skills.duplicate(),
+		"color": b.color, "skin": b.skin, "hair": b.hair, "parts": b.parts.duplicate()}
+
+
+## 받은 캐릭터 정보를 규칙대로 확인한다 (규칙에 안 맞으면 null: 점수를 부풀린 캐릭터는 받지 않는다)
+static func build_from_dict(d) -> CharacterBuild:
+	if not (d is Dictionary):
+		return null
+	var b := CharacterBuild.new()
+	b.name = CharacterBuild.clean_name(str(d.get("name", "상대")))
+	if b.name == "":
+		b.name = "상대"
+	b.weapon = Weapons.valid(str(d.get("weapon", "sword")))
+	var st = d.get("stats", {})
+	if not (st is Dictionary):
+		return null
+	for k in CharacterBuild.STAT_ORDER:
+		b.stats[k] = int(st.get(k, 5))
+	b.skills = []
+	var sk = d.get("skills", [])
+	if sk is Array:
+		for s in sk:
+			if CharacterBuild.SKILLS.has(s) and not (s in b.skills) and b.skills.size() < CharacterBuild.MAX_SKILLS:
+				b.skills.append(str(s))
+	b.color = clampi(int(d.get("color", 0)), 0, CharacterBuild.COLORS.size() - 1)
+	b.skin = clampi(int(d.get("skin", 1)), 0, CharacterBuild.SKINS.size() - 1)
+	b.hair = clampi(int(d.get("hair", 0)), 0, CharacterBuild.HAIRS.size() - 1)
+	var pt = d.get("parts", {})
+	if pt is Dictionary:
+		for p in CharacterBuild.PART_ORDER:
+			if str(pt.get(p, "")) in CharacterBuild.STYLE_ORDER:
+				b.parts[p] = str(pt[p])
+	return b if b.is_valid() else null
