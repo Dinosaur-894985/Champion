@@ -21,7 +21,7 @@ var _listening := ""
 
 
 func _ready() -> void:
-	color = Color(0.03, 0.04, 0.06, 0.92)
+	color = Color(UiStyle.NAVY_DEEP, 0.95)
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	var center := CenterContainer.new()
@@ -33,6 +33,7 @@ func _ready() -> void:
 	center.add_child(box)
 
 	var title := _label("설정", 48)
+	title.add_theme_font_override("font", UiStyle.display())
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(title)
 	var sub := _label("바꾸면 바로 적용되고, 다음에 켜도 그대로예요", 17)
@@ -77,6 +78,7 @@ func _ready() -> void:
 	bottom.add_child(reset)
 	var close := _button("닫기", 240, 50, 20)
 	close.set_meta("sfx", "ui_back")
+	close.theme_type_variation = "PrimaryButton"
 	close.pressed.connect(close_menu)
 	bottom.add_child(close)
 	box.add_child(bottom)

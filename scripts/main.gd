@@ -23,6 +23,18 @@ static var reopen_menu := ""
 ## 점검용: 정해 두면 저장된 캐릭터 대신 이 캐릭터로 시작한다
 static var test_player_build: CharacterBuild = null
 
+## 몇 판으로 하나: 이겨야 하는 라운드 수 → 이름
+const ROUND_NAMES := {1: "단판", 2: "3판 2선승", 3: "5판 3선승"}
+## 점검용: 0 이 아니면 기록 파일 대신 이 수만큼 이기면 끝
+static var rounds_override := 0
+## 지금 경기: 이긴 라운드 [나, 상대], 몇 번째 라운드, 라운드마다 모은 숫자와 시간
+static var match_wins := [0, 0]
+static var match_round := 1
+static var match_stats := {}
+static var match_time := 0.0
+## 다음 라운드로 넘어가며 다시 불러오는 중 (경기 점수를 지우지 않는다)
+static var _continue_match := false
+
 var mode := "practice"
 var arena: Arena
 var player: Player
@@ -171,6 +183,7 @@ func _setup_duel() -> void:
 	duelist.hp_changed.connect(hud.set_enemy_hp)
 	duelist.stamina_changed.connect(hud.set_enemy_stamina)
 	hud.set_enemy(duelist.build)
+	hud.set_match(match_wins, wins_needed(), match_round)
 	duelist.combat_event.connect(hud.show_event)
 	duelist.died.connect(_on_round_end.bind(true))
 	player.died.connect(_on_round_end.bind(false))
@@ -224,6 +237,26 @@ static func arena_theme() -> String:
 	return _random_pick
 
 
+## 이겨야 하는 라운드 수 (처음엔 3판 2선승)
+static func wins_needed() -> int:
+	if rounds_override > 0:
+		return rounds_override
+	var n := int(Progress.get_value("match", "wins", 2))
+	return n if ROUND_NAMES.has(n) else 2
+
+
+static func set_wins_needed(n: int) -> void:
+	if ROUND_NAMES.has(n):
+		Progress.set_value("match", "wins", n)
+
+
+static func reset_match() -> void:
+	match_wins = [0, 0]
+	match_round = 1
+	match_stats = {}
+	match_time = 0.0
+
+
 ## 지금 고른 AI 난이도
 static func ai_difficulty() -> String:
 	if difficulty == "":
@@ -269,6 +302,14 @@ func _warmup() -> void:
 func _countdown() -> void:
 	player.controls_enabled = false
 	Audio.music("arena", 0.6)
+	var need := wins_needed()
+	if need > 1:
+		# 라운드 소개: "2 라운드" / 둘 다 한 번만 더 이기면 끝날 때 "결승 라운드"
+		var final: bool = match_wins[0] == need - 1 and match_wins[1] == need - 1
+		hud.show_big("결승 라운드" if final else "%d 라운드" % match_round, Color(1.0, 0.85, 0.4) if final else Color(1, 1, 1), 0.7)
+		hud.show_big_sub("%d : %d" % [match_wins[0], match_wins[1]], Color(1, 1, 1, 0.9), 0.9)
+		Audio.ui("countdown")
+		await get_tree().create_timer(1.3, false).timeout
 	for t in ["3", "2", "1"]:
 		hud.show_big(t, Color(1, 1, 1))
 		Audio.ui("countdown")
@@ -295,7 +336,11 @@ func _process(delta: float) -> void:
 		_cine_update()
 
 
-## 판이 끝났다: 전적을 남기고, 끝내기 연출(느린 화면) 뒤 결과 화면
+## 라운드가 끝났다: 점수를 올리고, 경기가 끝났으면 전적을 남긴다.
+## 끝내기 연출(느린 화면) 뒤 경기가 끝났으면 결과 화면, 아니면 다음 라운드
+var _match_over := true
+
+
 func _on_round_end(player_won: bool) -> void:
 	if round_over:
 		return
@@ -303,13 +348,24 @@ func _on_round_end(player_won: bool) -> void:
 	arena.director.running = false
 	duelist.active = false
 	player.controls_enabled = false
-	var rec := {}
-	if record_results:
-		rec = Records.add_result(player.weapon, ai_difficulty(), player_won, round_time,
-				-1 if test_player_build else CharacterBuild.active_slot())
-	hud.result = {"stats": stats.duplicate(), "time": round_time, "record": rec}
+	match_wins[0 if player_won else 1] += 1
+	match_time += round_time
+	for k in stats:
+		if k == "combo":
+			match_stats[k] = maxi(int(match_stats.get(k, 0)), int(stats[k]))
+		else:
+			match_stats[k] = int(match_stats.get(k, 0)) + int(stats[k])
+	var need := wins_needed()
+	_match_over = match_wins[0] >= need or match_wins[1] >= need
+	hud.set_match(match_wins, need, match_round)
+	if _match_over:
+		var rec := {}
+		if record_results:
+			rec = Records.add_result(player.weapon, ai_difficulty(), player_won, match_time,
+					-1 if test_player_build else CharacterBuild.active_slot())
+		hud.result = {"stats": match_stats.duplicate(), "time": match_time, "record": rec}
+		Audio.music("", 0.8)
 	Audio.ui("ko")
-	Audio.music("", 0.8)
 	_cine_won = player_won
 	Engine.time_scale = 0.22 if player_won else 0.3
 	hud.cinematic(true)
@@ -367,8 +423,24 @@ func _cine_update() -> void:
 			_cine_cam.look_at(look)
 	if _cine_step == 0 and _cine_t >= SLOW + 0.15:
 		_cine_step = 1
-		hud.show_big("승리!" if _cine_won else "패배", Color(1.0, 0.85, 0.3) if _cine_won else Color(1.0, 0.35, 0.3), 1.0)
-		Audio.stinger("victory" if _cine_won else "defeat", "menu")
+		var col := Color(1.0, 0.85, 0.3) if _cine_won else Color(1.0, 0.35, 0.3)
+		if _match_over:
+			hud.show_big("승리!" if _cine_won else "패배", col, 1.0)
+			Audio.stinger("victory" if _cine_won else "defeat", "menu")
+		else:
+			hud.show_big("라운드 승리" if _cine_won else "라운드 패배", col, 1.0)
+			Audio.ui("fight" if _cine_won else "ui_back")
+		if wins_needed() > 1:
+			hud.show_big_sub("%d : %d" % [match_wins[0], match_wins[1]], Color(1, 1, 1, 0.95), 1.2)
+	if _cine_step == 1 and not _match_over and _cine_t >= SLOW + 1.7:
+		# 다음 라운드: 같은 상대, 같은 경기장에서 다시
+		_cine_step = 2
+		_cine_t = -1.0
+		Engine.time_scale = 1.0
+		match_round += 1
+		_continue_match = true
+		restart("duel")
+		return
 	if _cine_step == 1 and _cine_t >= SLOW + 1.9:
 		_cine_step = 2
 		_cine_t = -1.0
@@ -379,6 +451,11 @@ func _cine_update() -> void:
 func _on_menu_choice(choice: String) -> void:
 	if choice.begins_with("arena_"):
 		set_arena_choice(choice.substr(6))
+		hud.show_menu("opponent")
+		return
+	if choice.begins_with("wins_"):
+		# 경기 길이 바꾸기 (상대 고르기 화면)
+		set_wins_needed(int(choice.substr(5)))
 		hud.show_menu("opponent")
 		return
 	if choice.begins_with("diff_"):
@@ -446,7 +523,10 @@ func _on_menu_choice(choice: String) -> void:
 			if tutorial:
 				tutorial.skip()
 		"home":
-			restart("")
+			if next_mode == "" and not round_over:
+				hud.show_menu("start")   # 아직 아무것도 시작 안 했다: 다시 불러올 것 없이 처음 화면
+			else:
+				restart("")
 		"practice", "duel", "tutorial":
 			if choice == mode and next_mode == "" and not round_over:
 				# 처음 켠 화면에서 지금 모드를 고른 경우: 그대로 시작
@@ -464,9 +544,15 @@ func _on_menu_choice(choice: String) -> void:
 
 func restart(new_mode: String) -> void:
 	next_mode = new_mode
+	if not _continue_match:
+		reset_match()   # 다음 라운드가 아니면 새 경기
+	_continue_match = false
 	Engine.time_scale = 1.0
 	get_tree().paused = false
-	get_tree().reload_current_scene()
+	if get_tree().current_scene == self:
+		get_tree().reload_current_scene()
+	else:
+		print("Game.restart(%s): 점검에서 직접 띄운 게임이라 다시 불러오지 않음" % new_mode)
 
 
 ## 경기장 소식(바닥 붕괴, 아이템)을 화면에 띄운다

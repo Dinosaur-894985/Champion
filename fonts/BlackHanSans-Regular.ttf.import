@@ -2,13 +2,13 @@
 
 importer="font_data_dynamic"
 type="FontFile"
-uid="uid://bgn2ycab44uvf"
-path="res://.godot/imported/NanumGothic-Bold.ttf-7ea89fb73a6b126d03f080adaab86f17.fontdata"
+uid="uid://bjb6t5k87a0y5"
+path="res://.godot/imported/BlackHanSans-Regular.ttf-3f0f2f1166db5100e52323b3a74dbf8d.fontdata"
 
 [deps]
 
-source_file="res://fonts/NanumGothic-Bold.ttf"
-dest_files=["res://.godot/imported/NanumGothic-Bold.ttf-7ea89fb73a6b126d03f080adaab86f17.fontdata"]
+source_file="res://fonts/BlackHanSans-Regular.ttf"
+dest_files=["res://.godot/imported/BlackHanSans-Regular.ttf-3f0f2f1166db5100e52323b3a74dbf8d.fontdata"]
 
 [params]
 

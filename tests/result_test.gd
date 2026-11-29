@@ -3,6 +3,7 @@ extends SceneTree
 ##  1) 이긴 판: 느린 화면 + 상대를 비추는 카메라 → "승리!" → 결과 화면(이번 판 숫자, 무기 전적, 연승)
 ##  2) 진 판: 느린 화면 → 결과 화면, 연승이 끊긴다
 ##  3) 전적 화면: 무기별·난이도별 줄
+##  4) 3판 2선승: 첫 라운드를 이기면 점수 1:0 으로 다음 라운드가 열리고, 두 번 이기면 경기 승리 (전적엔 경기 하나)
 ## 실행: godot --headless --fixed-fps 60 -s res://tests/result_test.gd
 ## 사진: -- shots=폴더 (화면이 있는 환경에서)
 
@@ -31,6 +32,7 @@ func _initialize() -> void:
 	Game.difficulty = "hard"
 	Game.opponent_mode = "preset"
 	Game.opponent_preset = "검객"
+	Game.rounds_override = 1   # 1~2부: 단판
 	_next()
 
 
@@ -51,11 +53,22 @@ func _next() -> void:
 	if _game:
 		_game.queue_free()
 		_game = null
-	if _part > 2:
+	if _part == 3:
+		# 진짜 흐름처럼 게임을 '지금 장면'으로 띄워야 라운드 사이에 다시 불러온다
+		Engine.time_scale = 1.0
+		paused = false
+		Game.rounds_override = 2
+		Game.reset_match()
+		Game.next_mode = "duel"
+		Game.current_opponent = null
+		change_scene_to_packed(GAME)
+		return
+	if _part > 3:
 		_finish()
 		return
 	Engine.time_scale = 1.0
 	paused = false
+	Game.reset_match()
 	Game.next_mode = "duel"
 	Game.current_opponent = null
 	_game = GAME.instantiate()
@@ -63,6 +76,8 @@ func _next() -> void:
 
 
 func _process(_delta: float) -> bool:
+	if _part == 3:
+		return _match_process()
 	if _game == null:
 		return false
 	_f += 1
@@ -107,6 +122,57 @@ func _process(_delta: float) -> bool:
 		_shot("result3_records")
 	if _f == 510:
 		_next()
+	return false
+
+
+## 4부: 3판 2선승. 라운드마다 장면이 새로 불러와지니 current_scene 을 본다
+var _round_seen := 0
+
+
+func _match_process() -> bool:
+	var g := current_scene as Game
+	if g == null or not g.is_node_ready():
+		return false
+	_f += 1
+	if _v.has("home_f"):
+		if _f - int(_v.home_f) == 30:
+			_check("3판: 처음 화면으로 가면 점수 지움", Game.match_wins == [0, 0] and Game.match_round == 1
+				and g.hud.menu_kind() == "start", "%s %s" % [Game.match_wins, g.hud.menu_kind()])
+			_part += 1
+			_finish()
+		return false
+	if g.duelist == null:
+		return false
+	var key: int = Game.match_round
+	if key != _round_seen:
+		_round_seen = key
+		_v["start_%d" % key] = _f
+	var t: int = _f - int(_v["start_%d" % key])
+	if t == 250:
+		if key == 1:
+			_shot("result4_hud")
+		g.duelist.hp = 1
+		g.duelist.take_hit({"damage": 40, "react": "stagger", "guard": "normal", "dir": "side"}, Vector3.FORWARD, g.player)
+	if key == 1 and t == 330:
+		_check("3판: 첫 라운드 뒤엔 결과 화면 안 뜸", g.hud._menu_kind == "", g.hud._menu_kind)
+	if key == 2 and t == 5:
+		_check("3판: 다음 라운드 1:0", Game.match_wins == [1, 0] and g.hud._board.wins == [1, 0], str(Game.match_wins))
+		var r0 := Records.load_all()
+		_check("3판: 라운드만으론 전적 안 늘어남", r0.weapons.get("spear", []) == [1, 1], str(r0.weapons))
+	if key == 2 and t == 90:
+		_shot("result4_round2")
+	if key == 2 and t == 560:
+		var h = g.hud
+		_check("3판: 두 번 이기면 경기 승리", h._menu_kind == "win" and Game.match_wins == [2, 0], "%s %s" % [h._menu_kind, Game.match_wins])
+		_check("3판: 결과에 경기 점수", "2 : 0" in h._menu_sub.text, h._menu_sub.text)
+		var r := Records.load_all()
+		_check("3판: 전적엔 경기 하나", r.weapons.get("spear", []) == [2, 1], str(r.weapons))
+		_check("3판: 처음 화면 버튼", h._home_button.visible)
+		_shot("result4_menu")
+	if key == 2 and t == 570:
+		var h2 = g.hud
+		_v.home_f = _f
+		h2.menu_choice.emit("home")
 	return false
 
 
