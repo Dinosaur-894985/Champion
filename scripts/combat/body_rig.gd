@@ -17,6 +17,13 @@ extends Node3D
 const WALK_REF_SPEED := 3.9
 const UPPER := 0.3        # 위팔 길이
 const FORE := 0.3         # 아래팔 길이 (손목까지)
+# 실제 팔다리 길이 (고품질 몸이면 모델 비율을 따른다)
+var _upper := UPPER
+var _fore := FORE
+var _thigh := 0.44
+var _shin := 0.47
+## 고품질 몸 (Quaternius 모델). 없으면 예전 도형 몸
+var _skin: SkinModel
 
 var blade_tip: Node3D
 var blade_tip_l: Node3D        # 왼손 끝 (쌍단검/수리검/맨몸의 왼 주먹). 없으면 null
@@ -318,6 +325,8 @@ func animate(delta: float, local_vel: Vector3) -> void:
 		_flash_mat.albedo_color.a = _flash * 0.8
 		for m in _body_meshes:
 			m.material_overlay = _flash_mat if _flash > 0.0 else null
+	if _skin != null:
+		_skin.apply()
 
 
 ## 왼팔: 두 손 무기는 자루를 잡고, 쌍단검은 오른팔을 거울처럼 따라 하고, 맨몸은 손에 따라 주먹을 낸다
@@ -325,7 +334,7 @@ func _left_arm(delta: float) -> void:
 	var k := clampf(delta * _pose_speed, 0, 1)
 	_reach_amt = lerpf(_reach_amt, reach, clampf(delta * 14.0, 0, 1))
 	if _grip2 != null and _reach_amt < 0.5 \
-			and _torso.to_local(_grip2.global_position).distance_to(_arm_l.position) < UPPER + FORE + 0.14:
+			and _torso.to_local(_grip2.global_position).distance_to(_arm_l.position) < _upper + _fore + 0.14:
 		_aim_left_at(_grip2.global_position)
 		return
 	var target := Vector3(20, 0, -12)
@@ -375,9 +384,9 @@ func _aim_left_at(target_g: Vector3) -> void:
 	var s_local := _arm_l.position
 	var t_local := _torso.to_local(target_g)
 	var v := t_local - s_local
-	var dist := clampf(v.length(), 0.12, UPPER + FORE - 0.002)
+	var dist := clampf(v.length(), 0.12, _upper + _fore - 0.002)
 	var dirn := v.normalized() if v.length() > 0.001 else Vector3.DOWN
-	var cos_a := clampf((UPPER * UPPER + dist * dist - FORE * FORE) / (2.0 * UPPER * dist), -1.0, 1.0)
+	var cos_a := clampf((_upper * _upper + dist * dist - _fore * _fore) / (2.0 * _upper * dist), -1.0, 1.0)
 	var alpha := acos(cos_a)
 	var pole := Vector3(-0.6, -1.0, 0.25).normalized()
 	var n := dirn.cross(pole)
@@ -385,7 +394,7 @@ func _aim_left_at(target_g: Vector3) -> void:
 		n = Vector3.RIGHT
 	n = n.normalized()
 	var upper_dir := dirn.rotated(n, alpha)
-	var elbow_pos := s_local + upper_dir * UPPER
+	var elbow_pos := s_local + upper_dir * _upper
 	var fore_dir := (s_local + dirn * dist - elbow_pos).normalized()
 	var b_upper := Basis(Quaternion(Vector3.DOWN, upper_dir))
 	_arm_l.transform.basis = b_upper
@@ -403,8 +412,8 @@ const RUN_ARMS := {
 
 ## 다리 두 마디 IK (앞뒤 방향만): 엉덩이 기준으로 발이 z (앞이 -) 에, 엉덩이가 drop 만큼 내려가도 땅에 닿게
 func _leg_ik(leg: Node3D, knee: Node3D, z: float, drop: float, w: float) -> void:
-	const L1 := 0.44
-	const L2 := 0.47
+	var L1 := _thigh
+	var L2 := _shin
 	var dy := L1 + L2 - 0.01 - drop
 	var dist := clampf(sqrt(z * z + dy * dy), 0.2, L1 + L2 - 0.005)
 	var phi := atan2(-z, dy)
@@ -438,19 +447,19 @@ func fall(local_dir: Vector3) -> void:
 ## 부위 모양마다 재질 (BodyRig.make_mats 의 이름): 허벅지, 정강이 / 신발 / 위팔, 아래팔, 손
 ## 다리는 legs, 신발은 feet, 팔은 arms 부위가 고른 모양을 따른다 (CharacterBuild.parts)
 const LEG_LOOK := {
-	"knight": ["cloth_dark", "armor"], "heavy": ["armor", "armor_light"], "rogue": ["suit", "leather"],
-	"lancer": ["cloth_dark", "armor_light"], "monk": ["cream", "cream"], "shadow": ["suit", "cloth_dark"],
-	"brawler": ["cloth_dark", "cloth_dark"],
+	"knight": ["cloth", "cloth"], "heavy": ["cloth_dark", "cloth_dark"], "rogue": ["leather", "leather"],
+	"lancer": ["leather_dark", "leather_dark"], "monk": ["leather_dark", "leather_dark"], "shadow": ["suit", "suit"],
+	"brawler": ["leather_dark", "leather_dark"],
 }
 const FEET_LOOK := {
-	"knight": "leather", "heavy": "armor", "rogue": "leather_dark", "lancer": "leather",
-	"monk": "straw", "shadow": "suit", "brawler": "skin",
+	"knight": "leather", "heavy": "leather_dark", "rogue": "leather", "lancer": "leather",
+	"monk": "cloth", "shadow": "suit", "brawler": "skin",
 }
+## [위팔, 아래팔, 손]. 1인칭 손(소매, 장갑)도 이 표를 따른다 (Weapons.fp_hand_mats)
 const ARM_LOOK := {
-	"knight": ["armor", "armor_light", "leather"], "heavy": ["armor_light", "armor_light", "armor"],
-	"rogue": ["cloth_dark", "leather", "leather_dark"], "lancer": ["cloth", "armor_light", "leather"],
-	"monk": ["cloth", "skin", "cream"], "shadow": ["suit", "cloth_dark", "suit"],
-	"brawler": ["skin", "skin", "cream"],
+	"knight": ["cloth", "cloth", "leather"], "heavy": ["armor_light", "cloth_dark", "leather_dark"],
+	"rogue": ["leather", "leather", "leather_dark"], "lancer": ["cloth", "skin", "skin"], "monk": ["cream", "skin", "skin"],
+	"shadow": ["suit", "suit", "leather_dark"], "brawler": ["skin", "skin", "skin"],
 }
 
 var _m := {}   # 재질 모음
@@ -648,6 +657,8 @@ func _build() -> void:
 
 	# ---- 무기 ----
 	# 무기는 손에서 앞(-Z)으로 뻗는다. 모양은 Weapons.build_model (+Y 로 뻗는 모양을 눕혀서 붙인다)
+	var skinned := SkinModel.available()
+	var body_parts := find_children("*", "MeshInstance3D", true, false)
 	var opts := {"accent": acc, "skin": build.skin_color()}
 	if weapon == "fists":
 		# 맨몸: 손이 곧 무기. 붕대 감은 주먹이 빛난다
@@ -656,6 +667,11 @@ func _build() -> void:
 		wrap.emission = Color(1.0, 0.5, 0.1)
 		wrap.emission_energy_multiplier = 0.0
 		for wr in [_wrist, _wrist_l]:
+			if skinned:
+				# 고품질 몸: 손목과 손등에 감은 붕대 (힘을 모으면 빛난다)
+				_p(wr, LowPoly.cyl(0.043, 0.04, 0.05, 10), wrap, Vector3(0, SkinModel.PALM, 0))
+				_p(wr, LowPoly.cyl(0.047, 0.047, 0.03, 10), cloth, Vector3(0, SkinModel.PALM + 0.035, 0))
+				continue
 			_p(wr, LowPoly.box(Vector3(0.085, 0.09, 0.088) * arm_t), wrap, Vector3(0, -0.04, 0))
 			_p(wr, LowPoly.box(Vector3(0.088, 0.03, 0.03) * arm_t), cloth, Vector3(0, 0.0, 0))
 		blade_mat = wrap
@@ -686,9 +702,36 @@ func _build() -> void:
 			_wrist_l.add_child(lh)
 			blade_tip_l = Weapons.build_model(lh, weapon, true, opts).tip
 
+	if skinned:
+		_use_skin(body_parts)
 	for m in find_children("*", "MeshInstance3D", true, false):
 		if not _body_meshes.has(m):
 			_body_meshes.append(m)
+
+
+## 도형 몸을 치우고 고품질 모델 몸을 입힌다 (관절과 무기는 그대로 쓴다)
+func _use_skin(body_parts: Array) -> void:
+	for m in body_parts:
+		m.free()
+	_body_meshes.clear()
+	_flaps.clear()
+	_skin = SkinModel.new()
+	var lens := _skin.setup(self, build, {
+		"hips": _hips, "torso": _torso, "head": _head,
+		"leg_l": _leg_l, "leg_r": _leg_r, "knee_l": _knee_l, "knee_r": _knee_r,
+		"arm_l": _arm_l, "arm_r": _arm_r, "elbow_l": _elbow_l, "elbow_r": _elbow_r,
+		"wrist_l": _wrist_l, "wrist_r": _wrist,
+	})
+	_upper = lens.upper
+	_fore = lens.fore
+	_thigh = lens.thigh
+	_shin = lens.shin
+	if foot_tip != null:
+		foot_tip.position = Vector3(0, -_shin - 0.06, -0.16)
+		foot_base.position = Vector3(0, -_shin * 0.6, -0.02)
+	for m in _skin.meshes:
+		_body_meshes.append(m)
+	_skin.apply()
 
 
 ## 옷차림: 가슴, 어깨, 허리 아래 천자락, 망토
