@@ -35,6 +35,11 @@ jobs:
             mv /root/.local/share/godot/export_templates/${GODOT_VERSION}.stable ~/.local/share/godot/export_templates/${GODOT_VERSION}.stable
           fi
 
+      - name: "온라인 연결 부품 받기 (Windows 용 webrtc-native)"
+        run: |
+          (command -v curl >/dev/null && command -v unzip >/dev/null) || (apt-get update -qq && apt-get install -y -qq curl unzip >/dev/null)
+          sh tools/get_webrtc.sh
+
       - name: 프로젝트 불러오기
         run: godot --headless --import || true
 
@@ -93,7 +98,7 @@ jobs:
           godot --headless --fixed-fps 60 -s res://tests/roster_test.gd 2>&1 | grep -vE 'Parameter "m" is null|mesh_get_surface_count' | tee roster.log
           grep -q "ROSTER => OK" roster.log
 
-      - name: "자동 점검 (온라인 대결: 게임 두 개를 이어 한 경기)"
+      - name: "자동 점검 (온라인 대결: 방 코드로 게임 두 개를 이어 한 경기)"
         run: sh tools/net_test.sh
 
       - name: Windows 실행 파일 만들기

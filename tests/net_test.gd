@@ -26,6 +26,10 @@ var _done_t := -1
 var _lost_reason := ""
 var _blocks_left := 4
 var _start_ms := 0
+var _via := "enet"        # enet: 바로 연결 / room: 소개 서버 + 방 코드 + WebRTC
+var _codefile := "/tmp/champion_room_code.txt"
+var _joined := false
+var _my_build: CharacterBuild
 var _shots_dir := ""      # shots=폴더: 이 쪽 화면을 몇 장 찍는다 (그림이 그려지는 실행에서만)
 var _shot_names := {}
 
@@ -38,6 +42,12 @@ func _initialize() -> void:
 			_port = int(a.substr(5))
 		elif a.begins_with("shots="):
 			_shots_dir = a.substr(6)
+		elif a.begins_with("via="):
+			_via = a.substr(4)
+		elif a.begins_with("signal="):
+			NetRoom.server_url = a.substr(7)
+		elif a.begins_with("codefile="):
+			_codefile = a.substr(9)
 	seed(7 if _role == "host" else 11)
 	Game.record_results = false
 	Game.rounds_override = 2    # 2선승: 라운드가 넘어가는지까지 본다
@@ -48,10 +58,23 @@ func _initialize() -> void:
 	net.connected.connect(func():
 		print("NET %s connected, remote=%s/%s ping=%.0f" % [_role, net.remote_build.name, net.remote_build.weapon, net.ping_ms])
 		_weapon_ok = net.remote_build.weapon == ("greatsword" if _role == "host" else "sword")
-		net.begin_match())
+		if _via != "room":
+			net.begin_match())   # 방 코드로 이어지면 Net 이 알아서 시작한다
 	net.disconnected.connect(func(r: String): _lost_reason = r)
 	var err := OK
-	if _role == "host":
+	if _via == "room":
+		# 방 코드: 방장은 방을 열고 코드를 파일에 적는다. 손님은 그 파일을 기다렸다가 코드로 들어간다.
+		if _role == "host":
+			net.status_changed.connect(func(t: String):
+				print("NET host status: %s %s" % [t, net.room_code])
+				if t == "친구를 기다리는 중":
+					var f := FileAccess.open(_codefile, FileAccess.WRITE)
+					f.store_string(net.room_code))
+			net.host_room(b, {"arena": "sky", "wins": 2})
+		else:
+			net.status_changed.connect(func(t: String): print("NET guest status: %s" % t))
+		_my_build = b
+	elif _role == "host":
 		err = net.host_enet(b, {"arena": "sky", "wins": 2}, _port)
 	else:
 		err = net.join_enet(b, "127.0.0.1", _port)
@@ -63,6 +86,12 @@ func _initialize() -> void:
 
 func _process(_delta: float) -> bool:
 	_frame += 1
+	if _via == "room" and _role == "guest" and not _joined and FileAccess.file_exists(_codefile):
+		var code := FileAccess.get_file_as_string(_codefile).strip_edges()
+		if code.length() == NetRoom.CODE_LEN:
+			_joined = true
+			print("NET guest joining room %s" % code)
+			Net.link().join_room(_my_build, code.to_lower())   # 소문자로 넣어도 된다
 	if Time.get_ticks_msec() - _start_ms > 150000:
 		_fail.append("timeout")
 		_finish()

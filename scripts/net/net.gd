@@ -20,6 +20,7 @@ signal connected                    # 상대와 이어지고 인사까지 끝났
 signal disconnected(reason: String) # 끊겼다
 signal message(msg: Dictionary)     # 믿을 수 있는 메시지
 signal snapshot(s: Array)           # 위치·상태
+signal status_changed(text: String) # 방 만들기·들어가기 진행 상황 (화면에 보여 준다)
 
 const PROTO := 1                    # 서로 다른 버전끼리는 이어지지 않게
 const DEFAULT_PORT := 24680
@@ -35,7 +36,13 @@ var remote_build: CharacterBuild
 ## 방장이 정하는 경기 설정: arena(경기장), wins(이겨야 하는 판 수)
 var settings := {}
 var ping_ms := 0.0                  # 왕복 시간 (밀리초)
-var status := ""                    # 화면에 보여 줄 연결 상태
+var status := "":                   # 화면에 보여 줄 연결 상태
+	set(v):
+		status = v
+		status_changed.emit(v)
+var room: NetRoom                   # 방 코드로 이어 주는 중 (이어지면 사라진다)
+var room_code := ""
+var _auto_begin := false            # 방으로 이어지면 바로 경기를 시작한다
 var my_build: CharacterBuild
 
 ## 몇 번째 경기인가 (다시 대결하면 1 늘어난다), 상대가 준비된 라운드 (NetMatch.token)
@@ -108,6 +115,52 @@ func join_enet(build: CharacterBuild, address := "127.0.0.1", port := DEFAULT_PO
 	return OK
 
 
+## 인터넷 방 만들기: 방 코드를 받아 친구에게 알려 준다. 이어지면 바로 경기를 시작한다.
+func host_room(build: CharacterBuild, match_settings: Dictionary) -> void:
+	_start_room(build, match_settings, "")
+
+
+## 인터넷 방 들어가기 (친구가 알려 준 코드)
+func join_room(build: CharacterBuild, code: String) -> void:
+	_start_room(build, {}, code)
+
+
+func _start_room(build: CharacterBuild, match_settings: Dictionary, code: String) -> void:
+	close()
+	room = NetRoom.new()
+	room.name = "Room"
+	add_child(room)
+	room.status.connect(func(t: String):
+		if room:
+			room_code = room.code
+		status = t)
+	room.failed.connect(func(reason: String):
+		close()
+		status = reason
+		disconnected.emit(reason))
+	room.peer_created.connect(func(p: WebRTCMultiplayerPeer):
+		use_peer(p, room.role, build, match_settings))
+	_auto_begin = true
+	if code == "":
+		room.host()
+	else:
+		room.join(code)
+	room_code = room.code
+
+
+func _drop_room() -> void:
+	if room:
+		room.stop()
+		room.queue_free()
+	room = null
+	room_code = ""
+
+
+## 방을 만들거나 찾는 중인가
+func in_room() -> bool:
+	return room != null
+
+
 ## 이미 만들어진 연결(WebRTC 등)을 쓴다. role: "host" 또는 "guest"
 func use_peer(p: MultiplayerPeer, new_role: String, build: CharacterBuild, match_settings := {}) -> void:
 	if new_role == "host":
@@ -116,7 +169,7 @@ func use_peer(p: MultiplayerPeer, new_role: String, build: CharacterBuild, match
 
 
 func _use_peer(p: MultiplayerPeer, new_role: String, build: CharacterBuild) -> void:
-	close()
+	_close_peer()
 	role = new_role
 	my_build = build.duplicate_build()
 	mp.multiplayer_peer = p
@@ -127,6 +180,12 @@ func _use_peer(p: MultiplayerPeer, new_role: String, build: CharacterBuild) -> v
 
 ## 연결을 끊는다 (처음 화면으로 갈 때)
 func close() -> void:
+	_auto_begin = false
+	_drop_room()
+	_close_peer()
+
+
+func _close_peer() -> void:
 	var was := online or remote_id != 0
 	if mp.multiplayer_peer and not (mp.multiplayer_peer is OfflineMultiplayerPeer):
 		if remote_id != 0:
@@ -150,6 +209,11 @@ func _on_peer_connected(id: int) -> void:
 	if remote_id != 0 and remote_id != id:
 		return   # 1대1: 세 번째 사람은 받지 않는다
 	remote_id = id
+	if room:
+		# 방 코드로 이어졌다: 소개 서버와는 끊는다
+		room.finish()
+		room.queue_free()
+		room = null
 	if not _hello_sent:
 		_hello_sent = true
 		var hello := {"t": "hello", "v": PROTO, "build": build_to_dict(my_build)}
@@ -220,6 +284,9 @@ func _on_packet(id: int, bytes: PackedByteArray) -> void:
 				online = true
 				status = "연결됨"
 				connected.emit()
+				if _auto_begin:
+					_auto_begin = false
+					begin_match()
 		"ping":
 			send({"t": "pong", "c": msg.get("c", 0)})
 		"pong":
