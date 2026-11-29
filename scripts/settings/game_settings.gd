@@ -33,14 +33,14 @@ const HELD := ["move_forward", "move_back", "move_left", "move_right", "sprint",
 ## 화질 단계. shadow: 해 그림자 (0 = 끔), soft: 그림자 테두리 부드럽게(0~5),
 ## msaa: 물체 테두리 계단 줄이기, scale: 3D 화면 해상도 (낮으면 빠름. 웹은 항상 1)
 const QUALITY := {
-	"low": {"name": "낮음", "desc": "그림자와 빛 번짐을 끄고 화면을 조금 거칠게 그려요. 느린 컴퓨터용",
+	"low": {"name": "낮음", "desc": "그림자·빛 번짐·표면 무늬를 끄고 화면을 조금 거칠게 그려요. 느린 컴퓨터용",
 		"shadow": 0, "soft": 0, "ssao": false, "glow": false, "msaa": Viewport.MSAA_DISABLED, "scale": 0.75},
 	"medium": {"name": "보통", "desc": "그림자는 조금 거칠게, 구석 그늘은 꺼요",
 		"shadow": 2048, "soft": 1, "ssao": false, "glow": true, "msaa": Viewport.MSAA_2X, "scale": 1.0},
 	"high": {"name": "높음", "desc": "부드러운 그림자, 구석 그늘, 빛 번짐 모두 켜요 (기본)",
 		"shadow": 4096, "soft": 3, "ssao": true, "glow": true, "msaa": Viewport.MSAA_2X, "scale": 1.0},
-	"ultra": {"name": "최고", "desc": "테두리 계단을 더 매끄럽게 하고 그림자도 가장 고와요. 좋은 그래픽 카드용",
-		"shadow": 4096, "soft": 4, "ssao": true, "glow": true, "msaa": Viewport.MSAA_4X, "scale": 1.0},
+	"ultra": {"name": "최고", "desc": "테두리 계단을 더 매끄럽게, 그림자도 가장 곱고, 벽에 반사된 빛까지 그려요. 좋은 그래픽 카드용",
+		"shadow": 4096, "soft": 4, "ssao": true, "glow": true, "msaa": Viewport.MSAA_4X, "scale": 1.0, "ssil": true},
 }
 const QUALITY_ORDER := ["low", "medium", "high", "ultra"]
 
@@ -68,6 +68,7 @@ static var bindings := {}
 static var _loaded := false
 static var _env: Environment
 static var _sun: DirectionalLight3D
+static var _fill: DirectionalLight3D
 
 
 ## 처음 부를 때 저장된 설정을 읽는다
@@ -294,9 +295,10 @@ static func _make_event(code: String) -> InputEvent:
 # ---------------- 화질 ----------------
 
 ## main.gd 가 하늘(Environment)과 해를 만든 뒤 알려 준다
-static func register_world(env: Environment, sun: DirectionalLight3D) -> void:
+static func register_world(env: Environment, sun: DirectionalLight3D, fill: DirectionalLight3D = null) -> void:
 	_env = env
 	_sun = sun
+	_fill = fill
 	apply_graphics()
 
 
@@ -324,6 +326,16 @@ static func apply_graphics() -> void:
 	if _env:
 		_env.ssao_enabled = q.ssao
 		_env.glow_enabled = q.glow
+		# 간접광(벽에 반사된 빛이 옆을 물들임): 좋은 그래픽 카드용 '최고'에서만, 웹은 지원 안 함
+		_env.ssil_enabled = q.get("ssil", false) and not is_compat()
+		_env.ssil_radius = 4.0
+		_env.ssil_intensity = 0.8
+	if is_instance_valid(_fill):
+		_fill.visible = quality != "low"
+	if is_instance_valid(_sun):
+		# 그림자 단계 수: 가까운 곳을 더 곱게 (보통 이하는 두 단계로 가볍게)
+		_sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS if quality in ["high", "ultra"] \
+				else DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
 
 
 ## 전체 화면. 웹에서는 버튼을 누른 순간에만 브라우저가 허락해서, 켤 때 저장값으로 바꾸지 않는다.

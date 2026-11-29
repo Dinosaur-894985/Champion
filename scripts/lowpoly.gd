@@ -68,7 +68,7 @@ static func mat(color: Color, roughness: float = 0.85, metallic: float = 0.0) ->
 	m.albedo_color = color
 	m.roughness = roughness
 	m.metallic = metallic
-	return m
+	return RenderStyle.finish(m)   # 테두리 빛, 옅은 얼룩 (scripts/render_style.gd)
 
 
 ## 각진 도형 하나를 MeshInstance3D 로 만들어 parent 아래에 붙인다.
