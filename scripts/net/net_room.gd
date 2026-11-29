@@ -23,6 +23,12 @@ const ID_PREFIX := "champion1-"
 const CODE_CHARS := "ABCDEFGHJKMNPQRSTUVWXYZ23456789"   # 헷갈리는 I, L, O, 0, 1 은 뺐다
 const CODE_LEN := 5
 const ICE_SERVERS := [{"urls": ["stun:stun.l.google.com:19302", "stun:stun1.l.google.com:19302"]}]
+## 중계 서버 (TURN): 공유기·회사망이 직접 연결을 막을 때만 대신 이어 준다.
+## Metered Open Relay (무료, 매달 20GB). 앱 이름과 "Credential API 키"를 넣으면 켜진다 (빈칸이면 직접 연결만).
+## 이 키는 게임(웹 버전 포함)에 그대로 들어가는 공개용 키다. 계정 비밀 키(secretKey)는 절대 넣지 않는다.
+const TURN_APP := ""
+const TURN_KEY := ""
+const ICE_WAIT := 4.0             # 중계 서버 정보를 이만큼만 기다린다 (못 받으면 직접 연결만)
 const HEARTBEAT := 5.0
 const CONNECT_TIMEOUT := 25.0     # 서로 찾은 뒤 직접 연결이 이만큼 안 되면 포기
 
@@ -40,6 +46,12 @@ var _hb := 0.0
 var _since_meet := -1.0           # 상대를 찾은 뒤 지난 시간
 var _done := false
 var _retries := 0
+var _ice: Array = []              # 이번 연결에 쓸 STUN/TURN 목록
+var _ice_ready := false
+var _ice_t := 0.0
+var _http: HTTPRequest
+var _want_join := false           # 들어가기: 소개 서버에 붙었고, 중계 정보가 오면 "들어갈게"를 보낸다
+var _pending_join := {}           # 방장: 중계 정보가 오기 전에 들어온 사람
 var _wait_t := 0.0                # 들어가기: 방장 답을 기다린 시간
 const FIND_TIMEOUT := 15.0
 
@@ -57,6 +69,7 @@ func host() -> void:
 	role = "host"
 	code = _random(CODE_LEN)
 	_my_id = ID_PREFIX + code
+	_fetch_ice()
 	_open_ws()
 	status.emit("방 만드는 중")
 
@@ -66,6 +79,7 @@ func join(room_code: String) -> void:
 	role = "guest"
 	code = clean_code(room_code)
 	_my_id = ID_PREFIX + "g" + _random(10).to_lower()
+	_fetch_ice()
 	_open_ws()
 	status.emit("방 찾는 중")
 
@@ -83,6 +97,66 @@ func _random(n: int) -> String:
 	for i in n:
 		s += CODE_CHARS[randi() % CODE_CHARS.length()]
 	return s
+
+
+## 중계 서버 정보(짧게 쓰는 아이디·비밀번호 포함)를 받아 온다. 설정이 없거나 실패하면 직접 연결만.
+func _fetch_ice() -> void:
+	_ice = ICE_SERVERS.duplicate(true)
+	_ice_ready = false
+	_ice_t = 0.0
+	if TURN_APP == "" or TURN_KEY == "":
+		_ice_ready = true
+		return
+	_http = HTTPRequest.new()
+	_http.timeout = ICE_WAIT
+	add_child(_http)
+	_http.request_completed.connect(_on_ice)
+	var url := "https://%s.metered.live/api/v1/turn/credentials?apiKey=%s" % [TURN_APP, TURN_KEY]
+	if _http.request(url) != OK:
+		_ice_ready = true
+
+
+func _on_ice(result: int, code_: int, _headers: PackedStringArray, body: PackedByteArray) -> void:
+	if _ice_ready:
+		return
+	_ice_ready = true
+	if result != HTTPRequest.RESULT_SUCCESS or code_ != 200:
+		return
+	_ice.append_array(parse_ice(body.get_string_from_utf8()))
+
+
+## Metered 가 준 목록을 Godot 모양으로 ([{"urls": [...], "username", "credential"}])
+static func parse_ice(text: String) -> Array:
+	var out := []
+	var v = JSON.parse_string(text)
+	if not (v is Array):
+		return out
+	for e in v:
+		if not (e is Dictionary) or not e.has("urls"):
+			continue
+		var urls = e.urls
+		var list := []
+		for u in (urls if urls is Array else [urls]):
+			var us := str(u)
+			if us.begins_with("stun:") or us.begins_with("turn:") or us.begins_with("turns:"):
+				list.append(us)
+		if list.is_empty():
+			continue
+		var item := {"urls": list}
+		if e.has("username"):
+			item.username = str(e.username)
+			item.credential = str(e.get("credential", ""))
+		out.append(item)
+	return out
+
+
+## 중계 서버가 들어 있나 (점검·화면 표시용)
+func has_turn() -> bool:
+	for e in _ice:
+		for u in e.urls:
+			if str(u).begins_with("turn"):
+				return true
+	return false
 
 
 func _open_ws() -> void:
@@ -130,6 +204,17 @@ func _process(delta: float) -> void:
 	elif st == WebSocketPeer.STATE_CLOSED and not _done:
 		_fail("소개 서버와 연결이 끊겼어요 (인터넷 연결을 확인해 주세요)")
 		return
+	if not _ice_ready:
+		_ice_t += delta
+		if _ice_t > ICE_WAIT + 0.5:
+			_ice_ready = true   # 중계 정보가 안 온다: 직접 연결만으로
+	if _ice_ready and _want_join:
+		_want_join = false
+		_send("OFFER", {"k": "join", "v": Net.PROTO})
+	if _ice_ready and not _pending_join.is_empty():
+		var pj := _pending_join
+		_pending_join = {}
+		_on_join(str(pj.src), pj.payload)
 	if role == "guest" and _ws_open and _rtc == null:
 		_wait_t += delta
 		if _wait_t > FIND_TIMEOUT:
@@ -154,7 +239,7 @@ func _on_signal(m: Dictionary) -> void:
 				status.emit("친구를 기다리는 중")
 			else:
 				_remote = ID_PREFIX + code
-				_send("OFFER", {"k": "join", "v": Net.PROTO})
+				_want_join = true
 				status.emit("방장에게 연결하는 중")
 		"ID-TAKEN":
 			if role == "host" and _retries < 3:
@@ -178,7 +263,10 @@ func _on_signal(m: Dictionary) -> void:
 					_fail("방장이 방을 닫았어요")
 		"OFFER":
 			if role == "host" and str(payload.get("k", "")) == "join":
-				_on_join(src, payload)
+				if _ice_ready:
+					_on_join(src, payload)
+				else:
+					_pending_join = {"src": src, "payload": payload}
 			elif role == "guest" and src == _remote:
 				match str(payload.get("k", "")):
 					"sdp":
@@ -229,7 +317,7 @@ func _make_conn(my_num: int) -> bool:
 		_fail("연결 준비에 실패했어요 (%s)" % error_string(err))
 		return false
 	_conn = WebRTCPeerConnection.new()
-	if _conn.initialize({"iceServers": ICE_SERVERS}) != OK:
+	if _conn.initialize({"iceServers": _ice}) != OK:
 		_fail("이 버전에는 온라인 연결 부품이 없어요")
 		return false
 	_conn.session_description_created.connect(_on_sdp)

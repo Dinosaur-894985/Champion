@@ -48,6 +48,10 @@ func _initialize() -> void:
 			NetRoom.server_url = a.substr(7)
 		elif a.begins_with("codefile="):
 			_codefile = a.substr(9)
+	# 중계 서버 목록 읽기 (Metered 가 주는 모양)
+	var ice := NetRoom.parse_ice('[{"urls":"stun:stun.relay.metered.ca:80"},{"urls":"turn:global.relay.metered.ca:80","username":"u","credential":"p"},{"urls":["turns:global.relay.metered.ca:443?transport=tcp"],"username":"u","credential":"p"},{"urls":"http://bad"}]')
+	if ice.size() != 3 or ice[1].username != "u" or not (ice[2].urls is Array):
+		_fail.append("parse_ice %s" % [ice])
 	seed(7 if _role == "host" else 11)
 	Game.record_results = false
 	Game.rounds_override = 2    # 2선승: 라운드가 넘어가는지까지 본다
