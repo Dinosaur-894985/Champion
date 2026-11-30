@@ -206,6 +206,7 @@ func _ready() -> void:
 		.add("dead")
 	_ray.collision_mask = 1
 	_build_rope()
+	_build_skill_fx()
 	sm.changed.connect(func(_a, b): stats[b] = stats.get(b, 0) + 1)
 	sm.go("idle")
 
@@ -276,11 +277,13 @@ func _physics_process(delta: float) -> void:
 	_turn_speed = TURN_SPEED
 
 	if active and not dead and target and not target.dead:
-		var to_t := target.global_position - global_position
+		# 상대가 분신을 남기고 숨었으면 분신을 진짜로 알고 덤빈다
+		var tpos := _decoy_pos() if _fooled() else target.global_position
+		var to_t := tpos - global_position
 		to_t.y = 0
 		_dist = to_t.length()
 		_dir = to_t / maxf(_dist, 0.001)
-		_dy = target.global_position.y - global_position.y
+		_dy = tpos.y - global_position.y
 		mind.tick(delta, target.blocking)
 		_direct_t -= delta
 		if _direct_t <= 0.0:
@@ -368,9 +371,10 @@ func _apply_difficulty() -> void:
 func _process(delta: float) -> void:
 	rig.airborne = not is_on_floor() and state not in ["climb", "grapple", "hang", "zip", "wallrun"]
 	rig.vy = velocity.y
-	rig.animate(delta, global_transform.basis.inverse() * Vector3(velocity.x, 0, velocity.z))
+	rig.animate(delta * skills.time_mult(), global_transform.basis.inverse() * Vector3(velocity.x, 0, velocity.z))
 	_update_rope()
 	_update_trails()
+	_skill_visuals(delta)
 
 
 var _trail: SwingTrail
@@ -417,6 +421,15 @@ func _think() -> void:
 	_think_t = randf_range(0.18, 0.35)
 	if tutor:
 		_tutor_think()
+		return
+	if _fooled():
+		# 분신을 진짜로 안다: 다가가서 벤다
+		if _dist < float(_mv("slash1").reach) + 0.1:
+			_combo_left = 0
+			_start_attack("slash1")
+		else:
+			sm.go("approach")
+			_think_t = 0.1
 		return
 	if _think_vertical():
 		return
@@ -564,13 +577,20 @@ func _set_guard(dir: String) -> void:
 
 ## 플레이어가 공격을 시작했을 때 (Main 이 연결해 준다)
 func on_target_attack(kind: String) -> void:
-	if not active or dead or tutor:
+	if not active or dead or tutor or _blind():
 		return
 	var dir: String = Weapons.move(target.weapon, kind).get("dir", "") if (MoveSet.MOVES.has(kind) or kind == "special") else ""
 	if kind == "grab":
 		mind.saw_grab()
 	else:
 		mind.saw_attack(dir)
+	if kind != "grab" and Weapons.move(target.weapon, kind).has("projectile") and skills.can_use("reflect") \
+			and (_can_react() or state == "block") and randf() < 0.6:
+		# 던지거나 쏘려 한다: 반사 방벽을 세워 되돌려 보낸다
+		await get_tree().create_timer(reaction_time * 0.6, false).timeout
+		if (_can_react() or state == "block") and skills.can_use("reflect"):
+			_use_reflect()
+		return
 	if global_position.distance_to(target.global_position) > 3.6:
 		return
 	# 힘을 모으던 중에 상대가 먼저 휘두르면: 모으기를 끊고 옆으로 빠진다 (차지 끊고 대시)
@@ -584,6 +604,9 @@ func on_target_attack(kind: String) -> void:
 		# 막는 중: 방향을 다시 읽고 맞춘다
 		await get_tree().create_timer(reaction_time, false).timeout
 		if state != "block":
+			return
+		if skills.can_use("decoy") and kind != "grab" and randf() < 0.25:
+			_use_decoy()   # 막는 척하다 분신을 남기고 빠진다
 			return
 		if kind == "grab":
 			# 잡기다! 막고 있으면 잡힌다 → 빠져나간다
@@ -608,6 +631,10 @@ func on_target_attack(kind: String) -> void:
 	# 상대가 자주 속이면 서둘러 막지 않는다
 	var block := (block_chance + (0.25 if _alert > 0.0 else 0.0)) * (1.0 - mind.feint_rate * 0.6)
 	var dodge := dodge_chance
+	if skills.sprint_on:
+		# 질주 모드 중엔 맞으면 크게 손해: 막거나 피하는 쪽을 더 고른다
+		dodge += 0.25
+		block += 0.15
 	if big:
 		# 막기를 깨는 공격은 막기보다 피하는 편이 낫다
 		dodge += block * 0.6
@@ -619,6 +646,15 @@ func on_target_attack(kind: String) -> void:
 		return
 	if skills.can_use("blink") and randf() < (0.6 if big else 0.18):
 		_blink_dodge()
+		return
+	if skills.can_use("decoy") and randf() < (0.55 if big else 0.3):
+		_use_decoy()
+		return
+	if skills.can_use("rewind") and big and hp < max_hp * 0.35 and randf() < 0.5:
+		_use_rewind()
+		return
+	if skills.can_use("reflect") and randf() < (0.25 if not big else 0.12):
+		_use_reflect()   # 앞에서 오는 칼을 한 번 막는다
 		return
 	if r < block:
 		_enter_block()
@@ -642,7 +678,7 @@ func on_target_feint() -> void:
 
 ## 플레이어가 힘을 모으기 시작했을 때: 파고들어 끊거나, 물러난다
 func on_target_charge() -> void:
-	if tutor or not _can_react() or state == "recover":
+	if tutor or not _can_react() or state == "recover" or _blind():
 		return
 	await get_tree().create_timer(reaction_time + 0.1, false).timeout
 	if not _can_react():
@@ -708,13 +744,13 @@ func _neutral_update(delta: float) -> void:
 		return
 	if state == "approach":
 		# 멀면 달려간다 (도망치는 상대를 걸어서는 못 따라잡는다)
-		var spd := _speed() if _dist < 5.5 else maxf(_speed(), RUN_SPEED * build.speed_mult())
+		var spd := _speed() if _dist < 5.5 else maxf(_speed(), RUN_SPEED * build.speed_mult() * skills.speed_mult())
 		_move = _dir * spd if _dist > 2.0 * _style("range") else Vector3.ZERO
 	else:
 		var keep := (_dist - 2.6 * _style("range")) * 1.5
 		if stamina < 22.0:
 			keep = (_dist - 4.0) * 1.5   # 숨 고르는 중엔 멀찍이
-		_move = side * _strafe_dir * STRAFE_SPEED * build.speed_mult() + _dir * keep
+		_move = side * _strafe_dir * STRAFE_SPEED * build.speed_mult() * skills.speed_mult() + _dir * keep
 	_move = _edge_guard(_move)
 
 
@@ -766,6 +802,7 @@ func attack_threat() -> bool:
 
 func _windup_enter(_d: Dictionary) -> void:
 	_hit_done = false
+	skills.break_cloak()   # 휘두르면 투명이 풀린다
 	var data: Dictionary = _mv(_attack)
 	if _attack == "special" and data.effect == "quake" and is_on_floor():
 		velocity.y = 5.0   # 뛰어올랐다 내리찍는다
@@ -1163,6 +1200,12 @@ func _climb_update(_delta: float) -> void:
 func _try_hit(data: Dictionary) -> void:
 	if _try_smash(data):
 		return
+	if _fooled():
+		# 분신을 벴다: 분신이 깨지고 나는 빈틈을 보인다 (Decoy.take_hit → decoy_trapped)
+		if _dist <= float(data.reach) + 0.3:
+			_hit_done = true
+			target.decoy.take_hit({"damage": 0}, _dir, self)
+		return
 	var reach_dy := 2.4 if target.is_hanging() else 1.4
 	if _dist > float(data.reach) + 0.15 or absf(_dy) > reach_dy:
 		return
@@ -1329,6 +1372,7 @@ func take_hit(info: Dictionary, dir: Vector3, _attacker: Node3D = null) -> Strin
 		r = _hit_while_hanging(info, dir)
 	else:
 		r = _take_hit(info, dir)
+		_after_skill_hit(r)
 		_after_hit(r, info, dir)
 	stats["got_" + r] = stats.get("got_" + r, 0) + 1
 	if float(info.get("pull", 0.0)) > 0.0 and r == "hit" and not dead and _attacker != null:
@@ -1339,13 +1383,25 @@ func take_hit(info: Dictionary, dir: Vector3, _attacker: Node3D = null) -> Strin
 func _take_hit(info: Dictionary, dir: Vector3) -> String:
 	if dead:
 		return "none"
-	var damage: int = info.damage
+	# 표식이 붙었거나 질주 모드를 켠 채면 더 아프다
+	var damage: int = int(round(float(info.damage) * skills.damage_taken_mult() * (float(CharacterBuild.SKILLS.mark.bonus) if skills.is_marked() else 1.0)))
 	var big: bool = info.react == "stagger"
 	if _iframes > 0.0:
 		# 옆으로 피했다 → 대시가 끝나면 반격
 		_counter_ready = true
 		combat_event.emit("상대가 피했다!", Color(1.0, 0.7, 0.4))
 		return "dodged"
+	if skills.barrier_up() and (-global_transform.basis.z).dot(-dir) > 0.1 and info.guard != "grab":
+		_barrier_flash = 1.0
+		if info.get("projectile", false):
+			combat_event.emit("상대가 반사했다!", Color(0.55, 0.9, 1.0))
+			_play("parry")
+			return "reflected"
+		skills.break_barrier()
+		combat_event.emit("상대 방벽에 막혔다", Color(0.55, 0.9, 1.0))
+		_play(_wsnd("clash"))
+		_push = dir * 1.5
+		return "blocked"
 	if state == "iron":
 		# 철벽: 어떤 공격이든 막는다. 기력도 줄지 않는다.
 		_play(_wsnd("clash"))
@@ -1463,6 +1519,7 @@ func _apply_damage(damage: int, dir: Vector3, big: bool, sound := "") -> void:
 
 func _die(dir: Vector3) -> void:
 	Audio.loop_stop("zip_ai_%d" % get_instance_id())
+	skills.reset_toggles()
 	dead = true
 	sm.go("dead")
 	active = false
@@ -1536,7 +1593,7 @@ func _think_skills() -> bool:
 	if skills.can_use("iron_guard") and hp < max_hp * 0.4 and target.is_attacking() and _dist < 3.0:
 		_use_iron()
 		return true
-	return false
+	return _think_new_skills()
 
 
 # --- 점멸 ---
@@ -1707,6 +1764,212 @@ func _iron_update(_delta: float) -> void:
 
 func _iron_exit() -> void:
 	rig.glow(rig.blade_mat.emission, 0.0)
+
+
+# --- 새 스킬: 분신, 시간 감속, 반사 방벽, 되감기, 표식, 질주 모드 (효과 모양은 scripts/combat/skill_fx.gd) ---
+
+## 상대 분신을 꿰뚫어 볼 확률 (난이도마다)
+const SEE_THROUGH := {"easy": 0.0, "normal": 0.12, "hard": 0.3}
+
+var decoy: Decoy                   # 내가 남긴 분신
+var _barrier: MeshInstance3D
+var _barrier_flash := 0.0
+var _mark_fx: MeshInstance3D
+var _sprint_trail: SwingTrail
+var _shimmer_t := 0.0
+var _decoy_seen: Object = null     # 이번 상대 분신을 이미 보고 판단했나
+var _decoy_wise := false           # 이번 분신은 꿰뚫어 봤다
+
+
+func _build_skill_fx() -> void:
+	_barrier = SkillFx.make_barrier(self, Vector3(0, 1.15, -0.72), 1.55)
+	_barrier.rotation.y = PI   # 막이 바깥(앞)을 보게
+	_mark_fx = SkillFx.make_mark(self, 2.25)
+	_sprint_trail = SkillFx.attach_sprint_trail(self)
+
+
+func _skill_visuals(delta: float) -> void:
+	var cloak := skills.cloaked()
+	rig.visible = not cloak
+	if cloak:
+		# 투명: 아주 가끔 희미하게 반짝인다 (완전히 사라지지는 않게)
+		_shimmer_t -= delta
+		if _shimmer_t <= 0.0:
+			_shimmer_t = 0.35
+			Fx.sparks(get_parent(), global_position + Vector3.UP * randf_range(0.6, 1.6), Vector3.UP, 3, SkillFx.C_DECOY)
+	if skills.slowed():
+		rig.tint = Color(SkillFx.C_SLOW, 0.38 if skills.slow_kind == "time" else 0.2)
+	elif skills.sprint_on:
+		rig.tint = Color(SkillFx.C_SPRINT, 0.2 + 0.08 * sin(Time.get_ticks_msec() * 0.012))
+	else:
+		rig.tint = Color(0, 0, 0, 0)
+	rig.xray = skills.is_marked() and not dead
+	if rig.xray:
+		# 보는 화면에서 벽에 가려 있으면 벽 너머로 붉은 그림자를 보여 준다
+		var cam := get_viewport().get_camera_3d()
+		if cam:
+			var q := PhysicsRayQueryParameters3D.create(cam.global_position, global_position + Vector3.UP * 1.2, 1)
+			rig.xray_hidden = not get_world_3d().direct_space_state.intersect_ray(q).is_empty()
+	SkillFx.animate_mark(_mark_fx, skills.is_marked() and not dead, Time.get_ticks_msec() * 0.001, 2.25)
+	_barrier_flash = maxf(_barrier_flash - delta * 4.0, 0.0)
+	SkillFx.set_barrier(_barrier, skills.barrier_up() and not dead,
+			skills.barrier_t / float(CharacterBuild.SKILLS.reflect.duration), _barrier_flash)
+	_sprint_trail.emitting = skills.sprint_on and not cloak and not dead
+
+
+## 상대가 분신을 남기고 숨었고, 나는 분신을 진짜로 안다
+func _fooled() -> bool:
+	if target == null or not is_instance_valid(target) or target.get("decoy") == null:
+		return false
+	var d: Decoy = target.decoy
+	if not is_instance_valid(d) or not d.alive() or not target.skills.cloaked():
+		return false
+	if _decoy_seen != d:
+		_decoy_seen = d
+		_decoy_wise = randf() < float(SEE_THROUGH.get(difficulty, 0.12))
+		if _decoy_wise:
+			stats["saw_through_decoy"] = stats.get("saw_through_decoy", 0) + 1
+	return not _decoy_wise
+
+
+func _decoy_pos() -> Vector3:
+	return target.decoy.global_position
+
+
+## 상대가 투명해서 상대의 움직임을 못 본다
+func _blind() -> bool:
+	return target != null and target.skills.cloaked() and _fooled()
+
+
+## 맞은 뒤 스킬 정리 (플레이어와 같은 규칙)
+func _after_skill_hit(r: String) -> void:
+	if not (r in ["hit", "wrong_guard", "guard_broken"]) or dead:
+		return
+	if skills.is_marked():
+		skills.consume_mark()
+		combat_event.emit("표식 폭발!", SkillFx.C_MARK)
+	if skills.sprint_on:
+		skills.sprint_hit()
+		combat_event.emit("질주 중인 상대를 맞혔다! 크게 느려짐", Color(0.55, 1.0, 0.7))
+	skills.break_cloak()
+
+
+## 분신을 벴다: 휘청이는 빈틈
+func decoy_trapped(t: float) -> void:
+	combat_event.emit("상대가 분신에 속았다!", Color(0.55, 1.0, 0.7))
+	stats["decoy_trapped"] = stats.get("decoy_trapped", 0) + 1
+	_combo_left = 0
+	_stagger(t)
+
+
+## 새 스킬들을 쓸 만하면 쓴다 (_think_skills 에서)
+func _think_new_skills() -> bool:
+	# 질주 모드: 멀면 켜서 달려가고, 붙어서 상대가 휘두르려 하면 가끔 끈다 (켠 채 맞으면 손해)
+	if skills.has("sprint"):
+		if skills.sprint_on:
+			# 붙어 싸우기 전에 끈다 (상대가 약해졌으면 그대로 몰아친다). 상대가 휘두르려 하면 더 서둘러 끈다
+			var finishing := target.hp < target.max_hp * 0.3
+			if (_dist < 4.2 and not finishing and randf() < 0.6 + read_skill * 0.5) \
+					or (target.attack_threat() and _dist < 3.4 and randf() < 0.3 + read_skill * 0.5) \
+					or (hp < max_hp * 0.3 and randf() < 0.4):
+				_toggle_sprint()
+		elif skills.can_use("sprint") and hp > max_hp * 0.3 and (_dist > 5.5 or (target.hp < target.max_hp * 0.3 and randf() < aggression * 0.5)):
+			_toggle_sprint()
+	# 표식: 보이면 붙여 둔다
+	if skills.can_use("mark") and not target.skills.is_marked() and _dist < float(CharacterBuild.SKILLS.mark.range) \
+			and randf() < 0.5:
+		_use_mark()
+	# 되감기: 방금 크게 맞았으면 되돌린다
+	if skills.can_use("rewind") and hp < max_hp * 0.6:
+		var pt := skills.rewind_point()
+		if not pt.is_empty() and int(pt.hp) - hp >= 16:
+			_use_rewind()
+			return true
+	# 시간 감속: 붙었을 때 걸고 몰아친다
+	if skills.can_use("time_slow") and not target.skills.slowed() and _dist < 4.2 and randf() < 0.5:
+		_use_time_slow()
+		_combo_left = 2
+		_start_attack("slash1")
+		return true
+	# 분신: 다가가다가 분신을 남기고 몰래 옆으로 돈다
+	if skills.can_use("decoy") and _dist > 4.5 and _dist < 9.0 and randf() < 0.15:
+		_use_decoy()
+		return true
+	return false
+
+
+func _toggle_sprint() -> void:
+	if skills.sprint_on:
+		skills.sprint_off_manual()
+		stats["sprint_off"] = stats.get("sprint_off", 0) + 1
+		return
+	if skills.use("sprint"):
+		_announce("sprint")
+		_play("haste")
+
+
+func _use_mark() -> void:
+	if not skills.use("mark"):
+		return
+	_announce("mark")
+	target.skills.set_mark(float(CharacterBuild.SKILLS.mark.duration))
+	_play("blink", -4.0)
+
+
+func _use_time_slow() -> void:
+	if not skills.use("time_slow"):
+		return
+	_announce("time_slow")
+	var d: Dictionary = CharacterBuild.SKILLS.time_slow
+	target.skills.apply_slow(float(d.slow), float(d.duration), "time")
+	Fx.sparks(get_parent(), global_position + Vector3.UP, Vector3.UP, 30, SkillFx.C_SLOW)
+	_play("haste")
+
+
+func _use_reflect() -> void:
+	if not skills.use("reflect"):
+		return
+	_announce("reflect")
+	_barrier_flash = 1.0
+	_play("iron")
+	if state not in ["block"]:
+		guard_dir = _read_dir(AttackDir.MID)
+		_enter_block()
+
+
+## 분신을 남기고 투명해진 채 옆으로 빠진다. 대시가 끝나면 반격.
+func _use_decoy() -> void:
+	if not skills.use("decoy"):
+		return
+	_announce("decoy")
+	if is_instance_valid(decoy):
+		decoy._vanish(false)
+	decoy = Decoy.spawn(get_parent(), self, global_position, rotation.y, build, weapon)
+	_play("blink")
+	_dash_dir(-0.25 if randf() < 0.5 else 0.35, 1.0)
+	_iframes = maxf(_iframes, 0.25)
+	_counter_ready = true
+
+
+func _use_rewind() -> void:
+	var pt := skills.rewind_point()
+	if pt.is_empty() or not skills.use("rewind"):
+		return
+	_announce("rewind")
+	var path: Array = pt.path
+	path.append(global_position)
+	SkillFx.rewind_trail(get_parent(), path)
+	global_position = pt.pos
+	velocity = Vector3.ZERO
+	_push = Vector3.ZERO
+	var lost := int(pt.hp) - hp
+	if lost > 0:
+		hp = mini(hp + int(ceil(lost * float(CharacterBuild.SKILLS.rewind.heal))), max_hp)
+		hp_changed.emit(hp, max_hp)
+	skills.clear_history()
+	_iframes = maxf(_iframes, 0.35)
+	_play("blink")
+	_back_to_neutral()
 
 
 # ---------------- 높이: 높은 곳, 아이템, 낭떠러지, 낙하 찍기, 난간, 짚라인, 발판 ----------------
@@ -2370,6 +2633,11 @@ func on_incoming_object(obj: Node3D) -> void:
 	if not (_can_react() or state == "block"):
 		return
 	var r := randf()
+	if obj is Projectile and skills.can_use("reflect") and r < 0.75:
+		# 날아오는 것을 반사 방벽으로 되돌려 보낸다
+		_face = Vector3.ZERO
+		_use_reflect()
+		return
 	if obj is Projectile:
 		# 수리검: 찌르기 막기(가운데)로 막거나 옆으로 피한다. 가끔은 못 본다
 		if r < 0.2:

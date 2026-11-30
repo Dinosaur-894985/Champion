@@ -1,18 +1,31 @@
 class_name SkillKit
 extends RefCounted
-## 특수 스킬의 쿨타임, 기력, 지속 효과(질풍)를 관리한다. 플레이어와 AI 가 같이 쓴다.
+## 특수 스킬의 쿨타임, 기력, 지속 효과(질풍, 질주 모드, 투명, 방벽, 표식, 느려짐, 되감기 기록)를 관리한다.
+## 플레이어와 AI 가 같이 쓴다. 표식과 느려짐은 '당한 쪽'의 SkillKit 에 남는다 (상대가 넣어 준다).
 ## 실제로 무엇을 하는지(순간이동, 줄 걸기...)는 각자 몸을 움직이는 쪽(Player, Duelist)이 한다.
 ## 수치는 CharacterBuild.SKILLS 표에 있다.
 ##
 ## 주인(owner)에게 필요한 것: stamina 변수, spend_stamina(양) 함수, velocity (CharacterBody3D)
 
 signal used(skill: String)
+signal ended(skill: String)     # 질주 모드가 꺼졌다, 표식이 쓰였다 (온라인 상대 화면에 알린다)
 
 var build: CharacterBuild
 var _owner: Object
 var _cd := {}            # 스킬 → 남은 쿨타임
 var _haste_t := 0.0
 var _double_jump_used := false
+
+var sprint_on := false          # 질주 모드
+var cloak_t := 0.0              # 분신: 투명한 남은 시간
+var barrier_t := 0.0            # 반사 방벽 남은 시간
+var marked_t := 0.0             # 상대가 나에게 붙인 표식 남은 시간
+var slow_t := 0.0               # 느려진 남은 시간 (시간 감속, 질주 모드 끄기/맞기)
+var slow_amt := 0.0             # 얼마나 느린가 (0.4 = 40% 느림)
+var slow_kind := ""             # "time" 이면 시간 감속 (파란 빛)
+var _hist: Array = []           # 되감기: [[나이, 위치, 체력], ...] 오래된 것이 앞
+var _hist_step := 0.0
+const HIST_EVERY := 0.05
 
 
 func _init(owner: Object, b: CharacterBuild) -> void:
@@ -26,6 +39,18 @@ func tick(delta: float) -> void:
 	for s in _cd:
 		_cd[s] = maxf(_cd[s] - delta, 0.0)
 	_haste_t = maxf(_haste_t - delta, 0.0)
+	cloak_t = maxf(cloak_t - delta, 0.0)
+	barrier_t = maxf(barrier_t - delta, 0.0)
+	if marked_t > 0.0:
+		marked_t = maxf(marked_t - delta, 0.0)
+		if marked_t <= 0.0:
+			ended.emit("mark")
+	slow_t = maxf(slow_t - delta, 0.0)
+	if slow_t <= 0.0:
+		slow_amt = 0.0
+		slow_kind = ""
+	if has("rewind"):
+		_record(delta)
 
 
 func has(skill: String) -> bool:
@@ -40,6 +65,10 @@ static func info(skill: String) -> Dictionary:
 func can_use(skill: String) -> bool:
 	if not has(skill) or not info(skill).active:
 		return false
+	if skill == "sprint" and sprint_on:
+		return true   # 켜져 있으면 언제든 끌 수 있다
+	if skill == "rewind" and _hist.is_empty():
+		return false
 	return _cd[skill] <= 0.0 and float(_owner.stamina) >= float(info(skill).stamina)
 
 
@@ -51,8 +80,16 @@ func use(skill: String) -> bool:
 	if float(d.stamina) > 0.0:
 		_owner.spend_stamina(float(d.stamina))
 	_cd[skill] = float(d.cooldown)
-	if skill == "haste":
-		_haste_t = float(d.duration)
+	match skill:
+		"haste":
+			_haste_t = float(d.duration)
+		"decoy":
+			cloak_t = float(d.cloak)
+		"reflect":
+			barrier_t = float(d.duration)
+		"sprint":
+			sprint_on = true
+			_cd[skill] = 0.0   # 끌 때 쿨타임이 생긴다
 	used.emit(skill)
 	return true
 
@@ -104,12 +141,141 @@ func haste_left() -> float:
 
 
 func speed_mult() -> float:
-	return float(info("haste").speed_mult) if _haste_t > 0.0 else 1.0
+	var m := float(info("haste").speed_mult) if _haste_t > 0.0 else 1.0
+	if sprint_on:
+		m *= float(info("sprint").speed_mult)
+	return m * (1.0 - slow_amt)
 
 
+## 공격 준비·휘두르기 시간 배율 (작을수록 빠르다)
 func attack_mult() -> float:
-	return float(info("haste").attack_mult) if _haste_t > 0.0 else 1.0
+	var m := float(info("haste").attack_mult) if _haste_t > 0.0 else 1.0
+	if sprint_on:
+		m *= float(info("sprint").attack_mult)
+	return m / maxf(1.0 - slow_amt, 0.2)
+
+
+## 시간 감속을 당해 내가 던진 것도 느리게 나는가 (1 = 보통)
+func time_mult() -> float:
+	return 1.0 - slow_amt if slow_kind == "time" else 1.0
 
 
 func regen_mult() -> float:
 	return 1.6 if _haste_t > 0.0 else 1.0
+
+
+# ---------------- 질주 모드 ----------------
+
+## 스스로 끈다: 잠깐 느려지고 짧은 쿨타임
+func sprint_off_manual() -> void:
+	if not sprint_on:
+		return
+	var d := info("sprint")
+	sprint_on = false
+	apply_slow(float(d.off_slow), float(d.off_time))
+	_cd["sprint"] = float(d.off_cooldown)
+	ended.emit("sprint")
+
+
+## 켠 채 맞았다: 크게 느려지고 강제로 꺼지고 긴 쿨타임. 받는 피해 배율은 hit_mult.
+func sprint_hit() -> void:
+	if not sprint_on:
+		return
+	var d := info("sprint")
+	sprint_on = false
+	apply_slow(float(d.hit_slow), float(d.hit_time))
+	_cd["sprint"] = float(d.cooldown)
+	ended.emit("sprint")
+
+
+## 라운드가 끝나거나 죽으면 그냥 끈다 (벌칙 없이)
+func reset_toggles() -> void:
+	sprint_on = false
+	cloak_t = 0.0
+	barrier_t = 0.0
+
+
+## 맞을 때 피해 배율 (질주 모드를 켠 채 맞으면 1.5배)
+func damage_taken_mult() -> float:
+	return float(info("sprint").hit_mult) if sprint_on else 1.0
+
+
+# ---------------- 느려짐 (시간 감속, 질주 모드 벌칙) ----------------
+
+## amt 만큼 t 초 동안 느려진다. 더 센 쪽이 남는다.
+func apply_slow(amt: float, t: float, kind := "") -> void:
+	if amt >= slow_amt or slow_t <= 0.0:
+		slow_amt = amt
+		slow_kind = kind
+	slow_t = maxf(slow_t, t)
+
+
+func slowed() -> bool:
+	return slow_t > 0.0 and slow_amt > 0.0
+
+
+# ---------------- 분신, 방벽, 표식 ----------------
+
+func cloaked() -> bool:
+	return cloak_t > 0.0
+
+
+## 공격하면 투명이 풀린다
+func break_cloak() -> void:
+	if cloak_t > 0.0:
+		cloak_t = 0.0
+		ended.emit("cloak")
+
+
+func barrier_up() -> bool:
+	return barrier_t > 0.0
+
+
+## 방벽이 칼을 한 번 막고 깨진다
+func break_barrier() -> void:
+	barrier_t = 0.0
+
+
+func is_marked() -> bool:
+	return marked_t > 0.0
+
+
+func set_mark(t: float) -> void:
+	marked_t = t
+
+
+## 표식이 붙은 상대를 때렸다: 피해 배율을 돌려주고 표식을 지운다 (없으면 1)
+func consume_mark() -> float:
+	if marked_t <= 0.0:
+		return 1.0
+	marked_t = 0.0
+	ended.emit("mark")
+	return float(info("mark").bonus)
+
+
+# ---------------- 되감기 ----------------
+
+func _record(delta: float) -> void:
+	for h in _hist:
+		h[0] += delta
+	var back := float(info("rewind").back)
+	while _hist.size() > 1 and float(_hist[1][0]) >= back:
+		_hist.pop_front()
+	_hist_step -= delta
+	if _hist_step <= 0.0 and _owner is Node3D and (_owner as Node3D).is_inside_tree():
+		_hist_step = HIST_EVERY
+		_hist.append([0.0, (_owner as Node3D).global_position, int(_owner.hp)])
+
+
+## 2초 전 기록 {pos, hp, path(지나온 점들, 오래된 것부터)}. 기록이 없으면 {}
+func rewind_point() -> Dictionary:
+	if _hist.is_empty():
+		return {}
+	var path: Array = []
+	for h in _hist:
+		path.append(h[1])
+	return {"pos": _hist[0][1], "hp": int(_hist[0][2]), "path": path}
+
+
+func clear_history() -> void:
+	_hist.clear()

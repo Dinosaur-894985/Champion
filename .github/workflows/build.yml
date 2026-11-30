@@ -92,6 +92,11 @@ jobs:
           godot --headless --fixed-fps 60 -s res://tests/chain_bow_test.gd 2>&1 | grep -vE 'Parameter "m" is null|mesh_get_surface_count' | tee chainbow.log
           grep -q "CHAINBOW => OK" chainbow.log
 
+      - name: "자동 점검 (새 특수 스킬 6개)"
+        run: |
+          godot --headless --fixed-fps 60 -s res://tests/new_skills_test.gd 2>&1 | grep -vE 'Parameter "m" is null|mesh_get_surface_count' | tee newskills.log
+          grep -q "NEWSKILLS => OK" newskills.log
+
       - name: "자동 점검 (빛 자취와 맞는 순간 멈춤)"
         run: |
           godot --headless --fixed-fps 60 -s res://tests/trail_test.gd 2>&1 | grep -vE 'Parameter "m" is null|mesh_get_surface_count' | tee trails.log

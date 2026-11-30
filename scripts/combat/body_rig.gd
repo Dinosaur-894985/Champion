@@ -72,6 +72,13 @@ var _kick_vel := Vector3.ZERO
 var tremble := 0.0               # 0~1, 힘 모을 때 떨림
 var reach := 0.0                 # 0~1, 잡으려고 손을 앞으로 뻗기
 var _flash := 0.0
+var tint := Color(0, 0, 0, 0)    # 스킬 빛 (a 가 0 이면 없음): 시간 감속에 걸리면 푸르게, 질주 모드면 금빛
+var xray := false                # 표식: 붉게 빛나고
+var xray_hidden := false         # 벽에 가려 있으면 붉은 그림자가 벽 너머로 보인다
+var _tint_mat: StandardMaterial3D
+var _xray_mat: StandardMaterial3D
+var _overlay_now: Material = null
+var _xray_ghost: MeshInstance3D
 
 var _walk_phase := 0.0
 var _dash_amt := 0.0
@@ -111,6 +118,19 @@ func _ready() -> void:
 	LowPoly.round_scale = 0.42
 	_build()
 	LowPoly.round_scale = old_round
+	# 표식용 붉은 그림자 (몸 조각 목록에 들지 않게 다 만든 뒤에 붙인다)
+	_xray_ghost = MeshInstance3D.new()
+	var cap := CapsuleMesh.new()
+	cap.radius = 0.3
+	cap.height = 1.8
+	cap.radial_segments = 12
+	cap.rings = 4
+	_xray_ghost.mesh = cap
+	_xray_ghost.position.y = 0.92
+	_xray_ghost.material_override = _xray_mat
+	_xray_ghost.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_xray_ghost.visible = false
+	add_child(_xray_ghost)
 
 
 # ---------------- 자세 지시 ----------------
@@ -320,12 +340,27 @@ func animate(delta: float, local_vel: Vector3) -> void:
 		var dirn: float = f.get_meta("dir")
 		f.rotation = base + Vector3((_flap_sway.x + flutter) * dirn, 0, _flap_sway.z)
 
-	# 맞으면 번쩍
+	# 맞으면 번쩍. 번쩍임이 없을 때는 스킬 빛(표식: 벽 너머로도 보이는 붉은 빛, 느려짐: 푸른 빛)을 덮는다
 	if _flash > 0.0:
 		_flash = maxf(_flash - delta * 7.0, 0.0)
 		_flash_mat.albedo_color.a = _flash * 0.8
+	var want: Material = null
+	if _flash > 0.0:
+		want = _flash_mat
+	elif xray:
+		_tint_mat.albedo_color = Color(1.0, 0.3, 0.25, 0.1 + 0.05 * sin(_t * 6.0))
+		want = _tint_mat
+	elif tint.a > 0.0:
+		_tint_mat.albedo_color = tint
+		want = _tint_mat
+	_xray_ghost.visible = xray and xray_hidden and visible
+	if xray:
+		_xray_mat.albedo_color.a = 0.42 + 0.1 * sin(_t * 6.0)
+	if want != _overlay_now:
+		_overlay_now = want
 		for m in _body_meshes:
-			m.material_overlay = _flash_mat if _flash > 0.0 else null
+			if is_instance_valid(m):
+				m.material_overlay = want
 	if _skin != null:
 		_skin.apply()
 
@@ -545,6 +580,13 @@ func _build() -> void:
 	_flash_mat = LowPoly.mat(Color(1, 0.95, 0.9, 0.0))
 	_flash_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	_flash_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_tint_mat = _flash_mat.duplicate()
+	# 표식: 벽에 가려도 보이는 붉은 그림자 (한 덩어리라 겹쳐 진해지지 않는다. 깊이 검사를 하지 않는다)
+	_xray_mat = _flash_mat.duplicate()
+	_xray_mat.albedo_color = Color(1.0, 0.25, 0.2, 0.2)
+	_xray_mat.no_depth_test = true
+	_xray_mat.render_priority = 10
+	_xray_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
 
 	# 부위마다 고른 모양의 재질: 허벅지, 정강이, 신발, 위팔, 아래팔, 손
 	var look: Array = []

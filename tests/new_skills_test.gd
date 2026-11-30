@@ -1,0 +1,357 @@
+extends SceneTree
+## 새 특수 스킬 6개 점검 (분신, 시간 감속, 반사 방벽, 되감기, 표식, 질주 모드).
+##  1) 분신: 내가 분신을 남기면 AI 가 분신을 베고 휘청인다. 나는 안 맞는다
+##  2) AI 분신: 내가 AI 분신을 베면 내가 휘청이고 분신이 깨진다
+##  3) 시간 감속: AI 의 이동·공격이 3초 동안 느려졌다 돌아온다. AI 가 쏜 것도 느리게 난다
+##  4) 반사 방벽: 날아온 화살이 AI 에게 되돌아가 맞는다. 칼은 한 번 막고 방벽이 깨진다
+##  5) 되감기: 2초 전 자리로 돌아가고 잃은 체력의 절반을 되찾는다
+##  6) 표식: 붙인 상대가 벽 너머로 보이고(xray), 다음 한 방이 35% 세다. 한 번 쓰면 사라진다
+##  7) 질주 모드: 켜면 30% 빠르다. 스스로 끄면 1초 느려짐, 켠 채 맞으면 1.5배 피해 + 크게 느려짐 + 5초 쿨타임
+##  8~11) AI 가 새 스킬을 스스로 쓴다 (표식·질주, 시간 감속·되감기, 분신, 반사)
+## 실행: godot --headless --fixed-fps 60 -s res://tests/new_skills_test.gd
+
+const GAME := preload("res://scenes/main.tscn")
+const PARTS := 11
+
+var _game: Node
+var _f := 0
+var _part := 0
+var _fail := []
+var _v := {}
+
+
+func _initialize() -> void:
+	seed(11)
+	Game.opponent_mode = "preset"
+	Game.opponent_preset = "검객"
+	if OS.get_environment("NS_FROM") != "":
+		_part = int(OS.get_environment("NS_FROM")) - 1
+	_next()
+
+
+## [내 스킬, AI 스킬, AI 무기]
+func _setup_for(part: int) -> Array:
+	match part:
+		1: return [["decoy", "wall"], ["wall"], "sword"]
+		2: return [["wall"], ["decoy"], "sword"]
+		3: return [["time_slow"], ["wall"], "bow"]
+		4: return [["reflect"], ["wall"], "bow"]
+		5: return [["rewind"], ["wall"], "sword"]
+		6: return [["mark"], ["wall"], "sword"]
+		7: return [["sprint"], ["wall"], "sword"]
+		8: return [["wall"], ["mark", "sprint"], "sword"]
+		9: return [["wall"], ["time_slow", "rewind"], "sword"]
+		10: return [["wall"], ["decoy"], "sword"]
+		11: return [["wall"], ["reflect"], "sword"]
+	return [[], [], "sword"]
+
+
+func _next() -> void:
+	if _game:
+		_game.queue_free()
+	_part += 1
+	_f = 0
+	_v = {}
+	for a in ["attack", "block", "move_left"]:
+		Input.action_release(a)
+	if _part > PARTS:
+		print("NEWSKILLS => %s %s" % ["OK" if _fail.is_empty() else "FAIL", _fail])
+		quit(0 if _fail.is_empty() else 1)
+		return
+	var s := _setup_for(_part)
+	Game.test_player_build = CharacterBuild.new()
+	Game.test_player_build.weapon = "sword"
+	Game.test_player_build.skills = s[0]
+	Game.current_opponent = CharacterBuild.preset("검객")
+	Game.current_opponent.skills = s[1]
+	Game.current_opponent.weapon = s[2]
+	Game.next_mode = "duel"
+	_game = GAME.instantiate()
+	root.add_child(_game)
+
+
+func _check(name: String, ok: bool, detail: String) -> void:
+	print("%-12s %s  => %s" % [name, detail, "OK" if ok else "FAIL"])
+	if not ok:
+		_fail.append(name)
+
+
+func _place(p: Player, ai: Duelist, gap: float) -> void:
+	p.global_position = Vector3(0, 0.1, gap * 0.5)
+	p.rotation.y = 0.0
+	p.head.rotation.x = 0.0
+	p.velocity = Vector3.ZERO
+	p.stamina = p.max_stamina
+	ai.global_position = Vector3(0, 0.1, -gap * 0.5)
+	ai.rotation.y = PI
+	ai.velocity = Vector3.ZERO
+	ai._push = Vector3.ZERO
+
+
+func _hold_ai(ai: Duelist) -> void:
+	ai.active = false
+	ai.hp = 100000
+	ai.max_hp = 100000
+	ai.parry_chance = 0.0
+	ai.block_chance = 0.0
+	ai.dodge_chance = 0.0
+	ai.counter_chance = 0.0
+	ai.sm.go("idle")
+
+
+func _hit_info(dmg: int) -> Dictionary:
+	return {"move": "slash1", "damage": dmg, "react": "flinch", "guard": "normal", "dir": "side"}
+
+
+func _process(_delta: float) -> bool:
+	if _part > PARTS or _game == null:
+		return false
+	var p: Player = _game.player
+	var ai: Duelist = _game.duelist
+	if not p.controls_enabled and not _v.has("start"):
+		return false
+	_f += 1
+	if _f == 1:
+		_v.start = true
+		_game.arena.director.running = false
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+		p.hp = 100000
+		p.max_hp = 100000
+		p.attack_received.connect(func(r): _v["me_" + r] = int(_v.get("me_" + r, 0)) + 1)
+	match _part:
+		1: _decoy(p, ai)
+		2: _ai_decoy(p, ai)
+		3: _time_slow(p, ai)
+		4: _reflect(p, ai)
+		5: _rewind(p, ai)
+		6: _mark(p, ai)
+		7: _sprint(p, ai)
+		8, 9, 10, 11: _ai_uses(p, ai)
+	return false
+
+
+# 1) 분신: AI 가 분신을 벤다
+func _decoy(p: Player, ai: Duelist) -> void:
+	if _f == 2:
+		_place(p, ai, 2.4)
+		ai.hp = 100000
+		ai.max_hp = 100000
+		ai.aggression = 1.0
+	if _f == 4:
+		_v.hp0 = p.hp
+		_v.used = p.use_skill("decoy")
+		_v.cloak = p.skills.cloaked()
+		_v.decoy = is_instance_valid(p.decoy)
+	if _f > 4 and _f < 200 and ai._fooled():
+		_v.fooled = true
+	if _f == 200:
+		var trapped := int(ai.stats.get("decoy_trapped", 0))
+		_check("decoy", _v.used and _v.cloak and _v.decoy and _v.get("fooled", false) and trapped >= 1 and not is_instance_valid(p.decoy),
+				"used=%s cloak=%s decoy=%s fooled=%s ai_trapped=%d me_hit=%d" % [_v.used, _v.cloak, _v.decoy, _v.get("fooled", false), trapped, int(_v.get("me_hit", 0))])
+		_next()
+
+
+# 2) AI 분신을 베면 내가 휘청인다
+func _ai_decoy(p: Player, ai: Duelist) -> void:
+	if _f == 2:
+		_hold_ai(ai)
+		_place(p, ai, 2.2)
+	if _f == 4:
+		ai.active = true
+		ai._use_decoy()
+		ai.active = false
+		_v.ai_cloak = ai.skills.cloaked()
+		_v.decoy = is_instance_valid(ai.decoy)
+		ai.global_position += Vector3(3.0, 0, 0)   # 옆으로 빠졌다
+	if _f == 6:
+		p._request_attack("light")
+	if _f > 6 and p.sm.state == "stagger":
+		_v.stag = true
+	if _f == 60:
+		_check("ai_decoy", _v.ai_cloak and _v.decoy and _v.get("stag", false) and not is_instance_valid(ai.decoy) and _v.get("rig_hidden", true),
+				"ai_cloak=%s decoy=%s me_staggered=%s decoy_gone=%s" % [_v.ai_cloak, _v.decoy, _v.get("stag", false), not is_instance_valid(ai.decoy)])
+		_next()
+
+
+# 3) 시간 감속
+func _time_slow(p: Player, ai: Duelist) -> void:
+	if _f == 2:
+		_hold_ai(ai)
+		_place(p, ai, 6.0)
+	if _f == 4:
+		_v.used = p.use_skill("time_slow")
+		_v.sp = ai.skills.speed_mult()
+		_v.atk = ai.skills.attack_mult()
+		# AI 가 쏜 화살도 느리게 난다
+		var pr := Projectile.launch(_game, ai.global_position + Vector3(2, 1.2, 0), Vector3.RIGHT, 30.0, _hit_info(5), ai)
+		_v.pr = pr
+		_v.pr0 = pr.global_position
+	if _f == 14:
+		_v.flown = (_v.pr as Projectile).global_position.distance_to(_v.pr0) if is_instance_valid(_v.pr) else -1.0
+	if _f == 200:
+		var after := ai.skills.speed_mult()
+		# 10 프레임(1/6초) 동안 30m/s 면 5m, 42% 느리면 약 2.9m
+		_check("time_slow", _v.used and _v.sp < 0.62 and _v.atk > 1.6 and absf(after - 1.0) < 0.01 and _v.flown > 1.5 and _v.flown < 3.8,
+				"used=%s speed=%.2f attack_time=%.2f after3s=%.2f arrow_10f=%.2fm" % [_v.used, _v.sp, _v.atk, after, _v.flown])
+		_next()
+
+
+# 4) 반사 방벽
+func _reflect(p: Player, ai: Duelist) -> void:
+	if _f == 2:
+		_hold_ai(ai)
+		_place(p, ai, 10.0)
+	if _f == 4:
+		_v.used = p.use_skill("reflect")
+		var from := ai.global_position + Vector3.UP * 1.3
+		var info := _hit_info(18)
+		info.move = "heavy"
+		Projectile.launch(_game, from, (p.global_position + Vector3.UP * 1.15 - from), 32.0, info, ai, p)
+	if _f == 70:
+		_v.ai_hit = int(ai.stats.get("got_hit", 0))
+		_v.lost = int(ai.max_hp) - int(ai.hp)
+		# 칼: 한 번 막고 깨진다
+		p.skills.use("reflect") if p.skills.can_use("reflect") else null
+		p.skills._cd["reflect"] = 0.0
+		p.stamina = p.max_stamina
+		p.use_skill("reflect")
+		_v.melee1 = p.receive_attack(_hit_info(20), ai)
+		_v.melee2 = p.receive_attack(_hit_info(20), ai)
+		_check("reflect", _v.used and int(_v.get("me_reflected", 0)) >= 1 and _v.ai_hit >= 1 and _v.lost >= 10 \
+				and _v.melee1 == "blocked" and _v.melee2 != "blocked",
+				"used=%s reflected=%d ai_got_hit=%d ai_lost=%d melee=%s,%s" % [_v.used, int(_v.get("me_reflected", 0)), _v.ai_hit, _v.lost, _v.melee1, _v.melee2])
+		_next()
+
+
+# 5) 되감기
+func _rewind(p: Player, ai: Duelist) -> void:
+	if _f == 2:
+		_hold_ai(ai)
+		_place(p, ai, 8.0)
+		p.max_hp = 100
+		p.hp = 100
+		p.skills.clear_history()
+	if _f == 150:
+		_v.pos0 = p.global_position
+		p.receive_attack(_hit_info(40), ai)
+		_v.hp_hit = p.hp
+	if _f == 160:
+		p.global_position += Vector3(5, 0, 0)
+		p.sm.go("free")
+	if _f == 175:
+		_v.used = p.use_skill("rewind")
+		_v.back = p.global_position.distance_to(_v.pos0)
+	if _f == 180:
+		_check("rewind", _v.used and _v.back < 0.8 and p.hp >= _v.hp_hit + 15 and p.hp <= 100,
+				"used=%s dist_to_2s_ago=%.2f hp %d -> %d" % [_v.used, _v.back, _v.hp_hit, p.hp])
+		_next()
+
+
+# 6) 표식
+func _mark(p: Player, ai: Duelist) -> void:
+	if _f == 2:
+		_hold_ai(ai)
+		_place(p, ai, 12.0)
+	if _f == 4:
+		_v.used = p.use_skill("mark")
+		_v.marked = ai.skills.is_marked()
+	if _f == 6:
+		_v.xray = ai.rig.xray and ai._mark_fx.visible
+		var hp0 := ai.hp
+		ai.take_hit(_hit_info(20), Vector3.FORWARD, p)
+		_v.d1 = hp0 - ai.hp
+		hp0 = ai.hp
+		ai.sm.go("idle")
+		ai.take_hit(_hit_info(20), Vector3.FORWARD, p)
+		_v.d2 = hp0 - ai.hp
+	if _f == 10:
+		_check("mark", _v.used and _v.marked and _v.xray and _v.d1 == 27 and _v.d2 == 20 and not ai.skills.is_marked(),
+				"used=%s marked=%s xray=%s dmg %d then %d" % [_v.used, _v.marked, _v.xray, _v.d1, _v.d2])
+		_next()
+
+
+# 7) 질주 모드
+func _sprint(p: Player, ai: Duelist) -> void:
+	if _f == 2:
+		_hold_ai(ai)
+		_place(p, ai, 8.0)
+		p.max_hp = 200
+		p.hp = 200
+	if _f == 4:
+		_v.on = p.use_skill("sprint") and p.skills.sprint_on
+		_v.sp = p.skills.speed_mult()
+		_v.atk = p.skills.attack_mult()
+	if _f == 6:
+		p.use_skill("sprint")   # 스스로 끄기
+		_v.off_slow = p.skills.slow_amt
+		_v.off_cd = p.skills.cooldown_left("sprint")
+	if _f == 140:
+		_v.slow_gone = not p.skills.slowed()
+		p.skills._cd["sprint"] = 0.0
+		_v.on2 = p.use_skill("sprint")
+		var hp0 := p.hp
+		p.receive_attack(_hit_info(20), ai)
+		_v.dmg = hp0 - p.hp
+		_v.forced_off = not p.skills.sprint_on
+		_v.hit_slow = p.skills.slow_amt
+		_v.hit_cd = p.skills.cooldown_left("sprint")
+	if _f == 142:
+		_check("sprint", _v.on and absf(_v.sp - 1.3) < 0.01 and _v.atk < 0.8 and absf(_v.off_slow - 0.3) < 0.01 and _v.off_cd > 1.5 \
+				and _v.slow_gone and _v.on2 and _v.dmg == 30 and _v.forced_off and absf(_v.hit_slow - 0.5) < 0.01 and _v.hit_cd > 4.5,
+				"on=%s speed=%.2f atk=%.2f | off: slow=%.2f cd=%.1f | hit: dmg=%d off=%s slow=%.2f cd=%.1f" % [
+					_v.on, _v.sp, _v.atk, _v.off_slow, _v.off_cd, _v.dmg, _v.forced_off, _v.hit_slow, _v.hit_cd])
+		_next()
+
+
+# 8~10) AI 가 스스로 새 스킬을 쓴다
+func _ai_uses(p: Player, ai: Duelist) -> void:
+	if _f == 2:
+		_place(p, ai, 9.0)
+		ai.hp = 100000
+		ai.max_hp = 100000
+	if _part == 9 and _f > 2 and _f % 90 == 0 and _f < 700:
+		# 가끔 크게 맞아서 되감기를 쓸 이유를 만든다
+		ai.max_hp = 100
+		ai.hp = mini(ai.hp, 100)
+		if ai.hp < 40:
+			ai.hp = 100
+		ai.take_hit(_hit_info(22), Vector3.FORWARD, p)
+	if _part >= 10 and _f > 2 and _f % 30 == 15:
+		# 쿨타임·기력을 채워 줘서 기회를 여러 번 준다 (AI 판단은 확률이라)
+		for k in ai.skills._cd:
+			ai.skills._cd[k] = 0.0
+		ai.stamina = ai.max_stamina
+	if _part >= 10 and _f > 2 and _f % 30 == 0 and _f < 1180:
+		# 분신: 가까이서 휘두르기, 반사: 화살
+		if _part == 11 and _f % 60 == 0:
+			# 멀리서 쏜다 (가까우면 반응하기 전에 맞는다)
+			var away := p.global_position - ai.global_position
+			away.y = 0
+			if away.length() < 7.0:
+				p.global_position = ai.global_position + away.normalized() * 9.0
+			var from := p.global_position + Vector3.UP * 1.3
+			var info := _hit_info(10)
+			info.move = "heavy"
+			Projectile.launch(_game, from, ai.global_position + Vector3.UP * 1.15 - from, 30.0, info, p, ai)
+		elif _part == 10 and p.global_position.distance_to(ai.global_position) < 3.4:
+			p._request_attack("light")
+	if _part == 10 and _f > 2:
+		# 나는 AI 쪽으로 다가가 붙어 있는다
+		var to := ai.global_position - p.global_position
+		to.y = 0
+		if to.length() > 2.2:
+			p.global_position += to.normalized() * 0.05
+		p.rotation.y = atan2(-to.x, -to.z)
+	if _f == (1200 if _part >= 10 else 720):
+		var st := ai.stats
+		var want: Array = ai.build.skills
+		var used := []
+		for s in want:
+			used.append("%s=%d" % [s, int(st.get("skill_" + s, 0))])
+		var ok := true
+		for s in want:
+			ok = ok and int(st.get("skill_" + s, 0)) >= 1
+		_check("ai_" + "_".join(want), ok, " ".join(used))
+		if not ok or OS.get_environment("NS_DEBUG") != "":
+			print("   ai stats: ", st)
+		_next()

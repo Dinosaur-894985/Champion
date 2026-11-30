@@ -58,21 +58,54 @@ const SKILLS := {
 		"duration": 1.3,
 		"desc": "잠깐 어느 방향 공격이든 막는다. 기력이 줄지 않고 막기가 깨지지 않는다",
 	},
+	# ---- 2026-11-30 새 스킬 (scripts/combat/skill_kit.gd 에 지속 효과, 몸 움직임은 Player / Duelist) ----
+	"decoy": {
+		"name": "분신", "cost": 3, "active": true, "cooldown": 12.0, "stamina": 15.0,
+		"cloak": 1.6, "life": 4.0, "trap": 0.85, "hop": 3.2,
+		"desc": "제자리에 분신을 남기고 잠깐 투명해진다. 분신을 때린 상대는 크게 휘청인다",
+	},
+	"time_slow": {
+		"name": "시간 감속", "cost": 3, "active": true, "cooldown": 16.0, "stamina": 10.0,
+		"duration": 3.0, "slow": 0.42, "range": 16.0,
+		"desc": "3초 동안 주변 시간이 느려진다. 상대의 움직임·공격·날아오는 것이 느려진다",
+	},
+	"reflect": {
+		"name": "반사 방벽", "cost": 2, "active": true, "cooldown": 8.0, "stamina": 12.0,
+		"duration": 1.0, "reflect_mult": 1.0,
+		"desc": "1초 동안 앞에 방벽. 화살·수리검을 되돌려 보내고, 앞에서 오는 칼을 한 번 막는다",
+	},
+	"rewind": {
+		"name": "되감기", "cost": 3, "active": true, "cooldown": 15.0, "stamina": 10.0,
+		"back": 2.0, "heal": 0.5,
+		"desc": "2초 전 자리로 돌아가고, 그동안 잃은 체력의 절반을 되찾는다",
+	},
+	"mark": {
+		"name": "표식", "cost": 2, "active": true, "cooldown": 10.0, "stamina": 8.0,
+		"duration": 7.0, "range": 30.0, "bonus": 1.35,
+		"desc": "바라본 상대에게 표식. 벽 너머로도 보이고, 다음 한 방이 35% 세진다",
+	},
+	"sprint": {
+		"name": "질주 모드", "cost": 2, "active": true, "cooldown": 5.0, "stamina": 0.0,
+		"speed_mult": 1.3, "attack_mult": 0.77, "off_slow": 0.3, "off_time": 1.0, "off_cooldown": 2.0,
+		"hit_mult": 1.5, "hit_slow": 0.5, "hit_time": 1.5,
+		"desc": "켜고 끄는 스킬. 켜면 이동·공격 30% 빨라짐. 끄면 1초 느려지고, 켠 채 맞으면 1.5배 피해에 크게 느려진다",
+	},
 }
-const SKILL_ORDER := ["wall", "double_jump", "blink", "grapple", "haste", "iron_guard"]
+const SKILL_ORDER := ["wall", "double_jump", "blink", "grapple", "haste", "iron_guard",
+		"decoy", "time_slow", "reflect", "rewind", "mark", "sprint"]
 
 ## 미리 만들어 둔 캐릭터 (AI '지정' 모드, 랜덤의 참고)
 const PRESETS := {
 	"검객": {"weapon": "sword", "stats": {"str": 5, "vit": 5, "agi": 5, "tec": 6, "end": 5}, "skills": ["wall", "haste"]},
 	"탱커": {"weapon": "greatsword", "stats": {"str": 8, "vit": 9, "agi": 2, "tec": 3, "end": 5}, "skills": ["iron_guard"]},
-	"암살자": {"weapon": "daggers", "stats": {"str": 4, "vit": 3, "agi": 8, "tec": 7, "end": 3}, "skills": ["wall", "blink"]},
+	"암살자": {"weapon": "daggers", "stats": {"str": 4, "vit": 3, "agi": 8, "tec": 7, "end": 3}, "skills": ["decoy", "wall"]},
 	"사냥꾼": {"weapon": "spear", "stats": {"str": 6, "vit": 4, "agi": 6, "tec": 4, "end": 7}, "skills": ["grapple", "double_jump"]},
-	"광전사": {"weapon": "greatsword", "stats": {"str": 10, "vit": 6, "agi": 4, "tec": 3, "end": 3}, "skills": ["haste", "iron_guard"]},
-	"봉술가": {"weapon": "staff", "stats": {"str": 5, "vit": 6, "agi": 5, "tec": 6, "end": 6}, "skills": ["double_jump"]},
-	"수리검사": {"weapon": "shuriken", "stats": {"str": 4, "vit": 4, "agi": 6, "tec": 6, "end": 5}, "skills": ["wall", "blink"]},
-	"격투가": {"weapon": "fists", "stats": {"str": 6, "vit": 6, "agi": 6, "tec": 6, "end": 3}, "skills": ["haste", "double_jump"]},
+	"광전사": {"weapon": "greatsword", "stats": {"str": 9, "vit": 6, "agi": 4, "tec": 3, "end": 3}, "skills": ["sprint", "iron_guard"]},
+	"봉술가": {"weapon": "staff", "stats": {"str": 5, "vit": 6, "agi": 5, "tec": 6, "end": 5}, "skills": ["time_slow"]},
+	"수리검사": {"weapon": "shuriken", "stats": {"str": 4, "vit": 4, "agi": 6, "tec": 6, "end": 5}, "skills": ["reflect", "blink"]},
+	"격투가": {"weapon": "fists", "stats": {"str": 6, "vit": 6, "agi": 6, "tec": 6, "end": 3}, "skills": ["rewind"]},
 	"사슬꾼": {"weapon": "kusarigama", "stats": {"str": 6, "vit": 5, "agi": 6, "tec": 6, "end": 4}, "skills": ["wall", "double_jump"]},
-	"궁수": {"weapon": "bow", "stats": {"str": 5, "vit": 4, "agi": 7, "tec": 7, "end": 3}, "skills": ["blink", "double_jump"]},
+	"궁수": {"weapon": "bow", "stats": {"str": 5, "vit": 4, "agi": 6, "tec": 7, "end": 3}, "skills": ["mark", "blink"]},
 }
 const PRESET_ORDER := ["검객", "탱커", "암살자", "사냥꾼", "광전사", "봉술가", "수리검사", "격투가", "사슬꾼", "궁수"]
 ## 정해진 상대의 겉모습 [색, 피부, 머리, 옷 한 벌]

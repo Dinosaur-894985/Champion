@@ -13,7 +13,7 @@ extends Node
 
 const SEND_EVERY := 2           # 물리 프레임(초당 120번) 두 번에 한 번 = 초당 60번
 const INFO_KEYS := ["move", "react", "guard", "dir", "damage", "pressure", "push", "push_add", "lift",
-		"knockdown", "power", "throw", "hits", "pull"]
+		"knockdown", "power", "throw", "hits", "pull", "reflected"]
 
 var game: Game
 var player: Player
@@ -43,6 +43,14 @@ func _ready() -> void:
 	player.charge_started.connect(func(): net.send({"t": "charge"}))
 	player.feinted.connect(func(): net.send({"t": "feint"}))
 	player.died.connect(_on_local_died)
+	player.skills.used.connect(_send_skill)
+	player.skills.ended.connect(func(sk: String):
+		if sk == "mark":
+			net.send({"t": "sk", "s": "mark_end"})
+		elif sk == "sprint":
+			net.send({"t": "sk", "s": "sprint_off"})
+		elif sk == "cloak":
+			net.send({"t": "sk", "s": "cloak_off"}))
 	net.mark_ready(token())
 	_try_start()
 
@@ -97,6 +105,18 @@ func _send_attack(kind: String) -> void:
 	net.send(msg)
 
 
+## 내가 스킬을 썼다: 상대 화면에도 보이게 (느려짐, 표식은 상대 캐릭터에 직접 걸린다)
+func _send_skill(skill: String) -> void:
+	if not is_instance_valid(player):
+		return
+	var msg := {"t": "sk", "s": skill}
+	if skill == "decoy":
+		var p := player.global_position
+		msg.p = [p.x, p.y, p.z]
+		msg.y = player.rotation.y
+	net.send(msg)
+
+
 ## 내 칼이 상대 몸에 닿았다 (NetDuelist.take_hit / take_grab 가 부른다)
 func send_hit(kind: String, info: Dictionary, _dir: Vector3) -> void:
 	var id := _next_id
@@ -141,6 +161,10 @@ func _on_msg(m: Dictionary) -> void:
 			puppet.net_charge()
 		"feint":
 			puppet.net_feint()
+		"sk":
+			var sk := str(m.get("s", ""))
+			if sk in ["decoy", "time_slow", "reflect", "rewind", "mark", "mark_end", "sprint", "sprint_off", "cloak_off"]:
+				puppet.net_skill(sk, m)
 		"hit":
 			_on_hit_request(m)
 		"res":
@@ -193,6 +217,8 @@ static func _sanitize(raw) -> Dictionary:
 			i[k] = bool(raw[k])
 	if raw.has("pull"):
 		i.pull = clampf(float(raw.pull), 0.0, 6.0)   # 사슬낫: 맞으면 이만큼 앞까지 끌려간다
+	if raw.has("reflected"):
+		i.reflected = bool(raw.reflected)
 	if raw.has("hits"):
 		i.hits = clampi(int(raw.hits), 1, 10)
 	if raw.get("throw") is Vector3:
@@ -220,7 +246,9 @@ func _on_hit_result(m: Dictionary) -> void:
 	dir = dir.normalized() if dir.length() > 0.01 else -player.global_transform.basis.z
 	var mv := str(info.get("move", ""))
 	var big := str(info.get("react", "")) == "stagger" or mv in ["special", "plunge"]
-	if mv in ["special", "plunge"]:
+	if info.get("reflected", false):
+		pass   # 방벽으로 되돌려 보낸 것: 내 칼은 그대로
+	elif mv in ["special", "plunge"]:
 		if r in ["hit", "guard_broken", "wrong_guard"]:
 			player._on_hit_landed(true)
 		if mv == "special":

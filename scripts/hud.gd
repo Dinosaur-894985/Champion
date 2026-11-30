@@ -13,6 +13,7 @@ var menu_return := "start"
 var _player: Player
 var _slots := []          # 스킬 칸: {"skill", "panel", "fill", "name", "key", "time"}
 var _haste_label: Label
+var _skill_vignette: TextureRect
 var _enemy_name: Label
 var _enemy_stamina: HudBar
 var _editor: Control
@@ -234,6 +235,25 @@ func _ready() -> void:
 	_fight.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_fight.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_root.add_child(_fight)
+
+	# 스킬 테두리 빛: 시간 감속(파랑), 질주 모드(금빛), 표식 당함(붉은 보라), 투명(옅은 하늘)
+	var sgrad := Gradient.new()
+	sgrad.offsets = PackedFloat32Array([0.0, 0.62, 1.0])
+	sgrad.colors = PackedColorArray([Color(1, 1, 1, 0), Color(1, 1, 1, 0), Color(1, 1, 1, 0.7)])
+	var stex := GradientTexture2D.new()
+	stex.gradient = sgrad
+	stex.fill = GradientTexture2D.FILL_RADIAL
+	stex.fill_from = Vector2(0.5, 0.5)
+	stex.fill_to = Vector2(1.05, 1.05)
+	stex.width = 256
+	stex.height = 256
+	_skill_vignette = TextureRect.new()
+	_skill_vignette.texture = stex
+	_skill_vignette.stretch_mode = TextureRect.STRETCH_SCALE
+	_skill_vignette.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_skill_vignette.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_skill_vignette.modulate = Color(1, 1, 1, 0)
+	_fight.add_child(_skill_vignette)
 
 	_crosshair = Crosshair.new()
 	_crosshair.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -985,6 +1005,19 @@ func _add_records() -> void:
 		if fast > 0.0:
 			name += "  (최단 %s)" % Records.clock(fast)
 		_record_row(grid, name, r.diffs.get(d, [0, 0]))
+	# 특수 스킬: 들고 싸운 판이 많은 것부터 6개까지
+	var played: Array = []
+	for sk in r.skills:
+		if CharacterBuild.SKILLS.has(sk):
+			played.append(sk)
+	played.sort_custom(func(a, b): return int(r.skills[a][0]) + int(r.skills[a][1]) > int(r.skills[b][0]) + int(r.skills[b][1]))
+	if not played.is_empty():
+		for i in 3:
+			var gap2 := Control.new()
+			gap2.custom_minimum_size = Vector2(0, 10)
+			grid.add_child(gap2)
+		for sk in played.slice(0, 6):
+			_record_row(grid, "스킬 · " + str(CharacterBuild.SKILLS[sk].name), r.skills[sk])
 	var center := CenterContainer.new()
 	center.add_child(grid)
 	_menu_buttons.add_child(center)
@@ -1404,12 +1437,54 @@ func _update_slots() -> void:
 				ok = false
 		elif s == "double_jump" and not kit.double_jump_left():
 			ok = false
+		if s == "sprint" and kit.sprint_on:
+			ratio = 0.0
+			text = "켜짐"
+			ok = true
 		slot.fill.size.y = 70.0 * ratio
 		slot.fill.position.y = 2.0 + 70.0 * (1.0 - ratio)
 		slot.time.text = text
 		slot.panel.modulate.a = 1.0 if ok else 0.7
 		(slot.style as StyleBoxFlat).border_color = Color(UiStyle.GOLD, 0.9) if ok and d.active else Color(1, 1, 1, 0.22)
-	_haste_label.text = "질풍  %.1f초" % kit.haste_left() if kit.haste_active() else ""
+	# 지금 걸린 스킬 효과 (내 것, 상대가 건 것)
+	var lines: Array = []
+	if kit.haste_active():
+		lines.append("질풍  %.1f초" % kit.haste_left())
+	if kit.sprint_on:
+		lines.append("질주 모드  (맞으면 1.5배!)")
+	if kit.cloaked():
+		lines.append("투명  %.1f초" % kit.cloak_t)
+	if kit.barrier_up():
+		lines.append("반사 방벽")
+	if kit.slowed():
+		lines.append(("시간 감속에 걸림  %.1f초" if kit.slow_kind == "time" else "느려짐  %.1f초") % kit.slow_t)
+	if kit.is_marked():
+		lines.append("표식 당함! 다음 한 방이 아프다")
+	var foe_kit: SkillKit = null
+	if _player.opponent != null and is_instance_valid(_player.opponent) and _player.opponent.get("skills") is SkillKit:
+		foe_kit = _player.opponent.skills
+		if foe_kit.slowed() and foe_kit.slow_kind == "time":
+			lines.append("상대 시간 감속  %.1f초" % foe_kit.slow_t)
+		if foe_kit.is_marked():
+			lines.append("상대에게 표식  %.0f초" % ceilf(foe_kit.marked_t))
+	_haste_label.text = "\n".join(lines)
+	# 아래 끝은 그대로 두고 줄이 늘면 위로 자란다 (앵커 기준 거리)
+	_haste_label.offset_bottom = -166.0
+	_haste_label.offset_top = -190.0 - 22.0 * maxi(lines.size() - 1, 0)
+	var c := Color(1, 1, 1, 0)
+	if kit.slowed() and kit.slow_kind == "time":
+		c = Color(SkillFx.C_SLOW, 0.85)
+	elif foe_kit != null and foe_kit.slowed() and foe_kit.slow_kind == "time":
+		c = Color(SkillFx.C_SLOW, 0.45)
+	elif kit.is_marked():
+		c = Color(1.0, 0.25, 0.55, 0.5 + 0.2 * sin(Time.get_ticks_msec() * 0.008))
+	elif kit.sprint_on:
+		c = Color(SkillFx.C_SPRINT, 0.45)
+	elif kit.cloaked():
+		c = Color(SkillFx.C_DECOY, 0.6)
+	elif kit.slowed():
+		c = Color(0.6, 0.65, 0.8, 0.5)
+	_skill_vignette.modulate = _skill_vignette.modulate.lerp(c, clampf(get_process_delta_time() * 8.0, 0.0, 1.0))
 
 
 func on_player_damaged(_amount: int) -> void:

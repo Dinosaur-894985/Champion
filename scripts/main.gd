@@ -475,7 +475,7 @@ func _on_round_end(player_won: bool) -> void:
 		var rec := {}
 		if record_results and not Net.online:
 			rec = Records.add_result(player.weapon, ai_difficulty(), player_won, match_time,
-					-1 if test_player_build else CharacterBuild.active_slot())
+					-1 if test_player_build else CharacterBuild.active_slot(), player.build.skills)
 		hud.result = {"stats": match_stats.duplicate(), "time": match_time, "record": rec}
 		Audio.music("", 0.8)
 	Audio.ui("ko")

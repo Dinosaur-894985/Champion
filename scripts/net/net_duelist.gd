@@ -178,6 +178,7 @@ func _physics_process(delta: float) -> void:
 		_dy = target.global_position.y - global_position.y
 	_iframes = 0.0
 	_turn_speed = TURN_SPEED
+	skills.tick(delta)   # 스킬 효과가 보이는 시간 (방벽, 표식, 투명, 느려짐)
 	if not dead:
 		sm.tick(delta)
 	_follow(delta)
@@ -206,6 +207,61 @@ func _process(delta: float) -> void:
 	rig.animate(delta, global_transform.basis.inverse() * Vector3(_snap_vel.x, 0, _snap_vel.z))
 	_update_rope()
 	_update_trails()
+	_skill_visuals(delta)
+
+
+## 상대가 스킬을 썼다 (NetMatch 가 넣는다). 효과가 이 화면에서도 보이게 한다.
+## 상대를 느리게 하거나 표식을 붙이는 것은 내 캐릭터(target)에 직접 건다 (내 컴퓨터가 내 몸을 움직이니까).
+func net_skill(skill: String, m: Dictionary) -> void:
+	if dead:
+		return
+	if CharacterBuild.SKILLS.has(skill) and skill != "sprint":
+		_announce(skill)
+	match skill:
+		"decoy":
+			var p = m.get("p", [])
+			var at := global_position
+			if p is Array and p.size() == 3:
+				at = Vector3(float(p[0]), float(p[1]), float(p[2]))
+				if at.distance_to(global_position) > 6.0:
+					at = global_position
+			if is_instance_valid(decoy):
+				decoy._vanish(false)
+			decoy = Decoy.spawn(get_parent(), self, at, float(m.get("y", rotation.y)), build, weapon)
+			skills.cloak_t = float(CharacterBuild.SKILLS.decoy.cloak)
+			_play("blink")
+		"time_slow":
+			var d: Dictionary = CharacterBuild.SKILLS.time_slow
+			if target and is_instance_valid(target):
+				target.skills.apply_slow(float(d.slow), float(d.duration), "time")
+			Fx.sparks(get_parent(), global_position + Vector3.UP, Vector3.UP, 30, SkillFx.C_SLOW)
+			_play("haste")
+		"reflect":
+			skills.barrier_t = float(CharacterBuild.SKILLS.reflect.duration)
+			_barrier_flash = 1.0
+			_play("iron")
+		"rewind":
+			var pt := skills.rewind_point()
+			if not pt.is_empty():
+				var path: Array = pt.path
+				path.append(global_position)
+				SkillFx.rewind_trail(get_parent(), path)
+			skills.clear_history()
+			_play("blink")
+		"mark":
+			if target and is_instance_valid(target):
+				target.skills.set_mark(float(CharacterBuild.SKILLS.mark.duration))
+			_play("blink", -4.0)
+		"mark_end":
+			skills.marked_t = 0.0   # 내가 붙인 표식이 상대 쪽에서 쓰였다
+		"sprint":
+			skills.sprint_on = true
+			_announce("sprint")
+			_play("haste")
+		"sprint_off":
+			skills.sprint_on = false
+		"cloak_off":
+			skills.cloak_t = 0.0
 
 
 ## 발소리: 몸을 직접 옮기니 바닥에 닿았는지는 받은 값으로
@@ -291,6 +347,12 @@ func take_hit(info: Dictionary, dir: Vector3, attacker: Node3D = null) -> String
 		return "none"
 	var w := str(attacker.get("weapon")) if attacker and attacker.get("weapon") != null else "sword"
 	var mv := str(info.get("move", ""))
+	if info.get("reflected", false):
+		link.send_hit("hit", info, dir)   # 내가 방벽으로 되돌려 보낸 것: 상대 컴퓨터가 판정한다
+		return "pending"
+	if info.get("projectile", false) and skills.barrier_up():
+		_barrier_flash = 1.0
+		return "blocked"   # 상대 방벽 (되돌아오는 것은 상대 컴퓨터가 정해서 보낸다)
 	if Weapons.move(w, mv).has("projectile") or (mv == "special" and str(Weapons.move(w, "special").get("effect", "")) in ["storm", "volley"]):
 		return "none"
 	link.send_hit("hit", info, dir)

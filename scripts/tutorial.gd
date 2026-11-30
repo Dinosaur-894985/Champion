@@ -34,6 +34,7 @@ const STEPS := [
 		"text": "완벽 막기 바로 뒤에 {attack} 을 누르면 준비 동작 없이 '바로 반격!'\n막고 → 곧바로 베기."},
 	{"id": "evade", "title": "공격 피하기", "goal": 2, "partner": true,
 		"text": "막는 대신 피해도 돼요. 칼이 빛나다 휘두르는 순간\n{move_left} 나 {move_right} 를 두 번! 아슬하게 피하면 반격 기회가 생겨요."},
+	{"id": "skill", "title": "특수 스킬", "goal": 1, "partner": true, "text": ""},   # 고른 스킬마다 다르다 (_skill_text). 쓰는 스킬이 없으면 건너뛴다
 	{"id": "special", "title": "필살기", "goal": 1, "partner": true,
 		"text": "싸우는 동안 아래 필살기 게이지가 차요. 지금은 가득 채워 드렸어요.\n상대를 보고 {special} !"},
 ]
@@ -82,6 +83,7 @@ func _ready() -> void:
 	player.attack_received.connect(_on_attack_received)
 	player.combat_event.connect(_on_combat_event)
 	player.sm.changed.connect(_on_state_changed)
+	player.skills.used.connect(func(_s): if step.get("id", "") == "skill": _progress(1.0))
 	go_to(0)
 
 
@@ -96,6 +98,9 @@ func go_to(i: int) -> void:
 		_finish()
 		return
 	step = STEPS[index]
+	if step.id == "skill" and _active_skills().is_empty():
+		go_to(index + 1)   # 키로 쓰는 스킬이 없다
+		return
 	_last_pos = player.global_position
 	_was_floor = player.is_on_floor()
 	# 새 단계는 기력을 가득 채우고 시작한다
@@ -277,13 +282,39 @@ func _heavy_text() -> String:
 	return "{heavy_attack} 는 느리지만 묵직한 내려찍기예요.\n막고 있는 상대의 막기를 깨뜨려요. 허수아비에게 써 보세요."
 
 
+func _step_text() -> String:
+	if step.id == "heavy":
+		return _heavy_text()
+	if step.id == "skill":
+		return _skill_text()
+	return step.text
+
+
+## 키로 쓰는 내 스킬 [[칸 번호, 스킬], ...]
+func _active_skills() -> Array:
+	var out := []
+	for i in player.build.skills.size():
+		var s: String = player.build.skills[i]
+		if CharacterBuild.SKILLS[s].active:
+			out.append([i, s])
+	return out
+
+
+func _skill_text() -> String:
+	var lines := []
+	for a in _active_skills():
+		var d: Dictionary = CharacterBuild.SKILLS[a[1]]
+		lines.append("{skill%d} = %s: %s" % [int(a[0]) + 1, d.name, d.desc])
+	return "캐릭터 만들기에서 고른 특수 스킬을 써 봐요.\n" + "\n".join(lines)
+
+
 # ---------------- 화면 ----------------
 
 func _show_step() -> void:
 	_step_label.text = "튜토리얼  %d / %d" % [index + 1, STEPS.size()]
 	_title.text = step.title
 	_title.modulate = Color(1, 1, 1)
-	var text: String = _heavy_text() if step.id == "heavy" else step.text
+	var text: String = _step_text()
 	_body.text = GameSettings.fill(text)
 	_live.text = ""
 	_live.visible = false
@@ -297,7 +328,7 @@ func _show_step() -> void:
 ## 키를 바꾸면 안내 글의 키 이름도 새로 쓴다
 func refresh_keys() -> void:
 	if not step.is_empty():
-		var text: String = _heavy_text() if step.id == "heavy" else step.text
+		var text: String = _step_text()
 		_body.text = GameSettings.fill(text)
 
 
