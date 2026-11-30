@@ -98,6 +98,10 @@ func _process(_delta: float) -> bool:
 		ai.dodge_chance = 0.0
 		ai.counter_chance = 0.0
 		ai.sm.go("idle")
+		# 시작하자마자 AI 가 대시했으면 밀려 가는 힘과 무적 시간이 남아 던진 것을 피한다: 지운다
+		ai._push = Vector3.ZERO
+		ai._iframes = 0.0
+		ai.velocity = Vector3.ZERO
 		p.global_position = Vector3(0, 0.1, 1.0)
 		p.rotation.y = 0.0
 		p.head.rotation.x = 0.0
