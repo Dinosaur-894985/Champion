@@ -293,10 +293,9 @@ func _step_text() -> String:
 ## 키로 쓰는 내 스킬 [[칸 번호, 스킬], ...]
 func _active_skills() -> Array:
 	var out := []
-	for i in player.build.skills.size():
-		var s: String = player.build.skills[i]
-		if CharacterBuild.SKILLS[s].active:
-			out.append([i, s])
+	var act := player.build.active_skills()
+	for i in act.size():
+		out.append([i, act[i]])
 	return out
 
 

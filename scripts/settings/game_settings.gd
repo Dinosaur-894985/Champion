@@ -8,6 +8,8 @@ extends RefCounted
 ## - 화질: QUALITY 표 ("low"/"medium"/"high"). main.gd 가 하늘과 해를 만들 때 register_world 로 알려 준다.
 
 const PATH := "user://settings.cfg"
+## 기본 키 배치 판 번호 (바뀌면 예전 저장 키 중 겹치는 것을 새 기본으로 돌린다)
+const KEYS_VERSION := 2
 
 ## 바꿀 수 있는 행동: [이름, 화면에 보일 이름, 기본 키들]
 ## 기본 키는 "key:키번호" 또는 "mouse:버튼번호".
@@ -21,11 +23,11 @@ const ACTIONS := [
 	["crouch", "앉기 / 슬라이딩", ["key:%d" % KEY_C, "key:%d" % KEY_CTRL]],
 	["attack", "공격", ["mouse:%d" % MOUSE_BUTTON_LEFT]],
 	["block", "막기", ["mouse:%d" % MOUSE_BUTTON_RIGHT]],
-	["heavy_attack", "내려찍기 (강공격)", ["key:%d" % KEY_Q]],
+	["heavy_attack", "내려찍기 (강공격)", ["key:%d" % KEY_V]],
 	["grab", "잡기", ["key:%d" % KEY_F]],
-	["skill1", "스킬 1", ["key:%d" % KEY_E]],
-	["skill2", "스킬 2", ["key:%d" % KEY_R]],
-	["special", "무기 필살기", ["key:%d" % KEY_V]],
+	["skill1", "스킬 1", ["key:%d" % KEY_Q]],
+	["skill2", "스킬 2", ["key:%d" % KEY_E]],
+	["special", "무기 필살기", ["key:%d" % KEY_R]],
 ]
 ## 누르고 있어야 하는 행동은 마우스 휠에 묶을 수 없다 (휠은 '딸깍' 한 번뿐이라)
 const HELD := ["move_forward", "move_back", "move_left", "move_right", "sprint", "crouch", "attack", "block"]
@@ -89,9 +91,13 @@ static func ensure_loaded() -> void:
 	trails = bool(cfg.get_value("graphics", "trails", true))
 	view_motion = bool(cfg.get_value("graphics", "view_motion", true))
 	bindings = {}
+	# 키 배치 2판 (2026-11-30): 스킬 Q/E, 필살기 R, 내려찍기 V. 예전에 저장된 이 네 행동의 키는 새 기본으로 돌린다
+	var old_layout := int(cfg.get_value("controls", "keys_version", 1)) < KEYS_VERSION
 	if cfg.has_section("keys"):
 		for a in cfg.get_section_keys("keys"):
 			var list = cfg.get_value("keys", a, [])
+			if old_layout and a in ["heavy_attack", "skill1", "skill2", "special"]:
+				continue
 			if _action_index(a) >= 0 and list is Array and not list.is_empty():
 				var good := []
 				for code in list:
@@ -107,6 +113,7 @@ static func save() -> void:
 	cfg.set_value("controls", "mouse_sens", mouse_sens)
 	cfg.set_value("controls", "invert_y", invert_y)
 	cfg.set_value("controls", "fov", fov)
+	cfg.set_value("controls", "keys_version", KEYS_VERSION)
 	cfg.set_value("graphics", "quality", quality)
 	cfg.set_value("graphics", "fullscreen", fullscreen)
 	cfg.set_value("graphics", "show_fps", show_fps)

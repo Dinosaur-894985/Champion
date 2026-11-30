@@ -767,7 +767,7 @@ func _skills_jump_haste(player: Player) -> void:
 		print("SKILL double_jump height=%.2f  => %s" % [h, "OK" if ok else "FAIL"])
 		if not ok:
 			_fail.append("double jump")
-		player.use_skill_slot(1)
+		player.use_skill_slot(0)   # 이단 점프는 자동이라 키를 안 차지한다: 가속이 스킬 1 키
 		Input.action_press("move_forward")
 		_sk.z0 = _U(player.global_position).z
 	if _frame == 190:

@@ -91,7 +91,7 @@ class Crosshair extends Control:
 class UltMeter extends Control:
 	var ratio := 0.0
 	var charged := false
-	var key := "V"
+	var key := "R"
 
 	func _init() -> void:
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -1362,7 +1362,8 @@ func set_player_slots() -> void:
 		slot.skill = s
 		slot.panel.visible = true
 		slot.name.text = d.name
-		slot.key.text = GameSettings.key_label("skill%d" % (i + 1)) if d.active else "자동"
+		var k := p.build.key_slot(s)
+		slot.key.text = GameSettings.key_label("skill%d" % (k + 1)) if k >= 0 else "자동"
 
 
 func _make_slot(i: int) -> Dictionary:

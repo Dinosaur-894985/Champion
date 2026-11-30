@@ -348,7 +348,7 @@ func _refresh() -> void:
 		wb.set_pressed_no_signal(build.weapon == w)
 		wb.modulate = Color(1.0, 0.85, 0.5) if build.weapon == w else Color(1, 1, 1)
 	var wd := Weapons.get_weapon(build.weapon)
-	_weapon_desc.text = "%s\n필살기 (%s)  %s: %s" % [wd.desc, GameSettings.key_label("special"), wd.special.name, wd.special.desc]
+	_weapon_desc.text = "%s\n필살기 (%s)  %s: %s" % [GameSettings.fill(wd.desc), GameSettings.key_label("special"), wd.special.name, wd.special.desc]
 	for s in _skill_buttons:
 		var b: Button = _skill_buttons[s]
 		b.set_pressed_no_signal(build.has(s))
@@ -356,9 +356,9 @@ func _refresh() -> void:
 	# 실제로 바뀌는 값 미리 보기
 	var keys := []
 	var slot_keys := [GameSettings.key_label("skill1"), GameSettings.key_label("skill2")]
-	for i in build.skills.size():
-		var d: Dictionary = CharacterBuild.SKILLS[build.skills[i]]
-		keys.append("%s %s" % [slot_keys[i] if d.active else "자동", d.name])
+	for s in build.skills:
+		var k := build.key_slot(s)
+		keys.append("%s %s" % [slot_keys[k] if k >= 0 else "자동", CharacterBuild.SKILLS[s].name])
 	_refresh_look()
 	_preview.text = "체력 %d   기력 %d   공격력 ×%.2f   이동 ×%.2f   대시 기력 ×%.2f   공격 속도 ×%.2f   튕겨내기 여유 %.2f초\n%s" % [
 		build.max_hp(), int(build.max_stamina()), build.damage_mult(), build.speed_mult(), build.dash_cost_mult(),

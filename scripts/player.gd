@@ -2116,9 +2116,11 @@ func _style_layer(delta: float, on_floor: bool, sprinting: bool, horiz: float, s
 # 쿨타임과 기력 계산은 SkillKit 이 하고, 여기서는 몸을 움직인다.
 
 ## E 는 첫 번째 스킬, R 은 두 번째 스킬. 늘 켜져 있는 스킬(벽타기, 이중 점프)이면 아무 일도 없다.
+## 스킬 키: 키로 쓰는 스킬을 고른 순서대로 스킬 1·2 키에 놓는다 (자동 스킬은 건너뛴다)
 func use_skill_slot(slot: int) -> void:
-	if slot < build.skills.size():
-		use_skill(build.skills[slot])
+	var act := build.active_skills()
+	if slot < act.size():
+		use_skill(act[slot])
 
 
 func use_skill(skill: String) -> bool:
@@ -2807,7 +2809,7 @@ func on_pickup(kind: String) -> void:
 		_blade_mat.emission = Color(1.0, 0.55, 0.2)
 
 
-# ---------------- 필살기 (V) ----------------
+# ---------------- 필살기 (기본 R) ----------------
 # 무기마다 하나. 게이지(gauge)가 다 차야 쓸 수 있다. 수치는 scripts/combat/weapons.gd 의 special.
 # 게이지는 때리고, 맞고, 막고, 튕겨내고, 아슬하게 피할 때 찬다.
 #   whirl  회오리 베기 (한손검): 둘레를 모두 벤다
