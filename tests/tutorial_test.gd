@@ -45,7 +45,7 @@ func _check(name: String, ok: bool, info := "") -> void:
 
 
 func _release_all() -> void:
-	for a in ["move_forward", "move_back", "move_left", "move_right", "sprint", "jump", "block"]:
+	for a in ["move_forward", "move_back", "move_left", "move_right", "jump", "block"]:
 		Input.action_release(a)
 
 
@@ -127,7 +127,6 @@ func _bot(id: String) -> void:
 				p.rotation.y = PI * 0.5
 			p.rotation.y += 0.025   # 빙글빙글 원을 그리며 달린다 (벽, 허수아비에 막히지 않게)
 			Input.action_press("move_forward")
-			Input.action_press("sprint")
 		"dodge":
 			if _step_f % 40 == 1:
 				p.try_dash(Vector2(-1 if (_step_f / 40) % 2 == 0 else 1, 0))

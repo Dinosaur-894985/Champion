@@ -30,7 +30,7 @@ func _initialize() -> void:
 
 
 func _release_all() -> void:
-	for a in ["move_forward", "move_back", "move_left", "move_right", "jump", "attack", "sprint", "crouch", "grab"]:
+	for a in ["move_forward", "move_back", "move_left", "move_right", "jump", "attack", "crouch", "grab"]:
 		Input.action_release(a)
 
 
@@ -116,7 +116,6 @@ func _slide_sweep(p: Player, ai: Duelist) -> void:
 	if _t == 6:
 		Input.action_press("move_forward")
 	if _t == 12:
-		Input.action_press("sprint")
 	var gap := p.global_position.z - ai.global_position.z
 	if not _v.has("slide") and gap < 5.6 and _t > 12:
 		_v.slide = true
@@ -162,7 +161,6 @@ func _run_thrust(p: Player, ai: Duelist) -> void:
 		_banner("달리며 클릭 — 달려 찌르기")
 	if _t == 6:
 		Input.action_press("move_forward")
-		Input.action_press("sprint")
 	if not _v.has("hit") and p.global_position.z - ai.global_position.z < 3.4 and _t > 6:
 		_v.hit = true
 		_click(p)
@@ -182,7 +180,6 @@ func _wall(p: Player, ai: Duelist) -> void:
 		_banner("벽 달리기 → 클릭: 벽 차고 베기")
 	if _t == 4:
 		Input.action_press("move_forward")
-		Input.action_press("sprint")
 	if _t == 10:
 		Input.action_press("move_left")
 		Input.action_press("jump")

@@ -33,7 +33,7 @@ func _initialize() -> void:
 
 
 func _release_all() -> void:
-	for a in ["move_forward", "move_back", "move_left", "move_right", "jump", "attack", "sprint", "crouch", "grab"]:
+	for a in ["move_forward", "move_back", "move_left", "move_right", "jump", "attack", "crouch", "grab"]:
 		Input.action_release(a)
 
 
@@ -120,42 +120,30 @@ func _hspeed(n: Node3D) -> float:
 	return Vector2(v.x, v.z).length()
 
 
-# 1) 달리기
+# 1) 달리기: 키 없이 앞으로 가면 점점 빨라지고, 옆으로는 걷는다
 func _sprint(p: Player, ai: Duelist) -> void:
 	if _f == 1:
 		_hold_ai(ai, Vector3(-20, 0.1, 0))
 		_place(p, Vector3(0, 0.1, -6), PI)   # +z 쪽을 본다
 		Input.action_press("move_forward")
-	if _f == 20:
-		_v.walk = _hspeed(p)
-		Input.action_press("sprint")
-		p.sprint_pressed()
-	if _f == 26:
+	if _f == 7:
 		_v.early = _hspeed(p)
-	if _f > 20 and p.sm.state == "dash":
+	if _f > 1 and p.sm.state == "dash":
 		_v.dashed = true
-	if _f == 70:
+	if _f == 60:
 		_v.run = _hspeed(p)
 		_shot("f1_sprint")
 		Input.action_release("move_forward")
 		Input.action_press("move_left")
-		p.sprint_pressed()
 	if _f == 110:
 		_v.side = _hspeed(p)
 		_v.side_state = p.sm.state
-	if _f == 115:
-		# 가만히 서서 Shift 만 눌러도 피하기(점멸)가 나가지 않는다
 		Input.action_release("move_left")
-		Input.action_release("sprint")
-		p.velocity = Vector3.ZERO
-		Input.action_press("sprint")
-		p.sprint_pressed()
 	if _f == 130:
-		Input.action_release("sprint")
-		var ok: bool = not _v.has("dashed") and _v.run > 7.3 and _v.early < _v.walk + 1.6 and _v.early > _v.walk + 0.2 \
-				and _v.side > 5.6 and _v.side < _v.run and _v.side_state == "free"
-		_check("SPRINT", ok, "walk=%.1f first0.1s=%.1f after0.8s=%.1f side_run=%.1f any_dash=%s side_state=%s"
-				% [_v.walk, _v.early, _v.run, _v.side, _v.has("dashed"), _v.side_state])
+		var ok: bool = not _v.has("dashed") and _v.run > 7.3 and _v.early < 6.5 \
+				and _v.side > 3.0 and _v.side < 5.6 and _v.side_state == "free"
+		_check("SPRINT", ok, "first0.1s=%.1f after1s=%.1f side_walk=%.1f any_dash=%s side_state=%s"
+				% [_v.early, _v.run, _v.side, _v.has("dashed"), _v.side_state])
 		_next()
 
 
@@ -165,7 +153,6 @@ func _slide(p: Player, ai: Duelist) -> void:
 		_hold_ai(ai, Vector3(-20, 0.1, 0))
 		_place(p, Vector3(0, 0.1, -6), PI)
 		Input.action_press("move_forward")
-		Input.action_press("sprint")
 	if _f == 35:
 		_v.before = _hspeed(p)
 		Input.action_press("crouch")
@@ -185,7 +172,6 @@ func _slide(p: Player, ai: Duelist) -> void:
 		_v.air_speed = _hspeed(p)
 	if _f == 70:
 		Input.action_release("crouch")
-		Input.action_release("sprint")
 		Input.action_release("move_forward")
 	if _f == 120:
 		var ok: bool = _v.state == "slide" and _v.head < 1.1 and _v.cap < 1.2 and _v.air and _v.air_speed > 6.0 \
@@ -235,7 +221,6 @@ func _run_thrust(p: Player, ai: Duelist) -> void:
 		_place(p, Vector3(0, 0.1, 5.0), 0.0)
 		_hold_ai(ai, Vector3(0, 0.1, -4.0), PI)
 		Input.action_press("move_forward")
-		Input.action_press("sprint")
 	if not _v.has("clicked") and p.global_position.z - ai.global_position.z < 3.4 and _f > 10:
 		_v.clicked = true
 		_v.speed = _hspeed(p)
@@ -256,7 +241,6 @@ func _sweep(p: Player, ai: Duelist) -> void:
 		_place(p, Vector3(0, 0.1, 6.0), 0.0)
 		_hold_ai(ai, Vector3(0, 0.1, -3.0), PI)
 		Input.action_press("move_forward")
-		Input.action_press("sprint")
 	var gap := p.global_position.z - ai.global_position.z
 	if not _v.has("slid") and gap < 5.2 and _f > 10:
 		_v.slid = true

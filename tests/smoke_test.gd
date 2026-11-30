@@ -276,7 +276,6 @@ func _parkour_step() -> void:
 		_max_y = 0.0
 	if _frame == 182:
 		Input.action_press("move_forward")
-		Input.action_press("sprint")
 	if _frame == 194:
 		Input.action_press("move_left")
 		Input.action_press("jump")
@@ -285,7 +284,7 @@ func _parkour_step() -> void:
 	if player.sm.state == "wallrun" and player.sm.time > 0.25:
 		_shot_once("k3_wallrun")
 	if _frame == 260:
-		for a in ["move_forward", "sprint", "move_left"]:
+		for a in ["move_forward", "move_left"]:
 			Input.action_release(a)
 		var ok: bool = player.sm.counts.get("wallrun", 0) >= 1
 		print("WALLRUN runs=%d  => %s" % [player.sm.counts.get("wallrun", 0), "OK" if ok else "FAIL"])
@@ -470,10 +469,8 @@ func _autopilot(player: Player, ai: Duelist) -> void:
 		Input.action_release("move_forward")
 		if dist < 9.0:
 			Input.action_press("move_back")
-			Input.action_press("sprint")
 		else:
 			Input.action_release("move_back")
-			Input.action_release("sprint")
 		_kite_t += 1
 		if _kite_t % 8 == 0 and player.sm.state == "free":
 			player._request_attack("heavy")

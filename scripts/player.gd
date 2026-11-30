@@ -54,7 +54,6 @@ const CHARGE_AUTO_RELEASE := 1.6
 # --- 체력과 기력 ---
 const MAX_HP := 100
 const MAX_STAMINA := 100.0
-const SPRINT_COST := 16.0      # 초당
 const JUMP_COST := 8.0
 const STAMINA_REGEN := 30.0    # 초당
 const REGEN_DELAY := 0.7
@@ -579,8 +578,6 @@ func _unhandled_input(event: InputEvent) -> void:
 		attack_released()
 	elif event.is_action_pressed("heavy_attack"):
 		_request_attack("heavy")
-	elif event.is_action_pressed("sprint"):
-		sprint_pressed()
 	elif event.is_action_pressed("move_left"):
 		_tap_dodge("move_left", Vector2(-1, 0))
 	elif event.is_action_pressed("move_right"):
@@ -664,11 +661,10 @@ func _physics_process(delta: float) -> void:
 	if controls_enabled and not dead:
 		input = Input.get_vector("move_left", "move_right", "move_forward", "move_back")
 	var dir := (transform.basis * Vector3(input.x, 0, input.y)).normalized()
-	# 달리기: Shift 를 누르고 있으면 걷던 빠르기에서 점점 빨라진다 (소리도, 순간 돌진도 없다).
-	# 앞으로 갈 때 가장 빠르고, 옆이나 뒤로는 조금 덜 빨라진다.
+	# 달리기: 따로 누르는 키 없이, 앞(대각선 앞 포함)으로 가면 걷던 빠르기에서 점점 빨라진다.
+	# 옆이나 뒤로는 걷는다 (맞붙어 맴돌 때 너무 빠르지 않게). 기력은 쓰지 않는다.
 	_update_crouch(delta, on_floor)
-	_sprinting = _can_act() and sm.state == "free" and Input.is_action_pressed("sprint") \
-			and input != Vector2.ZERO and stamina > 0.0 and not _crouching
+	_sprinting = _can_act() and sm.state == "free" and input.y < -0.3 and not _crouching
 	var run_speed := SPRINT_SPEED if input.y < -0.3 else lerpf(WALK_SPEED, SPRINT_SPEED, float(MoveSet.RUN.side_run))
 	var speed := (run_speed if _sprinting else WALK_SPEED) * _move_mult() * build.speed_mult() * skills.speed_mult() \
 			* Weapons.stat(weapon, "speed")
@@ -705,9 +701,7 @@ func _physics_process(delta: float) -> void:
 	_vertical_tick(delta)
 
 	# 기력
-	if _sprinting and dir != Vector3.ZERO and on_floor:
-		_use_stamina(SPRINT_COST * delta)
-	elif _regen_wait > 0.0:
+	if _regen_wait > 0.0:
 		_regen_wait -= delta
 	elif stamina < max_stamina:
 		var regen := STAMINA_REGEN * build.regen_mult() * skills.regen_mult() \
@@ -1094,14 +1088,6 @@ func _block_update(_delta: float) -> void:
 
 ## Shift 를 눌렀을 때: 달리기는 누르고 있는 동안 _physics_process 가 알아서 빨라지게 한다 (소리도, 순간 돌진도 없다).
 ## 여기서는 공격을 준비하는 중일 때의 속임수(공격 멈추기)만 처리한다.
-func sprint_pressed() -> void:
-	if dead or not controls_enabled:
-		return
-	if (sm.state == "attack" and _attack_phase == "windup") or sm.state == "charge":
-		if _try_feint():
-			sm.go("free")
-
-
 ## 피하기: 같은 방향키(A, D, S)를 빠르게 두 번 누르면 그쪽으로 짧게 피한다.
 func _tap_dodge(action: String, local: Vector2) -> void:
 	var now := Time.get_ticks_msec()
@@ -1247,7 +1233,7 @@ func _request_attack(kind: String) -> void:
 		"free", "block":
 			var hspeed := Vector2(velocity.x, velocity.z).length()
 			if light and sm.state == "free" and is_on_floor() and hspeed >= float(MoveSet.RUN.run_attack_speed) \
-					and (Input.is_action_pressed("sprint") or _carry_t > 0.0):
+					and (_sprinting or _carry_t > 0.0):
 				_start_attack("run_thrust")   # 달리던 힘을 실어 찌르기
 				return
 			_start_attack(_combo_move("") if light else kind)
