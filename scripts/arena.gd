@@ -1512,6 +1512,9 @@ func _build_nav() -> void:
 				var top_p := Vector3(in2.x, top_y, in2.y)
 				if _covered_by_other(top_p, b.id):
 					continue
+				# 벽을 타는 줄 위에 다른 구조물(다리 끝 등)이 걸쳐 있으면 머리가 막혀 못 오른다
+				if not floating and height > 1.3 and _overhang(b.c + normal * (half_n + 0.4) + off_a, float(b.base), top_y, b.id):
+					continue
 				var base_id := -1
 				if base_area == "ground":
 					if _blocked(out2, 0.5):
@@ -1574,6 +1577,8 @@ func _build_nav() -> void:
 		var high := _add_node(Vector3(c.x, l.top, c.y), "lift_top", 0)
 		_connect_nearest(high, l.reach, 3.4, 2)
 		_link(low, high, "lift", true, i)
+		# 발판은 내려올 때까지 기다려야 해서 실제로는 오래 걸린다: 벽을 탈 수 있으면 타는 쪽을 고르게 비싸게 친다
+		_astar_climb.set_point_weight_scale(high, 3.0)
 
 	# 8) 바람 발판: 발판 위 점 → 내려앉는 곳 (한쪽으로만)
 	for i in _lay.pads.size():
@@ -1605,6 +1610,18 @@ func _nearest_in_area(p: Vector3, area: String) -> int:
 			best_d = d
 			best = i
 	return best
+
+
+## 벽 바로 앞 (p) 의 높이 y0~y1 사이를 다른 구조물이 덮고 있나 (벽 타기 길을 막는지)
+func _overhang(p: Vector2, y0: float, y1: float, self_id: String) -> bool:
+	for o in _lay.blocks:
+		if o.id == self_id:
+			continue
+		if float(o.base) > y0 + 0.5 and float(o.base) < y1 + 1.8:
+			var r := Rect2(o.c - o.s * 0.5, o.s).grow(0.45)
+			if r.has_point(p):
+				return true
+	return false
 
 
 func _covered_by_other(p: Vector3, self_id: String) -> bool:
