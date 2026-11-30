@@ -147,6 +147,12 @@ func speed_mult() -> float:
 	return m * (1.0 - slow_amt)
 
 
+## AI 가 멀리서 달려갈 때 빠르기 배율: 질주 모드와 느려짐만 (가속은 예전처럼 달리기 빠르기엔 안 붙는다.
+## 붙이면 돌다리 같은 징검다리에서 너무 빨라 뛰어넘어 버린다)
+func run_mult() -> float:
+	return (float(info("sprint").speed_mult) if sprint_on else 1.0) * (1.0 - slow_amt)
+
+
 ## 공격 준비·휘두르기 시간 배율 (작을수록 빠르다)
 func attack_mult() -> float:
 	var m := float(info("haste").attack_mult) if _haste_t > 0.0 else 1.0

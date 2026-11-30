@@ -744,7 +744,7 @@ func _neutral_update(delta: float) -> void:
 		return
 	if state == "approach":
 		# 멀면 달려간다 (도망치는 상대를 걸어서는 못 따라잡는다)
-		var spd := _speed() if _dist < 5.5 else maxf(_speed(), RUN_SPEED * build.speed_mult() * skills.speed_mult())
+		var spd := _speed() if _dist < 5.5 else maxf(_speed(), RUN_SPEED * build.speed_mult() * skills.run_mult())
 		_move = _dir * spd if _dist > 2.0 * _style("range") else Vector3.ZERO
 	else:
 		var keep := (_dist - 2.6 * _style("range")) * 1.5
