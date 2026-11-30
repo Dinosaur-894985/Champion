@@ -109,7 +109,7 @@ func go_to(i: int) -> void:
 	var uses_partner: bool = step.get("partner", false)
 	if uses_partner:
 		_wake_partner()
-	partner.tutor_attacks = uses_partner and step.id != "special"
+	partner.tutor_attacks = uses_partner and step.id not in ["skill", "special"]   # 스킬·필살기 연습 중엔 때리지 않는다
 	partner.tutor_gap = 1.3 if step.id in ["riposte", "evade"] else 1.6
 	if step.id == "special":
 		player.add_gauge(Weapons.GAUGE_MAX)
