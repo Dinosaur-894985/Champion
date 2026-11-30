@@ -125,7 +125,8 @@ func _process(_delta: float) -> bool:
 				_f = 0
 		"duel":
 			# 플레이어는 가만히 서 있고 AI 가 다가와 공격한다
-			if _f == 60 * 9:
+			# AI 가 처음에 맴돌거나 달려들기만 할 때가 있어, 9초부터 소리가 다 모이면 끝내고 최대 15초 기다린다
+			if _f >= 60 * 9:
 				var c: Dictionary = Audio.director().counts
 				var need := {
 					"countdown": c.has("countdown"), "fight": c.has("fight"),
@@ -136,6 +137,8 @@ func _process(_delta: float) -> bool:
 					"arena_music": Audio.director().current_music() == "arena",
 				}
 				var bad := need.keys().filter(func(k): return not need[k])
+				if not bad.is_empty() and _f < 60 * 15:
+					return false
 				print("AUDIO duel sounds=%s missing=%s  => %s" % [c, bad, "OK" if bad.is_empty() else "FAIL"])
 				if not bad.is_empty():
 					_fail.append("duel")
