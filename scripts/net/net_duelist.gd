@@ -109,6 +109,11 @@ func net_attack(move: String, wind: float, info: Dictionary) -> void:
 
 
 ## 상대가 차지 베기를 모으기 시작했다 (놓을 때 net_attack("charge") 가 온다)
+## 상대가 차지(활 시위)를 얼마나 모아 놓았나 (모르면 -1)
+func _shot_level() -> float:
+	return float(_net_info.get("lv", -1.0))
+
+
 func net_charge() -> void:
 	if dead:
 		return
@@ -286,7 +291,7 @@ func take_hit(info: Dictionary, dir: Vector3, attacker: Node3D = null) -> String
 		return "none"
 	var w := str(attacker.get("weapon")) if attacker and attacker.get("weapon") != null else "sword"
 	var mv := str(info.get("move", ""))
-	if Weapons.move(w, mv).has("projectile") or (mv == "special" and str(Weapons.move(w, "special").get("effect", "")) == "storm"):
+	if Weapons.move(w, mv).has("projectile") or (mv == "special" and str(Weapons.move(w, "special").get("effect", "")) in ["storm", "volley"]):
 		return "none"
 	link.send_hit("hit", info, dir)
 	return "pending"

@@ -259,6 +259,7 @@ func _physics_process(delta: float) -> void:
 	skills.tick(delta)
 	_regen(delta)
 	_ammo_tick(delta)
+	_hook_cd = maxf(_hook_cd - delta, 0.0)
 	if active and not dead:
 		add_gauge(Weapons.GAUGE.regen * delta)
 	_alert = maxf(_alert - delta, 0.0)
@@ -296,6 +297,8 @@ func _physics_process(delta: float) -> void:
 	_fly_grace = maxf(_fly_grace - delta, 0.0)
 	if _flying and is_on_floor() and _fly_grace <= 0.0:
 		_flying = false
+	if _pull_t > 0.0:
+		_pull_tick(delta)
 	var mv := _move + _push
 	if not _flying:
 		velocity.x = lerpf(velocity.x, mv.x, clampf(delta * 12.0, 0, 1))
@@ -456,11 +459,23 @@ func _think() -> void:
 		_combo_left = 0
 		_start_attack("thrust")
 		return
-	# 수리검: 멀리 있으면 던진다 (들고 있는 만큼). 가끔 세 장 부채꼴
-	if Weapons.get_weapon(weapon).ai.has("throw") and (ammo > 0 or ammo_max <= 0) and _dist > 3.2 and _dist < 16.0 \
-			and absf(_dy) < 2.5 and randf() < 0.55 * _style("throw") and _clear_line_to_target():
+	var wai: Dictionary = Weapons.get_weapon(weapon).ai
+	# 활: 가까이 붙으면 뒤로 빠져 거리를 벌린다 (붙으면 약하다)
+	if wai.has("kite") and _dist < 4.2 and stamina > 45.0 and is_on_floor() and randf() < 0.3 * float(wai.kite):
+		_dash_dir(-1.0, 0.45)
+		return
+	# 사슬낫: 중간 거리면 사슬을 던져 끌어온다
+	if wai.has("chain") and _dist > 3.2 and _dist < float(_mv("heavy").reach) - 0.4 and absf(_dy) < 1.5 \
+			and randf() < 0.3 * float(wai.chain) and _clear_line_to_target():
 		_combo_left = 0
-		_start_attack("heavy" if randf() < 0.75 else "charge")
+		_start_attack("heavy")
+		return
+	# 수리검·활: 멀리 있으면 던진다/쏜다 (들고 있는 만큼). 수리검은 가끔 세 장 부채꼴, 활은 자주 시위를 끝까지
+	var archer := Weapons.get_weapon(weapon).has("shot")
+	if wai.has("throw") and (ammo > 0 or ammo_max <= 0) and _dist > 3.2 and _dist < (30.0 if archer else 16.0) \
+			and absf(_dy) < (6.0 if archer else 2.5) and randf() < 0.55 * _style("throw") and _clear_line_to_target():
+		_combo_left = 0
+		_start_attack("heavy" if randf() < (0.45 if archer else 0.75) else "charge")
 		return
 	if _think_movement():
 		return
@@ -786,6 +801,9 @@ func _windup_update(_delta: float) -> void:
 	_turn_speed = WINDUP_TURN_SPEED
 	var k := clampf(_state_t / (_windup_len if tutor else data.ai_windup * _atk_mult()), 0.0, 1.0)
 	rig.glow(rig.blade_mat.emission, k * k * 3.5)
+	if not rig.bow_model.is_empty():
+		# 활: 시위를 당긴다
+		Weapons.set_bow_draw(rig.bow_model, k * (1.0 if _attack == "charge" else 0.6) if data.has("projectile") or _attack == "special" else 0.0)
 	if _attack == "charge":
 		# 힘을 모으며 천천히 다가온다
 		rig.tremble = k
@@ -810,8 +828,8 @@ func _windup_update(_delta: float) -> void:
 ## 상대가 내 공격 방향에 맞춰 막고 있으면: 방향을 바꾸거나, 잡기로 바꾸거나, 멈춘다.
 ## 잘 막는 상대일수록 자주 쓴다. 바꾼 뒤에도 보고 막을 시간은 남겨 둔다.
 func _try_feint() -> bool:
-	if _attack in ["counter", "grab", "special"]:
-		return false
+	if _attack in ["counter", "grab", "special"] or float(_mv(_attack).get("pull", 0.0)) > 0.0:
+		return false   # 사슬 끌어오기는 속이지 않는다 (던지면 끝)
 	var chance := feint_chance * (0.4 + mind.feint_urge())
 	var reading := target.blocking and AttackDir.blocks(target.guard_dir, attack_dir())
 	if reading:
@@ -865,17 +883,24 @@ func _strike_enter(_d: Dictionary) -> void:
 		velocity.y = float(data.hop) * 0.8
 	_strike_i = 0
 	_strike_extra = {}
+	_yank_hit = false
+	_yank_miss = false
+	_yank_done = false
+	if data.get("chain", false) or (_attack == "special" and str(data.effect) == "yank"):
+		_throw_chain_fx(float(data.reach), float(data.active), float(data.ai_recover) * 0.5)
 	if _attack == "special":
 		_special_strike(data)
 	rig.set_pose(data.body.strike, 30.0, str(data.get("hand", "")))
 	_kick_pose(data, 1.0)
+	if not rig.bow_model.is_empty():
+		Weapons.set_bow_draw(rig.bow_model, 0.0)
 	rig.tremble = 0.0
 	if _attack == "special":
 		_play("sp_" + str(data.effect))
 	elif _attack == "grab":
 		_play("grab_whoosh")
 	elif data.has("projectile"):
-		_play("shuriken_throw")
+		_play("arrow_release" if Weapons.get_weapon(weapon).has("shot") else "shuriken_throw")
 	else:
 		_play(_wsnd("swing_heavy" if _attack in ["heavy", "charge", "slash3", "spin", "cleave", "pierce"] else "swing"))
 	if data.has("projectile"):
@@ -883,7 +908,9 @@ func _strike_enter(_d: Dictionary) -> void:
 		_hit_done = true
 		var pr: Dictionary = data.projectile
 		var n := use_ammo(int(pr.count))
-		_throw_projectiles(data, n, float(pr.spread) * float(n) / float(maxi(int(pr.count), 1)), float(pr.speed), float(pr.get("homing", 0.0)), -1, ammo_max > 0)
+		var lv := _shot_level()
+		var spd := lerpf(float(pr.speed), float(pr.get("speed_max", pr.speed)), lv if lv >= 0.0 else 0.7)   # AI 는 70% 쯤 당겨 쏜다
+		_throw_projectiles(data, n, float(pr.spread) * float(n) / float(maxi(int(pr.count), 1)), spd, float(pr.get("homing", 0.0)), -1, ammo_max > 0)
 
 
 func _strike_update(_delta: float) -> void:
@@ -895,8 +922,10 @@ func _strike_update(_delta: float) -> void:
 	if _attack == "special" and data.effect in ["rush", "takedown"] and not _hit_done:
 		_move = -global_transform.basis.z * float(data.rush_speed)
 		_turn_speed = 1.5
-	if _attack == "special" and data.effect in ["flurry", "storm"]:
+	if _attack == "special" and data.effect in ["flurry", "storm", "volley"]:
 		_special_multi(data)
+	if _attack == "special" and data.effect == "yank":
+		_yank_update(data)
 	if not _hit_done:
 		if _attack == "grab":
 			_try_grab(data)
@@ -925,6 +954,8 @@ func _recover_update(delta: float) -> void:
 		var guard_now := target.guard_dir if target.blocking else ""
 		nxt = MoveSet.combo_next(data, mind.choose_dir(guard_now))
 	var rec: float = data.ai_recover * _atk_mult()
+	if _attack == "special" and _yank_miss:
+		rec = float(data.get("ai_miss_recover", rec))   # 사슬이 빗나갔다: 감아 들이는 동안 빈틈
 	if _combo_left > 0 and nxt != "" and _state_t >= rec * 0.35 and _dist < float(data.reach) + 0.9:
 		_combo_left -= 1
 		_start_attack(nxt)
@@ -1148,6 +1179,8 @@ func _try_hit(data: Dictionary) -> void:
 		"push_add": data.get("push_add", 0.0), "push": data.get("push", 0.0), "lift": data.get("lift", 2.0),
 		"dir": data.get("dir", ""), "knockdown": data.get("knockdown", false),
 	}
+	if float(data.get("pull", 0.0)) > 0.0:
+		info.pull = float(data.pull)
 	info.merge(_strike_extra, true)
 	var result := target.receive_attack(info, self)
 	if result in ["hit", "guard_broken", "wrong_guard"] and _attack != "special":
@@ -1298,6 +1331,8 @@ func take_hit(info: Dictionary, dir: Vector3, _attacker: Node3D = null) -> Strin
 		r = _take_hit(info, dir)
 		_after_hit(r, info, dir)
 	stats["got_" + r] = stats.get("got_" + r, 0) + 1
+	if float(info.get("pull", 0.0)) > 0.0 and r == "hit" and not dead and _attacker != null:
+		start_pull(_attacker, float(info.pull))   # 사슬에 감겼다
 	return r
 
 
@@ -1556,11 +1591,15 @@ func _build_rope() -> void:
 
 ## 상대가 보이고 줄이 닿으면 상대 쪽으로 날아간다
 func _try_grapple_to_target() -> bool:
-	if not skills.can_use("grapple"):
+	var hook: Dictionary = Weapons.get_weapon(weapon).get("hook", {})
+	var use_hook := not hook.is_empty() and _hook_cd <= 0.0 and stamina > float(hook.get("cost", 0.0))
+	if not skills.can_use("grapple") and not use_hook:
 		return false
+	use_hook = use_hook and not skills.can_use("grapple")
+	var rng := float(hook.range) if use_hook else float(CharacterBuild.SKILLS.grapple.range)
 	var from := global_position + Vector3.UP * 1.5
 	var to := target.global_position + Vector3.UP * 0.4
-	if from.distance_to(to) > float(CharacterBuild.SKILLS.grapple.range) or from.distance_to(to) < 4.0:
+	if from.distance_to(to) > rng or from.distance_to(to) < 4.0:
 		return false
 	_ray.from = from
 	_ray.to = to
@@ -1572,16 +1611,26 @@ func _try_grapple_to_target() -> bool:
 		point = hit.position
 		if point.distance_to(to) > 3.5:
 			return false
-	skills.use("grapple")
-	_announce("grapple")
-	sm.go("grapple", {"point": point, "on_target": hit.is_empty()})
+	if use_hook:
+		# 사슬낫: 사슬을 걸어 날아간다 (스킬 없이, 따로 다시 쓰는 시간)
+		_hook_cd = float(hook.cooldown)
+		spend_stamina(float(hook.cost))
+		stats["hook"] = stats.get("hook", 0) + 1
+	else:
+		skills.use("grapple")
+		_announce("grapple")
+	sm.go("grapple", {"point": point, "on_target": hit.is_empty(), "hook": use_hook})
 	return true
 
 
 func _grapple_enter(d: Dictionary) -> void:
 	_grap_point = d.point
 	_grap_on_target = d.on_target
-	_rope.visible = true
+	_hooking = bool(d.get("hook", false))
+	_rope.visible = not _hooking
+	if _hooking:
+		_kill_chain()
+		_chain_fx = ChainFx.shoot(get_parent(), _chain_from(), target if _grap_on_target else _grap_point, 0.1, 3.0, 0.15)
 	rig.set_pose(MoveSet.BODY_POSES.climb, 12.0)
 	rig.glow(rig.blade_mat.emission, 0.0)
 	_play("grapple")
@@ -1606,13 +1655,16 @@ func _grapple_update(_delta: float) -> void:
 		_back_to_neutral()
 		sm.go("approach")
 		return
-	var v := to / d * float(CharacterBuild.SKILLS.grapple.speed) * 0.85
+	var v := to / d * (float(Weapons.get_weapon(weapon).hook.speed) if _hooking else float(CharacterBuild.SKILLS.grapple.speed)) * 0.85
 	_move = Vector3(v.x, 0, v.z)
 	velocity = v
 
 
 func _grapple_exit() -> void:
 	_rope.visible = false
+	if _hooking and is_instance_valid(_chain_fx):
+		_chain_fx.release()
+	_hooking = false
 
 
 func _update_rope() -> void:
@@ -2114,7 +2166,7 @@ func _fall_into_void() -> void:
 
 ## 맞은 결과에 따라 날려 보내기와 넘어짐을 붙인다 (_take_hit 은 그대로 두고 바깥에서)
 func _after_hit(result: String, info: Dictionary, dir: Vector3) -> void:
-	if dead or result != "hit":
+	if dead or result != "hit" or float(info.get("pull", 0.0)) > 0.0:
 		return
 	vkit.knock(VerticalKit.FLINCH_KNOCK_TIME)
 	var l := VerticalKit.launch_for(info)
@@ -2204,6 +2256,10 @@ func _try_special() -> bool:
 			ok = _dist < float(sp.reach) - 0.3
 		"storm":
 			ok = _dist > 2.0 and _dist < float(sp.reach) and _clear_line_to_target()
+		"yank":
+			ok = _dist > 2.6 and _dist < float(sp.reach) - 1.5 and _clear_line_to_target()
+		"volley":
+			ok = _dist > 4.0 and _dist < 30.0
 	if not ok or absf(_dy) > 1.2:
 		return false
 	gauge = 0.0
@@ -2216,8 +2272,11 @@ func _try_special() -> bool:
 
 func _special_strike(data: Dictionary) -> void:
 	match str(data.effect):
-		"storm":
+		"storm", "volley":
 			_hit_done = true
+		"yank":
+			_hit_done = true
+			_yank_throw(data)
 		"takedown":
 			rig.reach = 1.0
 		"shadow":
@@ -2369,13 +2428,22 @@ func _throw_projectiles(data: Dictionary, count: int, spread_deg: float, speed: 
 	var tt := from.distance_to(aim) / maxf(speed, 1.0)
 	aim += Vector3(target.velocity.x, 0, target.velocity.z) * tt * 0.55
 	var base_dir := (aim - from).normalized()
-	var dmg := float(data.damage)
+	var dmg := float(data.get("ai_damage", data.damage))
+	var lv := _shot_level()
+	if lv >= 0.0 and data.has("damage_max"):
+		dmg = lerpf(float(data.damage), float(data.damage_max), lv)   # 온라인: 상대가 실제로 당긴 만큼
 	var info := {"move": _attack, "damage": 0, "react": data.react, "guard": data.get("ai_guard", data.guard),
 			"pressure": build.guard_pressure() * Weapons.stat(weapon, "pressure"), "dir": data.get("dir", AttackDir.MID),
 			"push": float(data.get("push", 0.0)), "lift": float(data.get("lift", 2.0)), "power": vkit.powered()}
 	if uses_ammo:
 		info.ammo = true
 		info.falloff_w = weapon
+	var shot := str(Weapons.get_weapon(weapon).get("shot", ""))
+	if shot != "":
+		info.shot = shot
+	if lv >= 0.999 and data.has("damage_max"):
+		info.guard = "break"
+		info.react = data.get("react_full", info.react)
 	for i in count:
 		if only >= 0 and i != only:
 			continue
@@ -2405,7 +2473,9 @@ func _special_multi(data: Dictionary) -> void:
 		var i := _strike_i
 		_strike_i += 1
 		var last := i == count - 1
-		if data.effect == "storm":
+		if data.effect == "volley":
+			_fire_volley(data, i, count)
+		elif data.effect == "storm":
 			# 부채꼴 안에서 왼쪽 오른쪽을 오가며 한 장씩
 			var order := (i * 3) % count
 			_throw_projectiles(data, count, float(data.spread), float(data.speed), float(data.get("homing", 0.0)), order)
@@ -2423,6 +2493,11 @@ func _special_multi(data: Dictionary) -> void:
 # ---------------- 던지는 무기의 수 (수리검) ----------------
 
 ## 던질 수 있는 만큼 쓴다. 0 장이면 못 던진다. 돌려준 값만큼 던진다.
+## 차지(활 시위)를 얼마나 모았나. AI 는 정해 두지 않는다 (-1). 온라인 상대 몸은 받은 값 (NetDuelist)
+func _shot_level() -> float:
+	return -1.0
+
+
 func use_ammo(want: int) -> int:
 	if ammo_max <= 0:
 		return want
@@ -2451,3 +2526,134 @@ func _ammo_tick(delta: float) -> void:
 		_ammo_t = 0.0
 		ammo += 1
 		ammo_changed.emit(ammo, ammo_max)
+
+
+# ---------------- 사슬낫: 사슬 던지기, 끌려가기, 낚아채기 / 활: 유도 화살 ----------------
+
+var _hook_cd := 0.0
+var _hooking := false
+var _chain_fx: ChainFx
+var _pull_by: Node3D = null
+var _pull_t := 0.0
+var _pull_stop := 1.6
+var _yank_hit := false
+var _yank_miss := false
+var _yank_done := false
+var _yank_t := 0.0
+const PULL_SPEED := 17.0
+const PULL_TIME := 0.45
+
+
+func _chain_from() -> Node3D:
+	return rig.blade_tip_l if rig.blade_tip_l != null else rig.blade_tip
+
+
+func _kill_chain() -> void:
+	if is_instance_valid(_chain_fx):
+		_chain_fx.queue_free()
+	_chain_fx = null
+
+
+## 사슬을 상대 쪽으로 던지는 모습 (닿는 거리 안이면 상대에게, 아니면 앞으로)
+func _throw_chain_fx(reach: float, out_time: float, back_time: float) -> void:
+	if target == null:
+		return
+	var to: Variant = target if _dist <= reach + 0.3 else global_position + Vector3.UP * 1.3 - global_transform.basis.z * reach
+	_kill_chain()
+	_chain_fx = ChainFx.shoot(get_parent(), _chain_from(), to, minf(out_time, 0.14), out_time * 0.5, maxf(back_time, 0.12))
+
+
+## 사슬에 감겼다: 상대 앞까지 끌려간다
+func start_pull(by: Node3D, stop: float) -> void:
+	if by == null or not is_instance_valid(by):
+		return
+	_pull_by = by
+	_pull_stop = stop
+	_pull_t = PULL_TIME
+	if state in ["grapple", "zip", "hang", "climb"]:
+		_back_to_neutral()
+	_stagger(maxf(PULL_TIME, 0.5))
+
+
+func _pull_tick(delta: float) -> void:
+	_pull_t -= delta
+	if not is_instance_valid(_pull_by) or dead:
+		_pull_t = 0.0
+		return
+	var to := _pull_by.global_position - global_position
+	to.y = 0
+	if to.length() <= _pull_stop:
+		_pull_t = 0.0
+		_push = Vector3.ZERO
+		velocity.x *= 0.2
+		velocity.z *= 0.2
+		return
+	var v := to.normalized() * minf(PULL_SPEED, (to.length() - _pull_stop) / maxf(delta, 0.001))
+	_push = v
+	_move = Vector3.ZERO
+	velocity.x = v.x
+	velocity.z = v.z
+
+
+func is_pulled() -> bool:
+	return _pull_t > 0.0
+
+
+## 낚아채기: 사슬이 닿았는지 본다 (상대가 피하면 빗나간다)
+func _yank_throw(data: Dictionary) -> void:
+	var facing := -global_transform.basis.z
+	facing.y = 0
+	if _dist > float(data.reach) or absf(_dy) > 2.0 or facing.normalized().dot(_dir) < 0.8 or not _clear_line_to_target():
+		_yank_miss = true
+		return
+	var info := {"move": "special", "damage": int(round(float(data.damage) * build.damage_mult() * _damage_scale)),
+			"react": "stagger", "guard": "unblockable", "dir": data.dir, "pull": float(data.pull),
+			"pressure": build.guard_pressure() * 2.0, "power": vkit.powered()}
+	var r := target.receive_attack(info, self)
+	stats["res_" + r] = stats.get("res_" + r, 0) + 1
+	if r in ["hit", "guard_broken", "wrong_guard"]:
+		_yank_hit = true
+		_yank_t = 0.0
+		combat_event.emit("사슬에 걸렸다!", Color(1.0, 0.6, 0.35))
+	else:
+		_yank_miss = true
+
+
+## 끌어온 뒤 바로 벤다
+func _yank_update(data: Dictionary) -> void:
+	if not _yank_hit or _yank_done:
+		return
+	_yank_t += get_physics_process_delta_time()
+	if _yank_t < float(data.slash_at):
+		return
+	_yank_done = true
+	rig.set_pose(MoveSet.MOVES.slash3.body.strike, 40.0)
+	_play(_wsnd("swing_heavy"))
+	var info := {"move": "special", "damage": int(round(float(data.slash_damage) * build.damage_mult() * vkit.damage_mult() * _damage_scale)),
+			"react": "stagger", "guard": "unblockable", "dir": "side", "push": float(data.push), "lift": float(data.lift),
+			"pressure": build.guard_pressure() * 2.0, "power": vkit.powered()}
+	var r := target.receive_attack(info, self)
+	stats["res_" + r] = stats.get("res_" + r, 0) + 1
+	if r in ["hit", "guard_broken", "wrong_guard"]:
+		stats["yank"] = stats.get("yank", 0) + 1
+		Fx.impact(get_parent(), target.global_position + Vector3(0, 1.3, 0), _dir + Vector3.UP * 0.3, Color(0.75, 0.1, 0.08), 18)
+		Fx.hitstop(self, Weapons.hitstop_time(weapon, true) * 0.8)
+
+
+## 유도 화살 한 발: 하늘로 비스듬히 쏘아 올린다 (상대를 쫓아 휜다)
+func _fire_volley(data: Dictionary, i: int, count: int) -> void:
+	if target == null:
+		return
+	var fwd := -global_transform.basis.z
+	fwd.y = 0
+	fwd = fwd.normalized()
+	var near := Weapons.volley_near(global_position.distance_to(target.global_position))
+	var a := lerpf(-float(data.spread) * 0.5, float(data.spread) * 0.5, float(i) / float(maxi(count - 1, 1))) * near
+	var dir := (fwd.rotated(Vector3.UP, deg_to_rad(a)) + Vector3.UP * float(data.rise) * near).normalized()
+	var from := global_position + Vector3.UP * 1.5 + fwd * 0.4
+	var info := {"move": "special", "damage": int(round(float(data.damage) * build.damage_mult() * vkit.damage_mult() * _damage_scale)),
+			"react": data.react, "guard": data.guard, "dir": data.dir, "shot": "arrow",
+			"pressure": build.guard_pressure() * 2.0, "push": float(data.get("push", 0.0)), "lift": float(data.get("lift", 2.0)),
+			"power": vkit.powered()}
+	Projectile.launch(get_parent(), from, dir, float(data.speed), info, self, target, float(data.homing) / near)
+	_play("arrow_release", -3.0)

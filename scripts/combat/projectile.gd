@@ -50,7 +50,24 @@ static func launch(world: Node, from: Vector3, dir: Vector3, speed: float, hit_i
 	return p
 
 
+var _arrow := false            # 활의 화살 (돌지 않고 나는 쪽을 향한다)
+var _arrow_node: Node3D
+
+
 func _ready() -> void:
+	_arrow = str(info.get("shot", "")) == "arrow"
+	if _arrow:
+		_arrow_node = Weapons.build_arrow(self, Color(0.9, 0.35, 0.25))
+		_arrow_node.position = Vector3(0, 0, 0.38)   # 화살 가운데가 날아가는 점
+		if info.get("guard", "") == "break":
+			for m in _arrow_node.find_children("*", "MeshInstance3D", true, false):
+				var mm := (m as MeshInstance3D).material_override as StandardMaterial3D
+				if mm:
+					mm = mm.duplicate()
+					mm.emission_enabled = true
+					mm.emission = Color(1.0, 0.75, 0.35)
+					mm.emission_energy_multiplier = 0.9
+					m.material_override = mm
 	_model = MeshInstance3D.new()
 	_model.mesh = Weapons.shuriken_mesh()
 	var m := LowPoly.mat(Color(0.86, 0.88, 0.92), 0.35, 0.45)
@@ -59,6 +76,7 @@ func _ready() -> void:
 	m.emission_energy_multiplier = 0.6 if info.get("guard", "") == "break" else 0.15
 	_model.material_override = m
 	_model.scale = Vector3.ONE * 1.35
+	_model.visible = not _arrow
 	add_child(_model)
 	_ray.collision_mask = 1 | 2 | 4
 	_ray.hit_from_inside = false
@@ -80,7 +98,7 @@ func _make_tail() -> void:
 	var b := Node3D.new()
 	b.position = Vector3(0, -0.035, 0)
 	add_child(b)
-	_tail = SwingTrail.attach(null, get_parent(), a, b, "star_tail")
+	_tail = SwingTrail.attach(null, get_parent(), a, b, "arrow_tail" if _arrow else "star_tail")
 	_tail.auto_free = true
 	_tail.emitting = true
 
@@ -129,6 +147,12 @@ func _physics_process(delta: float) -> void:
 	var hit := get_world_3d().direct_space_state.intersect_ray(_ray)
 	if hit.is_empty():
 		global_position = to
+		if _arrow:
+			if _bounced:
+				rotate_object_local(Vector3.RIGHT, 14.0 * delta)   # 튕겨난 화살은 빙글빙글 떨어진다
+			else:
+				_face()
+			return
 		_model.rotate_object_local(Vector3.UP, SPIN * delta)
 		_face_keep_spin()
 		return
@@ -197,8 +221,8 @@ func _strike(body: Node3D, dir: Vector3) -> void:
 			_bounce(dir)
 		_:
 			Fx.impact(get_parent(), global_position, dir + Vector3.UP * 0.2, Color(0.75, 0.1, 0.08), 8)
-			Audio.play("shuriken_hit", global_position)
-			Fx.hitstop(get_parent(), Weapons.hitstop_time("shuriken", str(info.get("guard", "")) == "break"))
+			Audio.play("arrow_hit" if _arrow else "shuriken_hit", global_position)
+			Fx.hitstop(get_parent(), Weapons.hitstop_time("bow" if _arrow else "shuriken", str(info.get("guard", "")) == "break"))
 			queue_free()
 
 
@@ -235,6 +259,6 @@ func _stick(normal: Vector3) -> void:
 	if is_instance_valid(_tail):
 		_tail.emitting = false
 	_life = PICK_LIFE if info.get("ammo", false) else STUCK_LIFE
-	Audio.play("shuriken_stick", global_position, -4.0)
+	Audio.play("arrow_stick" if _arrow else "shuriken_stick", global_position, -4.0)
 	Fx.sparks(get_parent(), global_position, normal, 5, Color(1.0, 0.85, 0.5))
 	global_position += normal * 0.02

@@ -20,7 +20,7 @@ extends RefCounted
 ##   ai                  : AI 가 이 무기를 들었을 때의 버릇
 ##                         range 좋아하는 거리 배율, heavy/grab/thrust 그 행동을 고를 가능성 배율
 
-const ORDER := ["sword", "greatsword", "daggers", "spear", "staff", "shuriken", "fists"]
+const ORDER := ["sword", "greatsword", "daggers", "spear", "staff", "shuriken", "fists", "kusarigama", "bow"]
 
 ## 필살기 게이지: 이만큼 모이면 쓸 수 있다
 const GAUGE_MAX := 100.0
@@ -271,6 +271,84 @@ const WEAPONS := {
 		},
 		"ai": {"range": 0.7, "heavy": 0.8, "grab": 2.0, "thrust": 1.1, "overhead": 0.9},
 	},
+	"kusarigama": {
+		"name": "사슬낫", "desc": "낫과 사슬 끝 쇠뭉치. 중간 거리에서 사슬로 치고, Q 로 사슬을 던져 상대를 끌어온다. 공중에서 Q (또는 위를 보고 Q) 는 지붕·발판에 사슬을 걸어 날아간다",
+		"time": 0.96, "damage": 0.88, "cost": 0.95, "reach": 0.3, "lunge": 0.9,
+		"speed": 1.03, "block_cost": 1.15, "pressure": 0.95, "parry": 1.05, "armor": false,
+		# 사슬 걸기: 닿는 거리, 다시 쓰기까지 시간, 기력
+		"hook": {"range": 15.0, "cooldown": 2.4, "cost": 10.0, "speed": 19.0},
+		"moves": {
+			# chain = 사슬(쇠뭉치)을 내던지는 동작: 손에서 사슬이 뻗어 나간다
+			"slash3": {"name": "사슬 휘감기", "reach_add": 1.3, "chain": true},
+			"spin": {"name": "사슬 회오리", "finisher": "사슬 회오리", "reach_add": 1.5, "chain": true},
+			"thrust": {"name": "쇠뭉치 던지기", "reach_add": 2.4, "damage_mult": 0.8, "windup_mult": 1.2, "chain": true},
+			"thrust2": {"name": "쇠뭉치 찌르기", "reach_add": 1.6, "chain": true},
+			"pierce": {"reach_add": 1.4, "chain": true},
+			"charge": {"name": "사슬 돌려 치기", "reach_add": 1.4, "chain": true},
+			# Q = 사슬 던져 끌어오기: 멀리 닿고, 맞으면 상대를 내 앞으로 끌어온다 (막으면 안 끌려온다)
+			"heavy": {"name": "사슬 끌어오기", "windup": 0.3, "active": 0.16, "recover": 0.42, "ai_windup": 0.62, "ai_recover": 0.6,
+					"damage": 8, "cost": 14.0, "reach": 6.8, "lunge": 0.0, "dir": "mid", "react": "flinch",
+					"guard": "normal", "warn": "heavy", "next": "", "pull": 2.0, "chain": true,
+					"fp": {"windup": [Vector3(-12, 22, 6), Vector3(0.04, -0.02, 0.22)],
+							"strike": [Vector3(-25, -10, 0), Vector3(-0.18, 0.04, -0.4)]},
+					"body": {"windup": [Vector3(60, -60, 0), Vector3(0, 0, 0), -0.55, -0.05],
+							"strike": [Vector3(92, 10, 0), Vector3(0, 0, 0), 0.4, 0.3]}},
+		},
+		"special": {
+			"name": "낚아채기", "desc": "사슬을 던져 맞히면 상대를 눈앞까지 끌어와 바로 벤다. 막을 수 없다. 빗나가면 한동안 빈틈이 생긴다",
+			"effect": "yank", "dir": "mid", "cone": 0.94, "slash_at": 0.3,
+			"windup": 0.2, "active": 0.55, "recover": 0.35, "miss_recover": 1.0,
+			"ai_windup": 0.5, "ai_recover": 0.5, "ai_miss_recover": 1.1,
+			"damage": 8, "slash_damage": 24, "cost": 0.0, "reach": 11.0, "lunge": 0.0, "push": 5.0, "lift": 2.5,
+			"react": "stagger", "guard": "unblockable", "pull": 1.5, "next": "", "warn": "special",
+			"fp": {"windup": [Vector3(-12, 30, 8), Vector3(0.06, 0.0, 0.24)],
+					"strike": [Vector3(-30, -20, -30), Vector3(-0.2, 0.06, -0.42)]},
+			"body": {"windup": [Vector3(60, -70, 0), Vector3(0, 0, 0), -0.6, -0.05],
+					"strike": [Vector3(92, 10, 0), Vector3(0, 0, 0), 0.4, 0.3]},
+		},
+		"ai": {"range": 1.45, "heavy": 0.9, "grab": 0.8, "thrust": 2.0, "overhead": 0.8, "chain": 1.0},
+	},
+	"bow": {
+		"name": "활", "desc": "하나뿐인 원거리 무기. 왼클릭을 길게 눌러 시위를 당기면 오래 당길수록 세고 빠르다 (끝까지 당기면 막기를 깨뜨린다). Q 는 빠른 한 발. 화살 10발, 떨어진 것은 지나가며 줍는다. 붙으면 활로 후려치지만 약하다",
+		"ammo": 10, "ammo_regen": 2.6, "ammo_name": "화살", "shot": "arrow",
+		"time": 1.0, "damage": 0.68, "cost": 0.85, "reach": -0.25, "lunge": 0.8,
+		"speed": 1.0, "block_cost": 1.5, "pressure": 0.6, "parry": 0.85, "armor": false,
+		"moves": {
+			# Q = 빠른 한 발 (화살 하나)
+			"heavy": {"name": "속사", "windup": 0.16, "active": 0.06, "recover": 0.3, "ai_windup": 0.45, "ai_recover": 0.5,
+					"damage": 9, "cost": 5.0, "reach": 40.0, "lunge": 0.0, "dir": "mid", "react": "flinch",
+					"guard": "normal", "warn": "light", "next": "",
+					"projectile": {"count": 1, "spread": 0.0, "speed": 46.0, "homing": 1.2},
+					"fp": {"windup": [Vector3(0, 0, -6), Vector3(0.02, 0.0, 0.06)],
+							"strike": [Vector3(4, 0, -4), Vector3(0.0, 0.0, -0.03)]},
+					"body": {"windup": [Vector3(90, 0, 0), Vector3(0, 0, 0), -0.3, 0.0],
+							"strike": [Vector3(92, 0, 0), Vector3(0, 0, 0), -0.2, 0.05]}},
+			# 길게 눌러 시위 당기기: 오래 당길수록 세고 빠르다. 끝까지 당기면 막기를 깨고 크게 휘청이게 한다
+			"charge": {"name": "시위 당기기", "dir": "mid", "windup": 0.85, "active": 0.06, "recover": 0.3,
+					"ai_windup": 1.05, "ai_recover": 0.55, "damage": 10, "damage_max": 30, "ai_damage": 23,
+					"cost": 8.0, "lunge": 0.0, "reach": 40.0, "react": "flinch", "react_full": "stagger",
+					"ai_guard": "normal", "warn": "heavy",
+					"projectile": {"count": 1, "spread": 0.0, "speed": 36.0, "speed_max": 72.0, "homing": 0.6},
+					"fp": {"windup": [Vector3(0, 0, -8), Vector3(0.0, 0.02, 0.1)],
+							"strike": [Vector3(4, 0, -4), Vector3(0.0, 0.0, -0.03)]},
+					"body": {"windup": [Vector3(90, 0, 0), Vector3(0, 0, 0), -0.35, 0.0],
+							"strike": [Vector3(92, 0, 0), Vector3(0, 0, 0), -0.2, 0.05]}},
+			"grab": {"damage_mult": 1.3, "reach_add": 0.25},
+			"counter": {"damage_mult": 1.5},
+		},
+		"special": {
+			"name": "유도 화살", "desc": "하늘로 화살 다섯 발을 쏘아 올리면 상대를 쫓아 날아든다. 막으면 막기가 무너진다. 날아드는 순간 대시로 피하라",
+			"effect": "volley", "dir": "high", "count": 5, "spread": 46.0, "speed": 24.0, "homing": 4.2, "rise": 0.6,
+			"windup": 0.25, "active": 0.5, "recover": 0.4, "ai_windup": 0.55, "ai_recover": 0.6,
+			"damage": 8, "cost": 0.0, "reach": 40.0, "lunge": 0.0, "push": 1.5, "lift": 2.0,
+			"react": "flinch", "guard": "break", "next": "", "warn": "special",
+			"fp": {"windup": [Vector3(30, 0, -10), Vector3(0.02, 0.1, 0.1)],
+					"strike": [Vector3(40, 0, -6), Vector3(0.0, 0.12, -0.03)]},
+			"body": {"windup": [Vector3(140, 0, 0), Vector3(0, 0, 0), -0.3, -0.15],
+					"strike": [Vector3(150, 0, 0), Vector3(0, 0, 0), -0.2, -0.15]},
+		},
+		"ai": {"range": 2.0, "heavy": 0.5, "grab": 0.3, "thrust": 1.0, "overhead": 1.0, "throw": 1.5, "kite": 1.0},
+	},
 }
 
 ## 무기 + 동작 → 실제로 쓸 값. 한 번 만든 것은 기억해 둔다.
@@ -284,6 +362,11 @@ static func valid(weapon: String) -> String:
 ## 던지는 무기가 들고 있을 수 있는 수 (0 이면 던지는 무기가 아니다)
 static func ammo_max(weapon: String) -> int:
 	return int(get_weapon(weapon).get("ammo", 0))
+
+
+## 던지는 것의 이름 (화면 글)
+static func ammo_name(weapon: String) -> String:
+	return str(get_weapon(weapon).get("ammo_name", "수리검"))
 
 
 ## 날아간 거리에 따른 피해 배율
@@ -385,7 +468,7 @@ static func ai(weapon: String, key: String) -> float:
 
 ## 맞는 순간 멈춤(히트스톱) 길이 배율. 무거운 무기일수록 오래 멈춘다 (기본 0.045초, 큰 타격 0.075초)
 const HITSTOP := {"sword": 1.0, "greatsword": 1.55, "daggers": 0.7, "spear": 1.0, "staff": 1.15,
-		"shuriken": 0.6, "fists": 0.85}
+		"shuriken": 0.6, "fists": 0.85, "kusarigama": 0.95, "bow": 0.7}
 
 static func hitstop_time(weapon: String, big: bool) -> float:
 	return (0.075 if big else 0.045) * float(HITSTOP.get(weapon, 1.0))
@@ -418,6 +501,7 @@ static func build_model(parent: Node3D, weapon: String, left_hand := false, opts
 	var tip_y := 0.6
 	var blade_len := 0.7
 	var glow_mat := steel
+	var bow_parts := {}
 	match weapon:
 		"sword":
 			# 감개를 감은 손잡이, 보석 박힌 폼멜, 끝이 휜 코등이, 홈이 파인 날
@@ -528,6 +612,90 @@ static func build_model(parent: Node3D, weapon: String, left_hand := false, opts
 			LowPoly.part(root, LowPoly.cyl(0.024, 0.024, 0.015, 6), accent, Vector3(0, 0.02, 0))
 			tip_y = 0.19
 			blade_len = 0.2
+		"kusarigama":
+			# 낫: 감개를 감은 나무 자루 위에 옆으로 휜 날. 자루 끝 고리에서 사슬이 늘어진다 (쇠뭉치는 왼손)
+			LowPoly.part(root, LowPoly.cyl(0.02, 0.023, 0.36, 7), wood, Vector3(0, 0.08, 0))
+			for y in [-0.04, 0.04, 0.12]:
+				LowPoly.part(root, LowPoly.cyl(0.025, 0.025, 0.022, 7), accent, Vector3(0, y, 0))
+			LowPoly.part(root, LowPoly.cyl(0.026, 0.022, 0.05, 7), dark, Vector3(0, 0.27, 0))
+			LowPoly.part(root, LowPoly.cyl(0.018, 0.026, 0.03, 7), brass, Vector3(0, -0.115, 0))
+			LowPoly.part(root, LowPoly.sphere(0.012, 6, 3), gem, Vector3(0, 0.27, 0.025))
+			# 날은 자루 끝에서 옆(-X)으로 뻗어 아래로 휜다 (YZ 평면에 그린 뒤 돌려 붙인다)
+			var bl := Node3D.new()
+			bl.rotation_degrees = Vector3(0, 90, 0)
+			root.add_child(bl)
+			var pts := [Vector3(0, 0.27, 0.01), Vector3(0, 0.285, -0.08), Vector3(0, 0.28, -0.17),
+					Vector3(0, 0.25, -0.25), Vector3(0, 0.2, -0.31), Vector3(0, 0.14, -0.335)]
+			for i in pts.size() - 1:
+				var a: Vector3 = pts[i]
+				var b: Vector3 = pts[i + 1]
+				var k := float(i) / float(pts.size() - 2)
+				var w := lerpf(0.06, 0.02, k)
+				_seg(bl, a, b, Vector3(0.012, w, 0.0), steel, Vector3(0, w * 0.15, 0))
+				# 안쪽(아래)으로 밝은 날
+				_seg(bl, a, b, Vector3(0.007, w * 0.3, 0.0), edge, Vector3(0, -w * 0.45, 0))
+			LowPoly.part(bl, LowPoly.prism(Vector3(0.012, 0.05, 0.02)), steel, Vector3(0, 0.12, -0.345), Vector3(90, 0, 180))
+			# 자루 끝 고리와 늘어진 사슬 몇 마디
+			var ring := MeshInstance3D.new()
+			ring.mesh = chain_link_mesh()
+			ring.material_override = dark
+			ring.position = Vector3(0, -0.145, 0)
+			ring.scale = Vector3.ONE * 1.3
+			root.add_child(ring)
+			for i in 4:
+				var lk := MeshInstance3D.new()
+				lk.mesh = chain_link_mesh()
+				lk.material_override = steel
+				lk.position = Vector3(0, -0.175 - i * 0.026, 0.0)
+				lk.rotation_degrees = Vector3(0, 90 * (i % 2), 0)
+				root.add_child(lk)
+			tip_y = 0.24
+			blade_len = 0.34
+		"bow":
+			# 활: 가운데를 쥐고 두 활대가 위아래로 휘어 뻗는다. 앞(-Z)으로 불룩하고 시위는 뒤(+Z)
+			var limb := LowPoly.mat(Color(0.32, 0.2, 0.12), 0.6)
+			var horn := LowPoly.mat(Color(0.12, 0.1, 0.09), 0.5, 0.2)
+			var prof := []
+			for i in 8:
+				var t := float(i) / 7.0
+				# 가운데가 앞으로, 끝은 시위 쪽으로 돌아오다 마지막에 살짝 앞으로 젖혀진다 (반곡궁)
+				var z := -0.075 + 0.085 * t * t - (0.05 * pow(maxf(t - 0.72, 0.0) / 0.28, 2.0))
+				prof.append(Vector2(0.075 + t * 0.55, z))
+			for sgn in [1.0, -1.0]:
+				for i in prof.size() - 1:
+					var p0: Vector2 = prof[i]
+					var p1: Vector2 = prof[i + 1]
+					var k := float(i) / float(prof.size() - 2)
+					_seg(root, Vector3(0, p0.x * sgn, p0.y), Vector3(0, p1.x * sgn, p1.y),
+							Vector3(lerpf(0.036, 0.018, k), 0.0, lerpf(0.022, 0.014, k)), horn if i >= prof.size() - 2 else limb)
+				# 활대 가운데 띠 (포인트 색)
+				LowPoly.part(root, LowPoly.box(Vector3(0.04, 0.03, 0.026)), accent, Vector3(0, 0.25 * sgn, -0.066))
+			# 손잡이
+			LowPoly.part(root, LowPoly.cyl(0.022, 0.022, 0.16, 7), leather, Vector3(0, 0, -0.075))
+			LowPoly.part(root, LowPoly.box(Vector3(0.03, 0.03, 0.03)), brass, Vector3(0.022, 0.085, -0.075))
+			LowPoly.part(root, LowPoly.sphere(0.012, 6, 3), gem, Vector3(0, 0.0, -0.1))
+			var top3 := Vector3(0, (prof[7] as Vector2).x, (prof[7] as Vector2).y)
+			var bot3 := Vector3(0, -top3.y, top3.z)
+			var smat := LowPoly.mat(Color(0.9, 0.86, 0.74), 0.8)
+			var s1 := MeshInstance3D.new()
+			s1.mesh = LowPoly.box(Vector3(0.005, 0.005, 1.0))
+			s1.material_override = smat
+			root.add_child(s1)
+			var s2 := MeshInstance3D.new()
+			s2.mesh = s1.mesh
+			s2.material_override = smat
+			root.add_child(s2)
+			var nock := Node3D.new()
+			root.add_child(nock)
+			var arrow := build_arrow(nock, accent_c)
+			arrow.position = Vector3(0, 0, -0.03)
+			bow_parts = {"top": top3, "bot": bot3, "s1": s1, "s2": s2, "nock": nock, "arrow": arrow, "rest_z": top3.z}
+			glow_mat = limb
+			limb.emission_enabled = true
+			limb.emission = Color(1.0, 0.72, 0.3)
+			limb.emission_energy_multiplier = 0.0
+			tip_y = top3.y
+			blade_len = 0.6
 		"fists":
 			# 붕대를 감은 주먹. 앞(-Z)이 주먹 머리. 손잡이 기준점 = 손목
 			var skin := LowPoly.mat(opts.get("skin", Color(0.86, 0.66, 0.5)), 0.7)
@@ -544,7 +712,9 @@ static func build_model(parent: Node3D, weapon: String, left_hand := false, opts
 		grip2 = Node3D.new()
 		grip2.position = Vector3(0, float(GRIP2[weapon]), 0)
 		root.add_child(grip2)
-	if opts.has("glove") and weapon != "fists":
+	if opts.has("glove") and weapon == "bow":
+		_bow_hand(root, opts.glove, opts.get("sleeve", leather))
+	elif opts.has("glove") and weapon != "fists":
 		_grip_hand(root, 0.0, opts.glove, opts.get("sleeve", leather))
 		if grip2 != null:
 			_grip_hand(root, float(GRIP2[weapon]) + (0.0 if weapon == "greatsword" else 0.0), opts.glove, null)
@@ -552,8 +722,14 @@ static func build_model(parent: Node3D, weapon: String, left_hand := false, opts
 		root.scale = Vector3(-1, 1, 1)
 	var tip := Node3D.new()
 	tip.position = Vector3(0, tip_y, 0) if weapon != "fists" else Vector3(0, 0, -0.1)
+	if weapon == "kusarigama":
+		tip.position = Vector3(-0.3, 0.17, 0)   # 낫 날 끝
 	root.add_child(tip)
-	return {"root": root, "tip": tip, "mat": glow_mat, "len": blade_len, "grip2": grip2}
+	var out := {"root": root, "tip": tip, "mat": glow_mat, "len": blade_len, "grip2": grip2}
+	if not bow_parts.is_empty():
+		out.bow = bow_parts
+		set_bow_draw(out, 0.0)
+	return out
 
 
 ## 1인칭 손 재질: 옷차림(BodyRig.OUTFIT)에 맞춘 장갑, 소매, 그리고 맨몸 발차기 다리의 신발/바지
@@ -593,6 +769,23 @@ static func _grip_hand(root: Node3D, y: float, glove: Material, sleeve: Variant)
 	if sleeve != null:
 		LowPoly.part(h, LowPoly.cyl(0.05, 0.045, 0.06, 7), glove, Vector3(0.0, -0.06, 0.04), Vector3(-20, 0, 0))
 		LowPoly.part(h, LowPoly.cyl(0.058, 0.052, 0.22, 7), sleeve, Vector3(0.0, -0.18, 0.08), Vector3(-20, 0, 0))
+
+
+## 1인칭 활 쥔 왼손: 손잡이를 감아쥐고, 팔뚝은 화면 왼쪽 아래(나)로 빠진다
+static func _bow_hand(root: Node3D, glove: Material, sleeve: Material) -> void:
+	var h := Node3D.new()
+	h.position = Vector3(0, 0, -0.075)
+	root.add_child(h)
+	LowPoly.part(h, LowPoly.box(Vector3(0.07, 0.095, 0.06)), glove, Vector3(-0.012, 0.0, 0.03))
+	for i in 4:
+		LowPoly.part(h, LowPoly.box(Vector3(0.06, 0.021, 0.028)), glove, Vector3(0.012, 0.034 - i * 0.023, -0.03))
+	LowPoly.part(h, LowPoly.box(Vector3(0.03, 0.045, 0.028)), glove, Vector3(0.03, 0.05, 0.0), Vector3(0, 0, -25))
+	# 팔뚝: 손에서 뒤(+Z)·아래·왼쪽으로
+	var axis := Vector3(-0.8, -0.45, 0.4).normalized()
+	var arm := LowPoly.part(h, LowPoly.cyl(0.05, 0.044, 0.34, 7), sleeve, Vector3(-0.012, 0.0, 0.03) + axis * 0.2)
+	arm.basis = Basis(Quaternion(Vector3.UP, axis))
+	var cuff := LowPoly.part(h, LowPoly.cyl(0.048, 0.046, 0.05, 7), glove, Vector3(-0.012, 0.0, 0.03) + axis * 0.05)
+	cuff.basis = Basis(Quaternion(Vector3.UP, axis))
 
 
 ## 붕대 감은 주먹 (앞 = -Z). 손목에서 팔뚝이 뒤(+Z)로 이어진다
@@ -637,3 +830,103 @@ static func shuriken_mesh() -> ArrayMesh:
 				st.add_vertex(v)
 	_star_mesh = st.commit()
 	return _star_mesh
+
+
+## YZ 평면에서 두 점 사이를 잇는 길쭉한 상자 하나. off.y: 곡선 안쪽/바깥쪽으로 조금 옮기기
+static func _seg(root: Node3D, a: Vector3, b: Vector3, size: Vector3, m: Material, off := Vector3.ZERO) -> void:
+	var d := b - a
+	var l := d.length()
+	# 길이 방향이 Y. 옆 두께는 size.x, 앞뒤(곡선 안쪽 바깥쪽) 폭은 size.y (없으면 size.z)
+	var sz := Vector3(size.x, l + 0.004, size.y if size.y > 0.0 else size.z)
+	var ang := rad_to_deg(atan2(d.z, d.y))
+	var c := (a + b) * 0.5 + Basis.from_euler(Vector3(deg_to_rad(ang), 0, 0)) * Vector3(off.x, off.z, off.y)
+	LowPoly.part(root, LowPoly.box(sz), m, c, Vector3(ang, 0, 0))
+
+
+## 활 시위를 당긴 정도 (0 = 놓음, 1 = 끝까지). 시위 두 줄과 화살 끝(오늬)을 옮긴다
+static func set_bow_draw(model: Dictionary, amt: float, nocked := true) -> void:
+	if not model.has("bow"):
+		return
+	var bp: Dictionary = model.bow
+	var nock: Node3D = bp.nock
+	nock.position = Vector3(0, 0, float(bp.rest_z) + 0.005 + amt * 0.5)
+	(bp.arrow as Node3D).visible = nocked
+	for pair in [[bp.s1, bp.top], [bp.s2, bp.bot]]:
+		var s: MeshInstance3D = pair[0]
+		var e: Vector3 = pair[1]
+		var d := nock.position - e
+		var l := maxf(d.length(), 0.01)
+		s.transform = Transform3D(Basis.looking_at(d / l, Vector3.RIGHT), (e + nock.position) * 0.5)
+		s.scale = Vector3(1, 1, l)
+
+
+## 유도 화살: 상대가 가까우면 덜 퍼지고 덜 솟고 더 세게 꺾여 날아든다 (가까운 상대 머리 위로 넘어가지 않게).
+## 퍼짐·솟음에 곱하고, 유도 세기는 이 값으로 나눈다
+static func volley_near(dist: float) -> float:
+	return clampf(dist / 10.0, 0.3, 1.0)
+
+
+## 화살 하나 (앞 = -Z, 길이 0.78). 날아가는 화살과 시위에 건 화살이 같이 쓴다
+static func build_arrow(parent: Node3D, accent_c: Color) -> Node3D:
+	var a := Node3D.new()
+	parent.add_child(a)
+	var shaft := LowPoly.mat(Color(0.62, 0.46, 0.28), 0.7)
+	var head := LowPoly.mat(Color(0.72, 0.75, 0.8), 0.25, 0.85)
+	var fl := LowPoly.mat(accent_c.lightened(0.15), 0.85)
+	LowPoly.part(a, LowPoly.cyl(0.0055, 0.0055, 0.74, 5), shaft, Vector3(0, 0, -0.37), Vector3(90, 0, 0))
+	LowPoly.part(a, LowPoly.prism(Vector3(0.03, 0.07, 0.006)), head, Vector3(0, 0, -0.77), Vector3(-90, 0, 0))
+	LowPoly.part(a, LowPoly.cyl(0.008, 0.006, 0.02, 5), head, Vector3(0, 0, -0.735), Vector3(90, 0, 0))
+	for i in 3:
+		var f := LowPoly.part(a, LowPoly.box(Vector3(0.002, 0.026, 0.1)), fl, Vector3(0, 0, -0.07))
+		f.rotation_degrees = Vector3(0, 0, 120.0 * i)
+		f.position += f.transform.basis * Vector3(0, 0.014, 0)
+	LowPoly.part(a, LowPoly.cyl(0.007, 0.007, 0.012, 5), LowPoly.mat(Color(0.15, 0.12, 0.1), 0.7), Vector3(0, 0, -0.006), Vector3(90, 0, 0))
+	return a
+
+
+## 쇠뭉치 (사슬낫 왼손). 사슬 몇 마디가 위로 이어진다
+static func build_weight(parent: Node3D, accent_c: Color) -> Node3D:
+	var w := Node3D.new()
+	parent.add_child(w)
+	var iron := LowPoly.mat(Color(0.2, 0.21, 0.24), 0.45, 0.75)
+	var steel := LowPoly.mat(Color(0.7, 0.73, 0.78), 0.3, 0.85)
+	LowPoly.part(w, LowPoly.cyl(0.03, 0.03, 0.07, 8), iron, Vector3(0, 0, 0))
+	LowPoly.part(w, LowPoly.cyl(0.0, 0.03, 0.025, 8), iron, Vector3(0, 0.047, 0))
+	LowPoly.part(w, LowPoly.cyl(0.03, 0.0, 0.025, 8), iron, Vector3(0, -0.047, 0))
+	LowPoly.part(w, LowPoly.cyl(0.032, 0.032, 0.014, 8), LowPoly.mat(accent_c, 0.7), Vector3(0, 0, 0))
+	for i in 5:
+		var lk := MeshInstance3D.new()
+		lk.mesh = chain_link_mesh()
+		lk.material_override = steel
+		lk.position = Vector3(0, 0.075 + i * 0.026, 0)
+		lk.rotation_degrees = Vector3(0, 90 * (i % 2), 0)
+		w.add_child(lk)
+	return w
+
+
+## 사슬 고리 한 마디 (세로로 긴 고리, 높이 약 0.032)
+static var _link_mesh: Mesh = null
+
+static func chain_link_mesh() -> Mesh:
+	if _link_mesh != null:
+		return _link_mesh
+	var t := TorusMesh.new()
+	t.inner_radius = 0.007
+	t.outer_radius = 0.0115
+	t.rings = 8
+	t.ring_segments = 5
+	# 세로로 세우고 길쭉하게 (Y 방향 고리)
+	var st := SurfaceTool.new()
+	st.create_from(t, 0)
+	var arr := st.commit_to_arrays()
+	var v: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+	var n: PackedVector3Array = arr[Mesh.ARRAY_NORMAL]
+	for i in v.size():
+		v[i] = Vector3(v[i].x, v[i].z * 1.45, v[i].y)
+		n[i] = Vector3(n[i].x, n[i].z / 1.45, n[i].y).normalized()
+	arr[Mesh.ARRAY_VERTEX] = v
+	arr[Mesh.ARRAY_NORMAL] = n
+	var am := ArrayMesh.new()
+	am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+	_link_mesh = am
+	return am

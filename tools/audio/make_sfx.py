@@ -118,6 +118,10 @@ WEAPONS = {
     "shuriken": {"swing": (0.13, 1900, 6200, 2600, 1.8), "clash": (3300, [1, 2.71, 4.4], [26, 34, 44], 0.3)},
     # 맨몸: 주먹이 바람을 가르는 '훅'. 막으면 팔뚝에 '퍽'
     "fists": {"swing": (0.15, 450, 1700, 650, 0.9), "clash": (0, [], [], 0.2)},
+    # 사슬낫: 낫이 가르는 '쉭' + 사슬이 '차르륵'. 부딪히면 쇠가 '챙'
+    "kusarigama": {"swing": (0.24, 900, 3600, 1400, 1.5), "clash": (1750, [1, 2.52, 4.0, 5.7], [10, 14, 20, 28], 0.6)},
+    # 활: 나무 활대로 후려치는 '휙'. 막히면 나무가 '탁'
+    "bow": {"swing": (0.2, 500, 1800, 700, 1.1), "clash": (560, [1, 2.7, 4.3], [38, 48, 66], 0.22)},
 }
 
 
@@ -144,6 +148,11 @@ def make_swing(w, heavy):
         if w == "fists":
             # 옷자락이 펄럭이는 소리 + 짧은 숨
             x = mix(x, bp(noise(dd, rng), 300, 1400) * bell(dd, 0.3, 3) * 0.35)
+        if w == "kusarigama":
+            # 사슬 고리가 서로 부딪히는 '차르륵'
+            rattle = mix(*(at(modal(0.05, [3800 * r_ + 0, 6100 * r_], [60, 80], [0.5, 0.25], rng), j * 0.022)
+                           for j, r_ in enumerate(rng.uniform(0.85, 1.2, 8))))
+            x = mix(x, at(rattle * 0.5, dd * 0.15))
         if w == "daggers" and i == 2:
             # 두 손이 연달아: 휙휙
             x = mix(x, at(whoosh(rng, dd * 0.9, f0 * 1.1, f1 * 1.1, f2, q), dd * 0.45) * 0.8)
@@ -157,7 +166,7 @@ def make_clash(w):
     base, ratios, decays, d = WEAPONS[w]["clash"]
 
     def fn(rng, i):
-        if w == "staff":
+        if w in ("staff", "bow"):
             f = base * rng.uniform(0.92, 1.08)
             wood = modal(0.25, [f, f * 2.6, f * 4.1, f * 6.3], [40, 50, 70, 90], [1, 0.6, 0.35, 0.2], rng)
             return reverb(mix(wood * 1.5, crack(rng, 0.03, 1500, 150) * 0.8, body_thump(rng, 0.15, 220, 90, 35, 25) * 0.4), 0.5, 0.1, rng)
@@ -198,6 +207,9 @@ def make_hit(w):
             # 주먹이 꽂히는 둔탁한 '퍽' + 살갗 치는 '찰싹'
             x = drive(body_thump(rng, 0.3, 160, 45, 24, 12) * 1.3, 2.0)
             x = mix(x, bp(noise(0.05, rng), 1200, 6000) * expenv(0.05, 70) * 0.9, crack(rng, 0.03, 2200, 160) * 0.4)
+        elif w == "bow":
+            x = body_thump(rng, 0.22, 190, 60, 30, 18) * 0.9
+            x = mix(x, modal(0.1, [560 * rng.uniform(0.9, 1.1), 1500], [50, 65], [0.6, 0.3], rng), crack(rng, 0.03, 1900, 130) * 0.5)
         elif w == "spear":
             x = body_thump(rng, 0.26, 200, 60, 30, 16)
             x = mix(x, modal(0.1, [380, 980], [50, 60], [0.6, 0.3], rng), bp(noise(0.1, rng), 2500, 7000) * expenv(0.1, 40) * 0.6)
@@ -330,6 +342,33 @@ def build():
         dust = at(lp(noise(0.5, r), 2200) * expenv(0.5, 10) * 0.7, 0.37)
         return reverb(mix(grab, swing, slam, dust), 1.0, 0.2, r)
     add("sp_takedown", takedown, 1, vol=1.0)
+
+    # 사슬낫 낚아채기: 사슬이 '촤라락' 뻗어 나갔다가 '척' 감기고, 낫이 '쉭'
+    def yank(r, i):
+        out = svf(noise(0.3, r), np.geomspace(1200, 7000, n_of(0.3)), 2.2) * bell(0.3, 0.3, 1.2) * 0.6
+        links = mix(*(at(modal(0.05, [3600 * r.uniform(0.85, 1.2), 5900], [60, 80], [0.5, 0.25], r), 0.02 + j * 0.018) for j in range(12)))
+        catch = at(mix(body_thump(r, 0.25, 180, 70, 30, 20) * 0.8, crack(r, 0.03, 2600, 140) * 0.6), 0.16)
+        slash = at(whoosh(r, 0.22, 900, 4000, 1500, 1.5, 0.45) * 0.9, 0.3)
+        return reverb(mix(out, links * 0.6, catch, slash), 0.8, 0.2, r)
+    add("sp_yank", yank, 1, vol=0.0)
+
+    # 활: 시위를 놓는 '퉁', 박히는 '탁', 맞는 '퍽', 유도 화살은 하늘로 '슈슈슉'
+    def release(r, i):
+        f = 140 * r.uniform(0.9, 1.1)
+        twang = modal(0.35, [f, f * 2.0, f * 3.0], [14, 20, 28], [1, 0.4, 0.2], r)
+        air = whoosh(r, 0.16, 1500, 5000, 2600, 1.8, 0.25) * 0.5
+        return mix(twang * 0.9, air, crack(r, 0.02, 1400, 200) * 0.3)
+    add("arrow_release", release, 3, vol=-4.0)
+    add("arrow_stick", lambda r, i: mix(modal(0.25, [260 * r.uniform(0.9, 1.1), 640, 1100], [18, 26, 34], [0.8, 0.4, 0.2], r),
+                                         crack(r, 0.02, 2400, 220) * 0.7), 2, vol=-5.0)
+    add("arrow_hit", lambda r, i: reverb(mix(body_thump(r, 0.22, 240, 80, 38, 24) * 0.9, crack(r, 0.03, 3000, 200) * 0.7,
+                                             bp(noise(0.05, r), 2000, 6000) * expenv(0.05, 60) * 0.4), 0.3, 0.06, r), 2, vol=-2.0)
+
+    def volley(r, i):
+        parts = [at(release(r, j) * 0.6, j * 0.1) for j in range(5)]
+        parts.append(svf(noise(0.9, r), np.geomspace(600, 7000, n_of(0.9)), 2.0) * bell(0.9, 0.4, 1.2) * 0.45)
+        return reverb(mix(*parts), 1.2, 0.3, r)
+    add("sp_volley", volley, 1, vol=-1.0)
 
     # 수리검: 던질 때 '휘리릭' (빙글빙글 도는 소리), 꽂힐 때 '탁', 맞을 때 '퍽'
     def sh_throw(r, i):

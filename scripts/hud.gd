@@ -28,6 +28,7 @@ var _ult: UltMeter
 var _gauge_label: Label
 var _gauge_ready := false
 var _ammo_label: Label
+var _ammo_name := "수리검"
 var _enemy_gauge: HudBar
 var _hp_bar: HudBar
 var _hp_num: Label
@@ -1245,7 +1246,7 @@ func set_gauge(value: float, max_value: float) -> void:
 
 func set_ammo(value: int, max_value: int) -> void:
 	_ammo_label.visible = max_value > 0
-	_ammo_label.text = "수리검  %s" % ("◆".repeat(value) + "◇".repeat(maxi(max_value - value, 0)))
+	_ammo_label.text = "%s  %s" % [_ammo_name, "◆".repeat(value) + "◇".repeat(maxi(max_value - value, 0))]
 	_ammo_label.modulate = Color(1, 1, 1) if value > 0 else Color(1.0, 0.5, 0.4)
 
 
@@ -1309,6 +1310,7 @@ func set_player(p: Player) -> void:
 	set_player_hp(p.hp, p.max_hp)
 	set_gauge(p.gauge, Weapons.GAUGE_MAX)
 	p.gauge_changed.connect(set_gauge)
+	_ammo_name = Weapons.ammo_name(p.weapon)
 	p.ammo_changed.connect(set_ammo)
 	set_ammo(p.ammo, p.ammo_max)
 	set_player_slots()
