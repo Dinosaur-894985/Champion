@@ -18,7 +18,7 @@ const STEPS := [
 	{"id": "jump", "title": "점프", "goal": 2,
 		"text": "{jump} 로 점프해요. 벽을 보고 {move_forward} + {jump} 를 누르면 벽을 타고 오를 수도 있어요."},
 	{"id": "sprint", "title": "달리기", "goal": 2,
-		"text": "{sprint} 를 누른 채 움직여 보세요. 누르고 있을수록 점점 빨라져요.\n달리면 기력(아래 노란 막대)이 줄어요."},
+		"text": "{move_forward} 로 앞으로 계속 가 보세요. 가다 보면 저절로 점점 빨라져 달려요.\n옆이나 뒤로는 걸어요."},
 	{"id": "dodge", "title": "피하기", "goal": 3,
 		"text": "{move_left} / {move_right} / {move_back} 를 빠르게 두 번 누르면 그쪽으로 휙 피해요.\n피하는 순간에는 공격에 맞지 않아요."},
 	{"id": "combo", "title": "베기와 연속기", "goal": 2,
@@ -293,10 +293,9 @@ func _step_text() -> String:
 ## 키로 쓰는 내 스킬 [[칸 번호, 스킬], ...]
 func _active_skills() -> Array:
 	var out := []
-	for i in player.build.skills.size():
-		var s: String = player.build.skills[i]
-		if CharacterBuild.SKILLS[s].active:
-			out.append([i, s])
+	var act := player.build.active_skills()
+	for i in act.size():
+		out.append([i, act[i]])
 	return out
 
 

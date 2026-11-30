@@ -247,6 +247,20 @@ func toggle_skill(skill: String) -> bool:
 	return true
 
 
+## 키로 쓰는 스킬만, 고른 순서대로. 첫째가 스킬 1 키(Q), 둘째가 스킬 2 키(E). 자동 스킬은 키를 차지하지 않는다.
+func active_skills() -> Array:
+	var out := []
+	for s in skills:
+		if bool(SKILLS[s].active):
+			out.append(s)
+	return out
+
+
+## 이 스킬을 누를 키 칸 (0 = 스킬 1, 1 = 스킬 2). 자동 스킬이면 -1
+func key_slot(skill: String) -> int:
+	return active_skills().find(skill)
+
+
 func has(skill: String) -> bool:
 	return skill in skills
 

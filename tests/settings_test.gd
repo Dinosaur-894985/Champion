@@ -51,7 +51,7 @@ func _check_keys() -> void:
 	# 앞으로(W, ↑) 중 ↑ 를 점프로: 앞으로는 W 만 남는다
 	GameSettings.rebind("jump", "key:%d" % KEY_UP)
 	_check("보조 키만 가져감", _has("move_forward", KEY_W) and not _has("move_forward", KEY_UP) and _has("jump", KEY_UP))
-	_check("휠은 누르는 행동에 못 씀", GameSettings.reject_reason("sprint", "mouse:%d" % MOUSE_BUTTON_WHEEL_UP) != ""
+	_check("휠은 누르는 행동에 못 씀", GameSettings.reject_reason("block", "mouse:%d" % MOUSE_BUTTON_WHEEL_UP) != ""
 		and GameSettings.reject_reason("skill1", "mouse:%d" % MOUSE_BUTTON_WHEEL_UP) == "")
 	var esc := InputEventKey.new()
 	esc.physical_keycode = KEY_ESCAPE

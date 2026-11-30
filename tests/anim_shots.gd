@@ -85,12 +85,10 @@ func _process(_d: float) -> bool:
 		70:
 			_shot("1_rest")
 			Input.action_press("move_forward")
-			Input.action_press("sprint")
 			p.global_position = Vector3(0, 0.1, 9.0)
 		112:
 			_shot("2_run")
 			Input.action_release("move_forward")
-			Input.action_release("sprint")
 		140:
 			p.velocity = Vector3.ZERO
 			p.global_position = Vector3(0, 0.1, 6.0)

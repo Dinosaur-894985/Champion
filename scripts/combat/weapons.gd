@@ -181,7 +181,7 @@ const WEAPONS := {
 		"ai": {"range": 1.2, "heavy": 1.2, "grab": 0.6, "thrust": 1.4, "overhead": 1.0},
 	},
 	"shuriken": {
-		"name": "수리검", "desc": "Q 로 던지고, 길게 누르면 세 장을 부채꼴로 던진다. 6장까지 들고, 떨어진 것을 주우면 다시 찬다. 멀리 갈수록 약해진다. 붙으면 손에 쥔 칼날로 벤다",
+		"name": "수리검", "desc": "{heavy_attack} 로 던지고, 길게 누르면 세 장을 부채꼴로 던진다. 6장까지 들고, 떨어진 것을 주우면 다시 찬다. 멀리 갈수록 약해진다. 붙으면 손에 쥔 칼날로 벤다",
 		# 들고 있는 수리검 수. 다 던지면 떨어진 것을 줍거나(가까이 지나가기) 천천히 다시 찬다
 		"ammo": 6, "ammo_regen": 4.0,
 		# 멀리서 맞으면 약해진다: falloff[0] m 까지는 그대로, falloff[1] m 에서 falloff[2] 배
@@ -189,7 +189,7 @@ const WEAPONS := {
 		"time": 0.78, "damage": 0.74, "cost": 0.72, "reach": -0.45, "lunge": 1.15,
 		"speed": 1.06, "block_cost": 1.3, "pressure": 0.75, "parry": 1.2, "armor": false,
 		"moves": {
-			# Q = 던지기 (한 장 쓴다). 찌르기 막기(가운데)로 막는다. 맞기 직전에 막으면 튕겨 돌려보낸다
+			# 강공격 키 = 던지기 (한 장 쓴다). 찌르기 막기(가운데)로 막는다. 맞기 직전에 막으면 튕겨 돌려보낸다
 			"heavy": {"windup": 0.09, "active": 0.06, "recover": 0.22, "ai_windup": 0.34, "ai_recover": 0.42,
 					"damage": 7, "cost": 3.0, "reach": 18.0, "lunge": 0.0, "dir": "mid", "react": "flinch",
 					"guard": "normal", "warn": "light", "next": "",
@@ -272,7 +272,7 @@ const WEAPONS := {
 		"ai": {"range": 0.7, "heavy": 0.8, "grab": 2.0, "thrust": 1.1, "overhead": 0.9},
 	},
 	"kusarigama": {
-		"name": "사슬낫", "desc": "낫과 사슬 끝 쇠뭉치. 중간 거리에서 사슬로 치고, Q 로 사슬을 던져 상대를 끌어온다. 공중에서 Q (또는 위를 보고 Q) 는 지붕·발판에 사슬을 걸어 날아간다",
+		"name": "사슬낫", "desc": "낫과 사슬 끝 쇠뭉치. 중간 거리에서 사슬로 치고, {heavy_attack} 로 사슬을 던져 상대를 끌어온다. 공중에서 {heavy_attack} (또는 위를 보고 {heavy_attack}) 는 지붕·발판에 사슬을 걸어 날아간다",
 		"time": 0.96, "damage": 0.88, "cost": 0.95, "reach": 0.3, "lunge": 0.9,
 		"speed": 1.03, "block_cost": 1.15, "pressure": 0.95, "parry": 1.05, "armor": false,
 		# 사슬 걸기: 닿는 거리, 다시 쓰기까지 시간, 기력
@@ -285,7 +285,7 @@ const WEAPONS := {
 			"thrust2": {"name": "쇠뭉치 찌르기", "reach_add": 1.6, "chain": true},
 			"pierce": {"reach_add": 1.4, "chain": true},
 			"charge": {"name": "사슬 돌려 치기", "reach_add": 1.4, "chain": true},
-			# Q = 사슬 던져 끌어오기: 멀리 닿고, 맞으면 상대를 내 앞으로 끌어온다 (막으면 안 끌려온다)
+			# 강공격 키 = 사슬 던져 끌어오기: 멀리 닿고, 맞으면 상대를 내 앞으로 끌어온다 (막으면 안 끌려온다)
 			"heavy": {"name": "사슬 끌어오기", "windup": 0.3, "active": 0.16, "recover": 0.42, "ai_windup": 0.62, "ai_recover": 0.6,
 					"damage": 8, "cost": 14.0, "reach": 6.8, "lunge": 0.0, "dir": "mid", "react": "flinch",
 					"guard": "normal", "warn": "heavy", "next": "", "pull": 2.0, "chain": true,
@@ -309,12 +309,12 @@ const WEAPONS := {
 		"ai": {"range": 1.45, "heavy": 0.9, "grab": 0.8, "thrust": 2.0, "overhead": 0.8, "chain": 1.0},
 	},
 	"bow": {
-		"name": "활", "desc": "하나뿐인 원거리 무기. 왼클릭을 길게 눌러 시위를 당기면 오래 당길수록 세고 빠르다 (끝까지 당기면 막기를 깨뜨린다). Q 는 빠른 한 발. 화살 10발, 떨어진 것은 지나가며 줍는다. 붙으면 활로 후려치지만 약하다",
+		"name": "활", "desc": "하나뿐인 원거리 무기. 왼클릭을 길게 눌러 시위를 당기면 오래 당길수록 세고 빠르다 (끝까지 당기면 막기를 깨뜨린다). {heavy_attack} 는 빠른 한 발. 화살 10발, 떨어진 것은 지나가며 줍는다. 붙으면 활로 후려치지만 약하다",
 		"ammo": 10, "ammo_regen": 2.6, "ammo_name": "화살", "shot": "arrow",
 		"time": 1.0, "damage": 0.68, "cost": 0.85, "reach": -0.25, "lunge": 0.8,
 		"speed": 1.0, "block_cost": 1.5, "pressure": 0.6, "parry": 0.85, "armor": false,
 		"moves": {
-			# Q = 빠른 한 발 (화살 하나)
+			# 강공격 키 = 빠른 한 발 (화살 하나)
 			"heavy": {"name": "속사", "windup": 0.16, "active": 0.06, "recover": 0.3, "ai_windup": 0.45, "ai_recover": 0.5,
 					"damage": 9, "cost": 5.0, "reach": 40.0, "lunge": 0.0, "dir": "mid", "react": "flinch",
 					"guard": "normal", "warn": "light", "next": "",

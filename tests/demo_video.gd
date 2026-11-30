@@ -52,9 +52,7 @@ func _part1() -> void:
 		return
 	if _f == 8:
 		Input.action_press("move_forward")
-		Input.action_press("sprint")
 	if _f == 22:
-		Input.action_release("sprint")
 		Input.action_press("jump")
 	if _f == 24:
 		Input.action_release("jump")
@@ -75,7 +73,6 @@ func _part1() -> void:
 		p.head.rotation.x = 0.0
 	if _f == 162:
 		Input.action_press("move_forward")
-		Input.action_press("sprint")
 	if _f == 172:
 		Input.action_press("move_right")
 		Input.action_press("jump")
@@ -84,7 +81,7 @@ func _part1() -> void:
 	if _f == 200:
 		Input.action_release("move_right")
 	if _f == 215:
-		for a in ["move_forward", "sprint", "move_right"]:
+		for a in ["move_forward", "move_right"]:
 			Input.action_release(a)
 	if _f == 240:
 		_game.queue_free()

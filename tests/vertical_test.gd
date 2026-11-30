@@ -37,7 +37,7 @@ func _next() -> void:
 	_part += 1
 	_f = 0
 	_v = {}
-	for a in ["move_forward", "move_back", "jump", "attack", "sprint"]:
+	for a in ["move_forward", "move_back", "jump", "attack"]:
 		Input.action_release(a)
 	if _part > 7:
 		print("VERTICAL => %s %s" % ["OK" if _fail.is_empty() else "FAIL", _fail])
