@@ -71,12 +71,15 @@ const PRESETS := {
 	"봉술가": {"weapon": "staff", "stats": {"str": 5, "vit": 6, "agi": 5, "tec": 6, "end": 6}, "skills": ["double_jump"]},
 	"수리검사": {"weapon": "shuriken", "stats": {"str": 4, "vit": 4, "agi": 6, "tec": 6, "end": 5}, "skills": ["wall", "blink"]},
 	"격투가": {"weapon": "fists", "stats": {"str": 6, "vit": 6, "agi": 6, "tec": 6, "end": 3}, "skills": ["haste", "double_jump"]},
+	"사슬꾼": {"weapon": "kusarigama", "stats": {"str": 6, "vit": 5, "agi": 6, "tec": 6, "end": 4}, "skills": ["wall", "double_jump"]},
+	"궁수": {"weapon": "bow", "stats": {"str": 5, "vit": 4, "agi": 7, "tec": 7, "end": 3}, "skills": ["blink", "double_jump"]},
 }
-const PRESET_ORDER := ["검객", "탱커", "암살자", "사냥꾼", "광전사", "봉술가", "수리검사", "격투가"]
+const PRESET_ORDER := ["검객", "탱커", "암살자", "사냥꾼", "광전사", "봉술가", "수리검사", "격투가", "사슬꾼", "궁수"]
 ## 정해진 상대의 겉모습 [색, 피부, 머리, 옷 한 벌]
 const PRESET_LOOKS := {
 	"검객": [0, 1, 0, "knight"], "탱커": [3, 2, 3, "heavy"], "암살자": [4, 0, 1, "rogue"], "사냥꾼": [5, 3, 2, "lancer"],
 	"광전사": [1, 2, 2, "heavy"], "봉술가": [6, 1, 1, "monk"], "수리검사": [2, 0, 0, "shadow"], "격투가": [7, 3, 3, "brawler"],
+	"사슬꾼": [4, 2, 0, "shadow"], "궁수": [5, 1, 1, "lancer"],
 }
 
 ## 옷과 장비: 부위마다 따로 고른다 (무기와 상관없다). 모양 이름은 BodyRig 가 그린다.

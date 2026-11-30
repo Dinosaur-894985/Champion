@@ -268,6 +268,10 @@ func _wake_partner() -> void:
 
 
 func _heavy_text() -> String:
+	if player.weapon == "bow":
+		return "{heavy_attack} 로 화살을 빠르게 한 발 쏴요. 왼클릭을 길게 누르면 시위를 당겨요.\n오래 당길수록 세고 빨라요. 허수아비를 맞혀 보세요."
+	if player.weapon == "kusarigama":
+		return "{heavy_attack} 로 사슬을 던져 멀리 있는 상대를 끌어와요.\n공중에서(또는 위를 보고) {heavy_attack} 를 누르면 높은 곳에 사슬을 걸고 날아가요."
 	if Weapons.move(player.weapon, "heavy").has("projectile"):
 		return "{heavy_attack} 로 수리검을 던져요 (떨어진 건 지나가며 주워요).\n점프해서 공중에서도 던질 수 있어요."
 	return "{heavy_attack} 는 느리지만 묵직한 내려찍기예요.\n막고 있는 상대의 막기를 깨뜨려요. 허수아비에게 써 보세요."

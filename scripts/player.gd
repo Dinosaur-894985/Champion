@@ -346,6 +346,42 @@ func _build_sword() -> void:
 	if weapon == "spear":
 		# 창은 자루가 길어 손을 조금 더 뒤로, 날이 화면 가운데로
 		sword.position = Vector3(0, -0.35, 0.1)
+	elif weapon == "bow":
+		# 활: 화면 가운데 조금 왼쪽에 세워 들고, 시위를 당기는 오른손이 화살 끝(오늬)을 잡는다
+		# 활 면이 화면 쪽으로 조금 돌아 보이게 비스듬히, 위쪽은 오른쪽으로 기울인다 (화살은 늘 화면 가운데를 겨눈다)
+		# 활은 화면 왼쪽에 세워 들고 (위쪽이 오른쪽으로 살짝 기울게), 시위 쪽이 화면 가운데를 향하게 돌린다
+		sword.rotation_degrees = Vector3(0, 35, -14)
+		sword.position = Vector3(-0.7, 0.33, -0.05)
+		sword.scale = Vector3.ONE * 0.74
+		_bow_model = model
+		var nock: Node3D = model.bow.nock
+		var g: StandardMaterial3D = hm.glove
+		# 시위를 당기는 오른손: 손가락 세 개가 시위에 걸리고, 팔뚝은 화면 오른쪽 아래(나)로 빠진다.
+		# 당기지 않을 때는 보이지 않는다
+		_bow_hand = Node3D.new()
+		nock.add_child(_bow_hand)
+		LowPoly.part(_bow_hand, LowPoly.box(Vector3(0.055, 0.07, 0.065)), g, Vector3(0.03, -0.01, 0.035))
+		for i in 3:
+			LowPoly.part(_bow_hand, LowPoly.box(Vector3(0.022, 0.019, 0.042)), g, Vector3(0.01, 0.026 - i * 0.022, 0.0))
+		# 팔뚝은 오른쪽 뒤로 빠르게 화면 밖으로 빠진다 (눈 가까이 오므로 가늘게)
+		var fa := (sword.basis.orthonormalized().inverse() * Vector3(1.0, -0.3, 0.32)).normalized()
+		var arm := LowPoly.part(_bow_hand, LowPoly.cyl(0.022, 0.02, 0.3, 7), hm.sleeve, Vector3(0.035, -0.02, 0.04) + fa * 0.16)
+		arm.basis = Basis(Quaternion(Vector3.UP, fa))
+	elif weapon == "kusarigama":
+		# 사슬낫: 오른손 낫, 왼손 쇠뭉치 (사슬을 던지는 동작은 왼손에서 사슬이 뻗어 나간다)
+		sword.rotation_degrees = Vector3(-70, 10, -6)
+		_make_left_root()
+		# 왼손: 다른 무기처럼 주먹을 쥐고(사슬을 감아 쥔다), 쇠뭉치가 주먹 위로 나와 있다
+		var lw := Node3D.new()
+		lw.rotation_degrees = Vector3(-62, -8, 8)
+		_left_pivot.add_child(lw)
+		Weapons._grip_hand(lw, 0.0, hm.glove, hm.sleeve)
+		var wt := Node3D.new()
+		wt.position = Vector3(0.0, 0.1, 0.0)
+		wt.rotation_degrees = Vector3(0, 0, 180)
+		lw.add_child(wt)
+		_chain_hand = Weapons.build_weight(wt, build.accent())
+		_chain_hand.position = Vector3(0, -0.04, 0)
 	elif weapon == "staff":
 		# 봉은 가운데를 쥔다: 위쪽 끝이 화면 가운데로, 아래쪽 끝은 화면 밖으로
 		sword.position = Vector3(-0.04, 0.02, 0.0)
@@ -386,6 +422,12 @@ func _make_left_root() -> void:
 var _fist_r: Node3D            # 오른 주먹 (왼손 동작 동안은 제자리에 둔다)
 var _left_glow: StandardMaterial3D
 var _held_star: Node3D         # 수리검: 손에 쥔 한 장 (던지면 잠깐 사라졌다 다시 나온다)
+var _bow_model := {}           # 활: 시위와 건 화살 (Weapons.set_bow_draw)
+var _bow_draw := 0.0           # 시위를 당긴 정도 (화면에 그리는 값)
+var _bow_hand: Node3D          # 시위를 당기는 오른손
+var _bow_nock_t := 0.0         # 쏜 뒤 새 화살을 거는 데 남은 시간
+var _chain_hand: Node3D        # 사슬낫: 왼손 쇠뭉치 (사슬이 여기서 나간다)
+var _chain_fx: ChainFx
 var _kick_leg: Node3D
 var _leg_amt := 0.0
 var _leg_target := 0.0
@@ -483,6 +525,11 @@ func _throw_shuriken(count: int, spread_deg: float, speed: float, homing: float,
 		var to := opponent.global_position + Vector3.UP * 1.15 - camera.global_position
 		if to.length() < 32.0 and fwd.dot(to.normalized()) > cos(deg_to_rad(16.0)):
 			aim = opponent
+	var shot := str(Weapons.get_weapon(weapon).get("shot", ""))
+	if shot != "":
+		info = info.duplicate()
+		info.shot = shot
+		_bow_nock_t = 0.22   # 새 화살을 거는 시간
 	for i in count:
 		if only >= 0 and i != only:
 			continue
@@ -580,6 +627,7 @@ func _physics_process(delta: float) -> void:
 		sm.go("block")
 	_guard_t += delta
 	_ammo_tick(delta)
+	_hook_cd = maxf(_hook_cd - delta, 0.0)
 	_thrown_t = maxf(_thrown_t - delta, 0.0)
 	sm.tick(delta)
 	if blocking:
@@ -643,6 +691,7 @@ func _physics_process(delta: float) -> void:
 		else:
 			velocity.x = lerpf(velocity.x, target.x, clampf(accel * delta, 0, 1))
 			velocity.z = lerpf(velocity.z, target.z, clampf(accel * delta, 0, 1))
+	_pull_tick(delta)
 	_fall_speed = velocity.y
 	_pre_speed = Vector2(velocity.x, velocity.z).length()
 	move_and_slide()
@@ -663,6 +712,7 @@ func _physics_process(delta: float) -> void:
 	if controls_enabled and not dead:
 		add_gauge(Weapons.GAUGE.regen * delta)
 	_update_hands(delta)
+	_update_bow(delta)
 	_update_trails()
 	_update_camera(delta, on_floor, _sprinting)
 	_update_rope()
@@ -894,6 +944,8 @@ func _rest_pos() -> Vector3:
 			return WEAPON_REST + Vector3(-0.02, -0.04, 0.04)
 		"fists":
 			return WEAPON_REST + Vector3(-0.07, 0.11, 0.06)
+		"bow":
+			return WEAPON_REST + Vector3(0.02, -0.02, 0.02)
 	return WEAPON_REST
 
 
@@ -1175,6 +1227,9 @@ func _request_attack(kind: String) -> void:
 		return
 	if _vertical_attack(kind):
 		return
+	if kind == "heavy" and Weapons.get_weapon(weapon).has("hook") and sm.is_in(["free", "block"]) \
+			and head.rotation.x > deg_to_rad(26.0) and try_chain_hook():
+		return   # 사슬낫: 위를 보고 Q 를 누르면 높은 곳에 사슬을 건다
 	var light := kind in ["combo", "light"]
 	match sm.state:
 		"slide":
@@ -1213,7 +1268,7 @@ func _start_attack(move_name: String) -> void:
 	if stamina < data.cost * 0.5:
 		return
 	if data.has("projectile") and ammo_max > 0 and ammo <= 0:
-		combat_event.emit("수리검이 없다! 떨어진 것을 주워라", Color(1.0, 0.7, 0.4))
+		combat_event.emit("%s이 없다! 떨어진 것을 주워라" % Weapons.ammo_name(weapon), Color(1.0, 0.7, 0.4))
 		return
 	if move_name in ["slash1", "slash2", "slash3", "spin"] and _press_t >= 0.0:
 		_press_owner = move_name
@@ -1246,6 +1301,8 @@ func _attack_enter(d: Dictionary) -> void:
 	_hit_info = {"move": _move, "react": data.react, "guard": data.guard, "damage": data.damage,
 			"pressure": build.guard_pressure() * Weapons.stat(weapon, "pressure"), "dir": data.get("dir", ""),
 			"push_add": data.get("push_add", 0.0)}
+	if float(data.get("pull", 0.0)) > 0.0:
+		_hit_info.pull = float(data.pull)
 	if _move == "charge":
 		_hit_info.damage = Weapons.charge_damage(weapon, _charge_level)
 		if not _charge_full:
@@ -1324,13 +1381,18 @@ func _enter_active(data: Dictionary) -> void:
 		info.power = vkit.powered()
 		var n := use_ammo(int(pr.count))
 		if n <= 0:
-			combat_event.emit("수리검이 없다! 떨어진 것을 주워라", Color(1.0, 0.7, 0.4))
+			combat_event.emit("%s이 없다! 떨어진 것을 주워라" % Weapons.ammo_name(weapon), Color(1.0, 0.7, 0.4))
 		if ammo_max > 0:
 			info.ammo = true
 			info.falloff_w = weapon
-		_throw_shuriken(n, float(pr.spread) * float(n) / float(maxi(int(pr.count), 1)), float(pr.speed), float(pr.get("homing", 0.0)), info)
+		var spd := float(pr.speed)
+		if _move == "charge" and pr.has("speed_max"):
+			spd = lerpf(spd, float(pr.speed_max), _charge_level)   # 활: 오래 당길수록 빠르다
+		_throw_shuriken(n, float(pr.spread) * float(n) / float(maxi(int(pr.count), 1)), spd, float(pr.get("homing", 0.0)), info)
 	else:
 		_play(_wsnd("swing_heavy" if _move in ["heavy", "charge", "slash3", "plunge"] or str(data.get("limb", "")).begins_with("kick") else "swing"))
+	if data.get("chain", false):
+		_throw_chain(float(data.reach), data.active, float(data.recover) * _atk_mult() * 0.6)
 	var fwd := -transform.basis.z
 	velocity += fwd * float(data.lunge)
 	_kill_weapon_tween()
@@ -1598,6 +1660,9 @@ func _release_charge() -> void:
 	# 모으는 동안 이미 준비했으니 바로 휘두른다
 	_hit_info.damage = Weapons.charge_damage(weapon, level)
 	_hit_info.guard = "break" if full else "normal"
+	var cd := _mv("charge")
+	if full and cd.has("react_full"):
+		_hit_info.react = cd.react_full
 	_attack_timer = 0.0
 	_attack_update(0.0)
 
@@ -2111,9 +2176,9 @@ func _build_rope() -> void:
 
 
 ## 조준점에 줄을 걸 수 있으면 {"point", "body"}, 아니면 {}
-func _grapple_aim() -> Dictionary:
+func _grapple_aim(max_range := -1.0) -> Dictionary:
 	var from := camera.global_position
-	var to := from - camera.global_transform.basis.z * float(CharacterBuild.SKILLS.grapple.range)
+	var to := from - camera.global_transform.basis.z * (float(CharacterBuild.SKILLS.grapple.range) if max_range <= 0.0 else max_range)
 	var q := PhysicsRayQueryParameters3D.create(from, to, 1 | 2, [get_rid()])
 	var hit := get_world_3d().direct_space_state.intersect_ray(q)
 	if hit.is_empty():
@@ -2133,7 +2198,11 @@ func _grapple_target() -> Vector3:
 func _grapple_enter(d: Dictionary) -> void:
 	_grap_point = d.point
 	_grap_body = d.body
-	_rope.visible = true
+	_hooking = bool(d.get("hook", false))
+	_rope.visible = not _hooking
+	if _hooking:
+		_kill_chain()
+		_chain_fx = ChainFx.shoot(get_parent(), _chain_from(), _grap_body if _grap_body else _grap_point, 0.1, 3.0, 0.15)
 	_pose_to(Weapons.fp_pose(weapon, "wallrun"), 0.1)
 	_play("grapple")
 	_update_rope()
@@ -2145,6 +2214,8 @@ func _grapple_update(_delta: float) -> void:
 	var dist := to.length()
 	var stop := 2.1 if _grap_body else 1.1
 	var spd: float = CharacterBuild.SKILLS.grapple.speed
+	if _hooking:
+		spd = float(Weapons.get_weapon(weapon).hook.speed)
 	var stalled := sm.time > 0.25 and get_real_velocity().length() < 2.0
 	if dist < stop or sm.time > 1.4 or stalled or (_can_act() and Input.is_action_just_pressed("jump")):
 		if _grap_body:
@@ -2160,6 +2231,9 @@ func _grapple_update(_delta: float) -> void:
 
 func _grapple_exit() -> void:
 	_rope.visible = false
+	if _hooking and is_instance_valid(_chain_fx):
+		_chain_fx.release()
+	_hooking = false
 	_pose_to(Weapons.fp_pose(weapon, "rest"), 0.15)
 
 
@@ -2230,6 +2304,10 @@ func _vertical_attack(kind: String) -> bool:
 	# 던지는 무기(수리검): Q 는 공중에서도 늘 던진다 (아래에 있는 상대도 노릴 수 있게).
 	# 낙하 찍기는 아래를 보고 왼클릭할 때만 나간다
 	var thrower := _mv("heavy").has("projectile")
+	if kind == "heavy" and Weapons.get_weapon(weapon).has("hook") and sm.is_in(["free", "dash", "wallrun", "climb"]):
+		# 사슬낫: 공중에서 Q 는 조준한 곳에 사슬을 걸고 날아간다 (닿는 곳이 없으면 그냥 사슬 끌어오기)
+		if try_chain_hook():
+			return true
 	if thrower and kind == "heavy":
 		if sm.is_in(["free", "dash"]):
 			_start_attack("heavy")
@@ -2490,6 +2568,9 @@ func apply_knockback(vec: Vector3) -> void:
 func _after_received(result: String, info: Dictionary, attacker: Node3D) -> void:
 	if dead or not (result in ["hit", "guard_broken"]):
 		return
+	if float(info.get("pull", 0.0)) > 0.0:
+		start_pull(attacker, float(info.pull))
+		return   # 끌려가는 동안은 밀려나지 않는다
 	vkit.knock(VerticalKit.FLINCH_KNOCK_TIME)
 	var l := VerticalKit.launch_for(info)
 	if l != Vector2.ZERO:
@@ -2641,6 +2722,10 @@ func _special_update(delta: float) -> void:
 						velocity.x *= 0.2
 						velocity.z *= 0.2
 						_attack_timer = 0.0
+				"volley":
+					_special_multi()
+				"yank":
+					_yank_update(delta)
 				"shadow":
 					# 두 번째 찌르기
 					if _sp_hits == 1 and _attack_timer <= float(_sp.active) * 0.45:
@@ -2651,6 +2736,10 @@ func _special_update(delta: float) -> void:
 			if _attack_timer <= 0.0:
 				_sp_phase = "recover"
 				_attack_timer = float(_sp.recover)
+				if _sp.effect == "yank" and _yank_body == null:
+					# 사슬이 빗나갔다: 감아 들이는 동안 한참 빈틈
+					_attack_timer = float(_sp.miss_recover)
+					combat_event.emit("사슬을 감아 들인다… 빈틈!", Color(1.0, 0.55, 0.4))
 				_tremble = 0.0
 				_tween_back(float(_sp.recover))
 		"recover":
@@ -2698,9 +2787,11 @@ func _special_active(fwd: Vector3) -> void:
 			velocity += fwd * float(_sp.lunge)
 			_sp_hits = 0
 			_special_multi()
-		"storm":
+		"storm", "volley":
 			_sp_hits = 0
 			_special_multi()
+		"yank":
+			_yank_start()
 
 
 ## 필살기가 닿는 상대들. min_dot: 앞쪽 몇 도까지 (-1 = 사방, 0 = 앞쪽 반원). 맞힌 수를 돌려준다.
@@ -2754,7 +2845,9 @@ func _special_multi() -> void:
 		var i := _sp_hits
 		_sp_hits += 1
 		var last := i == count - 1
-		if _sp.effect == "storm":
+		if _sp.effect == "volley":
+			_fire_volley(i, count)
+		elif _sp.effect == "storm":
 			var info := {"move": "special", "react": _sp.react, "guard": _sp.guard, "dir": _sp.dir,
 					"damage": int(round(float(_sp.damage) * build.damage_mult() * vkit.damage_mult())),
 					"pressure": build.guard_pressure() * 2.0, "power": vkit.powered(),
@@ -2965,3 +3058,249 @@ func _ammo_tick(delta: float) -> void:
 		_ammo_t = 0.0
 		ammo += 1
 		ammo_changed.emit(ammo, ammo_max)
+
+
+
+# ---------------- 사슬낫: 사슬 던지기, 끌어오기, 사슬 걸기 ----------------
+
+var _hook_cd := 0.0            # 사슬 걸기를 다시 쓸 때까지
+var _hooking := false          # 지금 날아가는 줄이 사슬낫 사슬인가
+var _pull_by: Node3D = null    # 나를 사슬로 끌어당기는 상대
+var _pull_t := 0.0
+var _pull_stop := 1.6
+const PULL_SPEED := 17.0       # 끌려가는 빠르기 (m/s)
+const PULL_TIME := 0.45        # 이 시간 넘게는 끌려가지 않는다
+
+
+## 사슬이 나가는 곳 (왼손 쇠뭉치, 없으면 칼끝)
+func _chain_from() -> Node3D:
+	return _chain_hand if is_instance_valid(_chain_hand) else _blade_tip
+
+
+func _kill_chain() -> void:
+	if is_instance_valid(_chain_fx):
+		_chain_fx.queue_free()
+	_chain_fx = null
+
+
+## 사슬을 앞으로 던진다 (보이기만 한다). 상대가 그 길 위에 있으면 상대에게 감긴다
+func _throw_chain(reach: float, out_time: float, back_time: float) -> void:
+	var fwd := -camera.global_transform.basis.z
+	var end := camera.global_position + fwd * reach
+	var to: Variant = end
+	if opponent and is_instance_valid(opponent):
+		var c: Vector3 = opponent.global_position + Vector3.UP * 1.15
+		var cl := Geometry3D.get_closest_point_to_segment(c, camera.global_position, end)
+		if cl.distance_to(c) < 1.0:
+			to = opponent
+	var q := PhysicsRayQueryParameters3D.create(camera.global_position, end, 1, [get_rid()])
+	var hit := get_world_3d().direct_space_state.intersect_ray(q)
+	if not (to is Node3D) and not hit.is_empty():
+		to = hit.position
+	_kill_chain()
+	_chain_fx = ChainFx.shoot(get_parent(), _chain_from(), to, out_time * 0.8, out_time * 0.4, maxf(back_time, 0.12))
+
+
+## 공중에서 Q: 조준한 곳에 사슬을 걸고 날아간다. 걸었으면 true
+func try_chain_hook() -> bool:
+	var hk: Dictionary = Weapons.get_weapon(weapon).hook
+	if _hook_cd > 0.0 or stamina < float(hk.cost) * 0.5:
+		return false
+	var aim := _grapple_aim(float(hk.range))
+	if aim.is_empty():
+		return false
+	_hook_cd = float(hk.cooldown)
+	_use_stamina(float(hk.cost))
+	_cancel_action()
+	aim.hook = true
+	sm.go("grapple", aim)
+	combat_event.emit("사슬 걸기!", Color(0.85, 0.85, 0.95))
+	return true
+
+
+## 사슬에 감겼다: 상대 앞(stop m)까지 끌려간다
+func start_pull(by: Node3D, stop: float) -> void:
+	if by == null or not is_instance_valid(by):
+		return
+	_pull_by = by
+	_pull_stop = stop
+	_pull_t = PULL_TIME
+	if sm.is_in(["climb", "wallrun", "grapple", "hang", "zip"]):
+		sm.go("free")
+	combat_event.emit("끌려간다!", Color(1.0, 0.6, 0.4))
+
+
+func _pull_tick(delta: float) -> void:
+	if _pull_t <= 0.0:
+		return
+	_pull_t -= delta
+	if not is_instance_valid(_pull_by):
+		_pull_t = 0.0
+		return
+	var to := _pull_by.global_position - global_position
+	to.y = 0
+	if to.length() <= _pull_stop or dead:
+		_pull_t = 0.0
+		velocity.x *= 0.2
+		velocity.z *= 0.2
+		return
+	var v := to.normalized() * minf(PULL_SPEED, (to.length() - _pull_stop) / maxf(delta, 0.001))
+	velocity.x = v.x
+	velocity.z = v.z
+	velocity.y = maxf(velocity.y, 0.5 if is_on_floor() else velocity.y)
+
+
+func is_pulled() -> bool:
+	return _pull_t > 0.0
+
+
+# ---------------- 활: 시위 당기기 ----------------
+
+func _update_bow(delta: float) -> void:
+	if _bow_model.is_empty():
+		return
+	var want := 0.0
+	if sm.state == "charge":
+		want = _charge_level
+	elif sm.state == "attack" and _move in ["heavy", "charge"] and _attack_phase == "windup":
+		want = 0.55
+	elif sm.state == "special" and _sp_phase == "windup":
+		want = 0.8
+	_bow_nock_t = maxf(_bow_nock_t - delta, 0.0)
+	var released := _bow_nock_t > 0.0
+	# 놓을 때는 단번에 튕기고, 당길 때는 부드럽게
+	_bow_draw = 0.0 if released else move_toward(_bow_draw, want, delta * (6.0 if want > _bow_draw else 12.0))
+	Weapons.set_bow_draw(_bow_model, _bow_draw, not released and (ammo > 0 or ammo_max <= 0))
+	# 건 화살은 비스듬한 활과 상관없이 화면 가운데(조준점)를 향한다
+	var arrow: Node3D = _bow_model.bow.arrow
+	arrow.global_basis = camera.global_basis.scaled(arrow.global_basis.get_scale())
+	_bow_hand.visible = _bow_draw > 0.04
+
+
+# ---------------- 새 필살기: 낚아채기(사슬낫), 유도 화살(활) ----------------
+
+var _yank_body: Node3D = null   # 사슬에 걸린 상대
+var _yank_t := 0.0              # 걸린 뒤 지난 시간
+var _yank_done := false         # 끌어와 베었나
+var _yank_missed := false
+
+
+## 사슬 끝에 걸릴 상대: 앞쪽 좁은 각도 안, 닿는 거리 안, 가리는 것이 없는 가장 가운데 것
+func _yank_target() -> Node3D:
+	var fwd := -camera.global_transform.basis.z
+	var best: Node3D = null
+	var best_dot := float(_sp.get("cone", 0.94))
+	var cands: Array = []
+	if opponent and is_instance_valid(opponent) and not opponent.get("dead"):
+		cands.append(opponent)
+	for n in get_tree().get_nodes_in_group("grabbable"):
+		if n != self and n is Node3D and n.get("down") != true:
+			cands.append(n)
+	for c in cands:
+		var b := c as Node3D
+		var to := b.global_position + Vector3.UP * 1.1 - camera.global_position
+		if to.length() > float(_sp.reach) or to.length() < 0.5:
+			continue
+		var d := fwd.dot(to.normalized())
+		if d <= best_dot:
+			continue
+		var q := PhysicsRayQueryParameters3D.create(camera.global_position, camera.global_position + to, 1, [get_rid()])
+		if b is CollisionObject3D:
+			q.exclude = q.exclude + [(b as CollisionObject3D).get_rid()]
+		if not get_world_3d().direct_space_state.intersect_ray(q).is_empty():
+			continue
+		best = b
+		best_dot = d
+	return best
+
+
+func _sp_info(dmg: float, extra := {}) -> Dictionary:
+	var info := {"move": "special", "react": _sp.react, "guard": _sp.guard, "dir": _sp.dir,
+			"damage": int(round(dmg * build.damage_mult() * vkit.damage_mult())),
+			"pressure": build.guard_pressure() * 2.0, "power": vkit.powered(),
+			"push": float(_sp.get("push", 0.0)), "lift": float(_sp.get("lift", 2.0))}
+	info.merge(extra, true)
+	return info
+
+
+func _yank_start() -> void:
+	_yank_body = null
+	_yank_t = 0.0
+	_yank_done = false
+	_yank_missed = false
+	var t := _yank_target()
+	var fwd := -camera.global_transform.basis.z
+	_kill_chain()
+	_chain_fx = ChainFx.shoot(get_parent(), _chain_from(), t if t else camera.global_position + fwd * float(_sp.reach),
+			0.12, 0.3, 0.2)
+	if t == null:
+		_yank_missed = true
+		return
+	var to := t.global_position - global_position
+	to.y = 0
+	var r = t.take_hit(_sp_info(float(_sp.damage), {"pull": float(_sp.pull), "push": 0.0, "lift": 0.0, "react": "stagger"}),
+			to.normalized() if to.length() > 0.01 else fwd, self)
+	_yank_result(str(r), t)
+
+
+## 사슬이 걸렸는지 (온라인은 상대 컴퓨터가 정해서 나중에 알려 준다: on_special_result)
+func _yank_result(r: String, t: Node3D) -> void:
+	match r:
+		"hit", "guard_broken", "wrong_guard":
+			_yank_body = t
+			_yank_t = 0.0
+			_attack_timer = maxf(_attack_timer, float(_sp.slash_at) + 0.1)
+			combat_event.emit("걸렸다!", Color(1.0, 0.8, 0.4))
+			_shake = 0.4
+		"pending":
+			pass
+		_:
+			_yank_missed = true
+			combat_event.emit("빗나감!", Color(1.0, 0.6, 0.4))
+
+
+func _yank_update(delta: float) -> void:
+	if _yank_body == null or _yank_done:
+		return
+	_yank_t += delta
+	if _yank_t < float(_sp.slash_at) or not is_instance_valid(_yank_body):
+		return
+	_yank_done = true
+	_already_hit.clear()
+	_kill_weapon_tween()
+	_weapon_tween = create_tween()
+	_tween_pose(_weapon_tween, MoveSet.MOVES.slash3.fp.strike, 0.12, Tween.TRANS_EXPO, Tween.EASE_OUT)
+	_play(_wsnd("swing_heavy"))
+	_roll = deg_to_rad(8.0)
+	var to := _yank_body.global_position - global_position
+	to.y = 0
+	var dir := to.normalized() if to.length() > 0.01 else -transform.basis.z
+	var r = _yank_body.take_hit(_sp_info(float(_sp.slash_damage) + randi_range(-1, 1)), dir, self)
+	if str(r) in ["hit", "guard_broken", "wrong_guard"]:
+		Fx.impact(get_parent(), _yank_body.global_position + Vector3(0, 1.3, 0), dir + Vector3.UP * 0.3, Color(0.75, 0.1, 0.08), 22)
+		_on_hit_landed(true)
+		combat_event.emit("낚아채기!", Color(1.0, 0.85, 0.45))
+
+
+## 온라인: 필살기가 상대 컴퓨터에서 어떻게 됐나 (NetMatch 가 부른다)
+func on_special_result(r: String, body: Node3D) -> void:
+	if sm.state != "special" or _sp.get("effect", "") != "yank" or _yank_body != null or _yank_missed:
+		return
+	_yank_result(r, body)
+
+
+## 유도 화살 한 발: 비스듬히 하늘로 쏘아 올리면 상대를 쫓아 휜다
+func _fire_volley(i: int, count: int) -> void:
+	var t := _special_target(60.0)
+	var fwd := -camera.global_transform.basis.z
+	fwd.y = 0
+	fwd = fwd.normalized()
+	var near := Weapons.volley_near(global_position.distance_to(t.global_position) if t else 99.0)
+	var a := lerpf(-float(_sp.spread) * 0.5, float(_sp.spread) * 0.5, float(i) / float(maxi(count - 1, 1))) * near
+	var dir := (fwd.rotated(Vector3.UP, deg_to_rad(a)) + Vector3.UP * float(_sp.rise) * near).normalized()
+	var from := camera.global_position + fwd * 0.5 + Vector3.UP * 0.1
+	var info := _sp_info(float(_sp.damage), {"shot": "arrow"})
+	Projectile.launch(get_parent(), from, dir, float(_sp.speed), info, self, t, float(_sp.homing) / near)
+	_bow_nock_t = 0.08
+	_play("arrow_release", 1.0 + i * 0.04, -3.0)
+	_kick.x += deg_to_rad(-0.8)

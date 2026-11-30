@@ -26,7 +26,8 @@ var _shin := 0.47
 var _skin: SkinModel
 
 var blade_tip: Node3D
-var blade_tip_l: Node3D        # 왼손 끝 (쌍단검/수리검/맨몸의 왼 주먹). 없으면 null
+var blade_tip_l: Node3D        # 왼손 끝 (쌍단검/수리검/맨몸의 왼 주먹, 사슬낫 쇠뭉치). 없으면 null
+var bow_model := {}            # 활: 시위 (Weapons.set_bow_draw)
 var foot_tip: Node3D           # 오른발 끝과 발목 (발차기 빛 자취)
 var foot_base: Node3D
 var blade_mat: StandardMaterial3D
@@ -701,6 +702,16 @@ func _build() -> void:
 			lh.rotation_degrees = Vector3(-90, 0, 0)
 			_wrist_l.add_child(lh)
 			blade_tip_l = Weapons.build_model(lh, weapon, true, opts).tip
+		elif weapon == "kusarigama":
+			# 왼손 쇠뭉치: 사슬은 여기서 나간다
+			var lw := Node3D.new()
+			lw.position = Vector3(0, -0.12, 0)
+			lw.rotation_degrees = Vector3(180, 0, 0)
+			_wrist_l.add_child(lw)
+			blade_tip_l = Weapons.build_weight(lw, acc)
+		elif weapon == "bow":
+			# 활은 세워 든다 (활대가 손에서 위아래, 시위가 몸 쪽)
+			bow_model = model
 
 	if skinned:
 		_use_skin(body_parts)

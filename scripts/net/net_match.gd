@@ -13,7 +13,7 @@ extends Node
 
 const SEND_EVERY := 2           # 물리 프레임(초당 120번) 두 번에 한 번 = 초당 60번
 const INFO_KEYS := ["move", "react", "guard", "dir", "damage", "pressure", "push", "push_add", "lift",
-		"knockdown", "power", "throw", "hits"]
+		"knockdown", "power", "throw", "hits", "pull"]
 
 var game: Game
 var player: Player
@@ -91,7 +91,10 @@ func _send_attack(kind: String) -> void:
 	var wind := 0.0
 	if player._attack_phase == "windup" or (player.sm.state == "special" and player._sp_phase == "windup"):
 		wind = maxf(player._attack_timer, 0.0)
-	net.send({"t": "atk", "m": kind, "w": wind})
+	var msg := {"t": "atk", "m": kind, "w": wind}
+	if kind == "charge":
+		msg.lv = player._charge_level   # 활: 얼마나 당겨 쐈나 (상대 화면의 화살 세기)
+	net.send(msg)
 
 
 ## 내 칼이 상대 몸에 닿았다 (NetDuelist.take_hit / take_grab 가 부른다)
@@ -130,7 +133,10 @@ func _on_msg(m: Dictionary) -> void:
 			if str(m.get("k", "")) == token():
 				_go()
 		"atk":
-			puppet.net_attack(str(m.get("m", "slash1")), clampf(float(m.get("w", 0.4)), 0.0, 3.0), {})
+			var extra := {}
+			if m.has("lv"):
+				extra.lv = clampf(float(m.lv), 0.0, 1.0)
+			puppet.net_attack(str(m.get("m", "slash1")), clampf(float(m.get("w", 0.4)), 0.0, 3.0), extra)
 		"charge":
 			puppet.net_charge()
 		"feint":
@@ -185,6 +191,8 @@ static func _sanitize(raw) -> Dictionary:
 	for k in ["knockdown", "power"]:
 		if raw.has(k):
 			i[k] = bool(raw[k])
+	if raw.has("pull"):
+		i.pull = clampf(float(raw.pull), 0.0, 6.0)   # 사슬낫: 맞으면 이만큼 앞까지 끌려간다
 	if raw.has("hits"):
 		i.hits = clampi(int(raw.hits), 1, 10)
 	if raw.get("throw") is Vector3:
@@ -215,6 +223,8 @@ func _on_hit_result(m: Dictionary) -> void:
 	if mv in ["special", "plunge"]:
 		if r in ["hit", "guard_broken", "wrong_guard"]:
 			player._on_hit_landed(true)
+		if mv == "special":
+			player.on_special_result(r, puppet)   # 낚아채기: 사슬이 걸렸으면 바로 벤다
 	else:
 		player._hit_result(r, info, dir, player._blade_tip.global_position)
 	puppet.net_hit_fx(r, dmg, dir, big)

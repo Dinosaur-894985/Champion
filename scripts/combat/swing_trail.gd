@@ -29,6 +29,12 @@ const STYLES := {
 	"shuriken": {"life": 0.1, "base": 0.6, "head": Color(0.92, 0.96, 1.0), "tail": Color(0.25, 0.65, 1.0), "alpha": 0.82},
 	# 맨몸: 주먹 끝에 아주 짧은 번쩍임
 	"fists": {"life": 0.08, "base": 1.0, "head": Color(1.0, 0.92, 0.6), "tail": Color(1.0, 0.45, 0.15), "alpha": 0.85},
+	# 사슬낫: 낫 끝의 휘어진 자취. 붉은 금빛에서 짙은 보라로
+	"kusarigama": {"life": 0.17, "base": 0.55, "head": Color(1.0, 0.82, 0.55), "tail": Color(0.75, 0.2, 0.55), "alpha": 0.88},
+	# 활: 후려칠 때 활대 끝
+	"bow": {"life": 0.12, "base": 0.5, "head": Color(1.0, 0.95, 0.75), "tail": Color(0.3, 0.8, 0.45), "alpha": 0.75},
+	# 날아가는 화살 뒤의 꼬리
+	"arrow_tail": {"life": 0.18, "base": 1.0, "head": Color(1.0, 0.96, 0.8), "tail": Color(0.35, 0.85, 0.5), "alpha": 0.7},
 	# 날아가는 수리검 뒤의 가는 꼬리
 	"star_tail": {"life": 0.14, "base": 1.0, "head": Color(0.9, 0.96, 1.0), "tail": Color(0.2, 0.6, 1.0), "alpha": 0.75},
 }

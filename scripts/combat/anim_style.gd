@@ -112,6 +112,30 @@ const STYLES := {
 		"stance": {"spread": 0.18, "stagger": 0.3, "crouch": 0.1, "bounce": 0.03},
 		"run": "back", "lean": 0.42, "amp": 1.3, "air_flip": 1.0,
 	},
+	# 사슬낫: 낫은 얼굴 옆에 세우고, 왼손 쇠뭉치는 늘어뜨려 흔든다. 사슬을 휘두르듯 크게 돈다
+	"kusarigama": {
+		"fp_rest": [Vector3(-8, -10, 20), Vector3(0.0, 0.0, 0.02)],
+		"fp_run": [Vector3(-18, 0, -18), Vector3(0.03, -0.03, 0.06)],
+		"fp_air": [Vector3(-20, 20, 30), Vector3(0.0, 0.07, 0.0)],
+		"idle": [0.008, 1.9], "pump": 0.04, "alt": true,
+		"antic": 0.26, "follow": 0.26, "snap": "expo", "flourish": "twirl", "land": 0.9,
+		"guard": [Vector3(95, -20, -10), Vector3(-30, 0, 0), -0.4, 0.12, 1.2],
+		"left": [Vector3(40, 0, 25), 0.5],
+		"stance": {"spread": 0.2, "stagger": 0.26, "crouch": 0.1, "bounce": 0.01},
+		"run": "back", "lean": 0.42, "amp": 1.3, "air_flip": 1.0,
+	},
+	# 활: 활을 몸 앞에 세워 들고 옆으로 서서 겨눈다. 가볍게 뛰며 거리를 잰다
+	"bow": {
+		"fp_rest": [Vector3.ZERO, Vector3.ZERO],
+		"fp_run": [Vector3(-10, 0, -14), Vector3(0.02, -0.05, 0.06)],
+		"fp_air": [Vector3(10, 0, 8), Vector3(0.0, 0.05, 0.0)],
+		"idle": [0.005, 1.4], "pump": 0.025, "alt": false,
+		"antic": 0.08, "follow": 0.1, "snap": "cubic", "flourish": "none", "land": 0.8,
+		"guard": [Vector3(70, 10, 0), Vector3(0, 0, 0), -0.3, 0.05, 0.25],
+		"left": [Vector3(80, 0, 10), 0.3],
+		"stance": {"spread": 0.18, "stagger": 0.28, "crouch": 0.06, "bounce": 0.0},
+		"run": "back", "lean": 0.3, "amp": 1.0, "air_flip": 0.0,
+	},
 }
 
 
