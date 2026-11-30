@@ -37,6 +37,8 @@ const STYLES := {
 	"arrow_tail": {"life": 0.18, "base": 1.0, "head": Color(1.0, 0.96, 0.8), "tail": Color(0.35, 0.85, 0.5), "alpha": 0.7},
 	# 날아가는 수리검 뒤의 가는 꼬리
 	"star_tail": {"life": 0.14, "base": 1.0, "head": Color(0.9, 0.96, 1.0), "tail": Color(0.2, 0.6, 1.0), "alpha": 0.75},
+	# 질주 모드: 몸 뒤로 남는 금빛 띠 (상대가 읽을 수 있게 설정에서 꺼도 남는다)
+	"sprint": {"life": 0.32, "base": 1.0, "head": Color(1.0, 0.86, 0.45), "tail": Color(1.0, 0.35, 0.18), "alpha": 0.7},
 }
 
 ## 필살기는 더 진하고 오래 남는다
@@ -53,6 +55,7 @@ var emitting := false:
 			_seg += 1     # 새로 휘두르면 앞 자취와 잇지 않는다
 		emitting = v
 var boost := false         # 필살기 중
+var force := false         # 설정에서 빛 자취를 꺼도 그린다 (질주 모드처럼 싸움에 필요한 표시)
 var auto_free := false     # 끝 노드가 사라지고 자취도 다 사라지면 스스로 지운다 (날아가는 수리검)
 var style := {}
 
@@ -103,7 +106,7 @@ func _ready() -> void:
 
 
 func _process(delta: float) -> void:
-	if not GameSettings.trails:
+	if not GameSettings.trails and not force:
 		if not _pts.is_empty():
 			_pts.clear()
 			_im.clear_surfaces()

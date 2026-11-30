@@ -259,7 +259,7 @@ func _ready() -> void:
 	_hit_box = BoxShape3D.new()
 	_hit_box.size = Vector3(1.9, 1.3, 2.4)
 	_hit_query.shape = _hit_box
-	_hit_query.collision_mask = 2
+	_hit_query.collision_mask = 2 | Decoy.LAYER   # 상대 몸과 상대가 남긴 분신
 	_hit_query.exclude = [get_rid()]
 
 	# 행동 상태 등록 — 새 행동은 여기 한 줄과 함수 몇 개로 늘릴 수 있다
@@ -282,6 +282,7 @@ func _ready() -> void:
 	_ray.exclude = [get_rid()]
 	_ray.collision_mask = 1
 	_build_rope()
+	_build_skill_fx()
 
 
 ## 효과음 (scripts/audio/audio.gd). 1인칭이라 내 소리는 귀 바로 앞에서 난다.
@@ -513,6 +514,10 @@ func on_projectile_result(result: String, info: Dictionary, _body: Node3D) -> vo
 			_shake = maxf(_shake, 0.15)
 		"blocked", "parried":
 			combat_event.emit("수리검이 막혔다", Color(0.85, 0.85, 0.85))
+		"reflected":
+			combat_event.emit("반사됐다! 피해!", Color(1.0, 0.55, 0.4))
+		"decoy":
+			combat_event.emit("분신이었다", Color(0.75, 0.9, 1.0))
 
 
 ## 수리검을 던진다 (화면 가운데로). 앞쪽 가까이에 상대가 있으면 살짝 따라 휜다
@@ -610,6 +615,7 @@ func _physics_process(delta: float) -> void:
 
 	_iframes = maxf(_iframes - delta, 0.0)
 	skills.tick(delta)
+	_skill_fx_tick(delta)
 	_dash_cd = maxf(_dash_cd - delta, 0.0)
 	_since_dash += delta
 	_since_walljump += delta
@@ -1040,6 +1046,8 @@ func set_guard(dir: String) -> void:
 func _soft_lock(delta: float) -> void:
 	if opponent == null or not is_instance_valid(opponent):
 		return
+	if opponent.get("skills") != null and opponent.skills.cloaked():
+		return   # 분신으로 숨은 상대는 저절로 돌아보지 않는다
 	var to := opponent.global_position - global_position
 	var flat := Vector3(to.x, 0, to.z)
 	if flat.length() > LOCK_RANGE or flat.length() < 0.3:
@@ -1719,6 +1727,7 @@ func receive_attack(info: Dictionary, attacker: Node3D) -> String:
 		return hung
 	var result := _resolve_attack(info, attacker)
 	_hit_weapon = ""
+	_after_skill_hit(result)
 	_after_received(result, info, attacker)
 	attack_received.emit(result)
 	return result
@@ -1738,7 +1747,22 @@ func _resolve_attack(info: Dictionary, attacker: Node3D) -> String:
 	var facing := -global_transform.basis.z
 	facing.y = 0
 	var in_front := facing.normalized().dot(to_attacker.normalized()) > 0.25
-	var damage: int = info.damage
+	# 표식이 붙었거나 질주 모드를 켠 채면 더 아프다 (맞는 쪽에서 정해서 온라인에서도 같다)
+	var damage: int = int(round(float(info.damage) * skills.damage_taken_mult() * (float(CharacterBuild.SKILLS.mark.bonus) if skills.is_marked() else 1.0)))
+	if skills.barrier_up() and facing.normalized().dot(to_attacker.normalized()) > 0.1 and info.guard != "grab":
+		_barrier_flash = 1.0
+		_shake = maxf(_shake, 0.25)
+		if info.get("projectile", false):
+			# 반사 방벽: 날아온 것을 던진 사람에게 되돌려 보낸다
+			combat_event.emit("반사!", Color(0.55, 0.9, 1.0))
+			_play("parry", 1.2)
+			return "reflected"
+		# 칼은 한 번 막고 방벽이 깨진다
+		skills.break_barrier()
+		combat_event.emit("방벽으로 막음!", Color(0.55, 0.9, 1.0))
+		_play(_wsnd("clash"), 1.1)
+		Fx.sparks(get_parent(), global_position + Vector3.UP * 1.3 + facing.normalized() * 0.7, to_attacker.normalized(), 30, Color(0.55, 0.9, 1.0))
+		return "blocked"
 	if sm.state == "iron":
 		# 철벽: 어느 방향이든, 어떤 공격이든 막는다. 기력도 줄지 않는다.
 		_play(_wsnd("clash"), 0.85)
@@ -1800,6 +1824,21 @@ func _resolve_attack(info: Dictionary, attacker: Node3D) -> String:
 	return "hit"
 
 
+## 맞은 뒤 스킬 정리: 표식은 한 번 쓰이면 지워지고, 질주 모드를 켠 채 맞으면 꺼지며 크게 느려진다
+func _after_skill_hit(result: String) -> void:
+	if not (result in ["hit", "wrong_guard", "guard_broken"]):
+		return
+	if skills.is_marked():
+		skills.consume_mark()
+		combat_event.emit("표식 폭발!", SkillFx.C_MARK)
+	if skills.sprint_on:
+		skills.sprint_hit()
+		combat_event.emit("질주 중 맞음! 크게 느려졌다", Color(1.0, 0.5, 0.35))
+		_shake = maxf(_shake, 0.6)
+	if skills.cloaked():
+		skills.break_cloak()
+
+
 func _take_damage(amount: int, from_dir: Vector3) -> void:
 	hp = max(hp - amount, 0)
 	add_gauge(amount * Weapons.GAUGE.taken)
@@ -1820,6 +1859,7 @@ func _wsnd_of(kind: String, w: String) -> String:
 
 func _die() -> void:
 	Audio.loop_stop("zip_player")
+	skills.reset_toggles()
 	dead = true
 	sm.go("free")
 	_kill_weapon_tween()
@@ -1895,6 +1935,11 @@ func _hit_result(result: String, info: Dictionary, hit_dir: Vector3, contact: Ve
 			_on_hit_landed(false)
 		"none":
 			_shake = maxf(_shake, 0.25)
+		"decoy":
+			return true   # 분신이었다: 휘두르기가 끊기고 휘청인다 (decoy_trapped)
+		"reflected":
+			_react("recoil", Vector3.ZERO)
+			return true
 		"pending":
 			pass   # 온라인 상대: 맞았는지는 상대 컴퓨터가 정해서 곧 알려 준다 (scripts/net)
 		_:
@@ -2004,6 +2049,8 @@ func _update_camera(delta: float, on_floor: bool, sprinting: bool) -> void:
 		target_fov = 78.0 + 6.0 * clampf((horiz - WALK_SPEED) / (SPRINT_SPEED - WALK_SPEED), 0.0, 1.0)
 	if skills.haste_active():
 		target_fov += 4.0
+	if skills.sprint_on:
+		target_fov += 5.0
 	target_fov += GameSettings.fov - GameSettings.FOV_DEFAULT   # 설정의 시야 넓이
 	camera.fov = lerpf(camera.fov, target_fov, clampf(delta * 8.0, 0, 1))
 	# 칼도 걸음에 맞춰 살짝 흔들림
@@ -2079,7 +2126,15 @@ func use_skill(skill: String) -> bool:
 		return false
 	if sm.is_in(["stagger", "grapple", "iron"]):
 		return false
+	if skill == "sprint" and skills.sprint_on:
+		# 질주 모드 끄기: 잠깐 느려진다
+		skills.sprint_off_manual()
+		combat_event.emit("질주 모드 끔", Color(1.0, 0.8, 0.55))
+		_play("dash", 0.8, -6.0)
+		return true
 	if not skills.can_use(skill):
+		if skill == "rewind" and skills.cooldown_left(skill) <= 0.0:
+			return false
 		if skills.cooldown_left(skill) > 0.0:
 			combat_event.emit("%s 준비 중 (%.0f초)" % [CharacterBuild.SKILLS[skill].name,
 					ceilf(skills.cooldown_left(skill))], Color(0.8, 0.8, 0.8))
@@ -2107,7 +2162,140 @@ func use_skill(skill: String) -> bool:
 			skills.use(skill)
 			_cancel_action()
 			sm.go("iron")
+		"decoy":
+			skills.use(skill)
+			_do_decoy()
+		"time_slow":
+			if not _opponent_near(float(CharacterBuild.SKILLS.time_slow.range)):
+				combat_event.emit("상대가 너무 멀다", Color(0.8, 0.8, 0.8))
+				return false
+			skills.use(skill)
+			_do_time_slow()
+		"reflect":
+			skills.use(skill)
+			_barrier_flash = 1.0
+			combat_event.emit("반사 방벽!", Color(0.55, 0.9, 1.0))
+			_play("iron", 1.3)
+		"rewind":
+			skills.use(skill)
+			_do_rewind()
+		"mark":
+			if not _can_mark():
+				combat_event.emit("표식을 붙일 상대가 안 보인다", Color(0.8, 0.8, 0.8))
+				return false
+			skills.use(skill)
+			opponent.skills.set_mark(float(CharacterBuild.SKILLS.mark.duration))
+			combat_event.emit("표식!", SkillFx.C_MARK)
+			Fx.sparks(get_parent(), opponent.global_position + Vector3.UP * 2.1, Vector3.UP, 18, SkillFx.C_MARK)
+			_play("blink", 1.4, -4.0)
+		"sprint":
+			skills.use(skill)
+			combat_event.emit("질주 모드!", SkillFx.C_SPRINT)
+			_play("haste", 1.15)
+			camera.fov += 5.0
 	return true
+
+
+# --- 새 스킬: 분신, 시간 감속, 반사 방벽, 되감기, 표식, 질주 모드 (효과 모양은 scripts/combat/skill_fx.gd) ---
+
+var decoy: Decoy                   # 내가 남긴 분신 (AI 가 노린다)
+var _barrier: MeshInstance3D       # 반사 방벽 (화면 앞)
+var _barrier_flash := 0.0
+var _sprint_fx := 0.0
+
+
+func _build_skill_fx() -> void:
+	_barrier = SkillFx.make_barrier(camera, Vector3(0, -0.12, -0.95), 1.25)
+	# 공격하면 분신의 투명이 풀린다
+	attack_started.connect(func(_k): skills.break_cloak())
+	charge_started.connect(func(): skills.break_cloak())
+
+
+func _skill_fx_tick(delta: float) -> void:
+	_barrier_flash = maxf(_barrier_flash - delta * 4.0, 0.0)
+	var bt := float(CharacterBuild.SKILLS.reflect.duration)
+	SkillFx.set_barrier(_barrier, skills.barrier_up(), skills.barrier_t / bt, _barrier_flash)
+	# 질주 모드: 무기가 금빛으로 달아오른다
+	var want := 1.0 if skills.sprint_on else 0.0
+	if want != _sprint_fx:
+		_sprint_fx = move_toward(_sprint_fx, want, delta * 4.0)
+		if sm.state != "iron":
+			_blade_mat.emission = SkillFx.C_SPRINT
+			_blade_mat.emission_energy_multiplier = _sprint_fx * 0.9
+
+
+## 상대가 이 거리 안에 있나
+func _opponent_near(dist: float) -> bool:
+	return opponent != null and is_instance_valid(opponent) and not bool(opponent.get("dead")) \
+			and opponent.global_position.distance_to(global_position) <= dist
+
+
+## 표식: 화면 가운데 근처에 보이는 상대 (벽 뒤라도 된다)
+func _can_mark() -> bool:
+	if not _opponent_near(float(CharacterBuild.SKILLS.mark.range)) or opponent.get("skills") == null:
+		return false
+	var to := (opponent.global_position + Vector3.UP * 1.1 - camera.global_position).normalized()
+	return to.dot(-camera.global_transform.basis.z) > 0.82
+
+
+## 분신: 제자리에 가짜 몸을 남기고 투명해진 채 누르는 방향으로 살짝 빠진다
+func _do_decoy() -> void:
+	_cancel_action()
+	if is_instance_valid(decoy):
+		decoy._vanish(false)
+	decoy = Decoy.spawn(get_parent(), self, global_position, rotation.y, build, weapon)
+	var input := Input.get_vector("move_left", "move_right", "move_forward", "move_back")
+	if input == Vector2.ZERO:
+		input = Vector2(1.0 if randf() < 0.5 else -1.0, 0.3)
+	var dir := (transform.basis * Vector3(input.x, 0, input.y)).normalized()
+	var hop := float(CharacterBuild.SKILLS.decoy.hop)
+	velocity.x = dir.x * hop * 3.0
+	velocity.z = dir.z * hop * 3.0
+	_iframes = maxf(_iframes, 0.2)
+	combat_event.emit("분신!", SkillFx.C_DECOY)
+	_play("blink", 0.8)
+	camera.fov += 8.0
+
+
+## 분신을 베었다: 크게 휘청인다 (빈틈)
+func decoy_trapped(_t: float) -> void:
+	combat_event.emit("분신이었다! 빈틈!", Color(1.0, 0.5, 0.35))
+	_shake = maxf(_shake, 0.45)
+	_react("parried", Vector3.ZERO)
+
+
+func _do_time_slow() -> void:
+	var d: Dictionary = CharacterBuild.SKILLS.time_slow
+	if opponent.get("skills") != null:
+		opponent.skills.apply_slow(float(d.slow), float(d.duration), "time")
+	combat_event.emit("시간 감속!", SkillFx.C_SLOW)
+	Fx.sparks(get_parent(), global_position + Vector3.UP, Vector3.UP, 30, SkillFx.C_SLOW)
+	_play("haste", 0.6)
+	camera.fov -= 6.0
+
+
+## 되감기: 2초 전 자리로, 그동안 잃은 체력의 절반을 되찾는다
+func _do_rewind() -> void:
+	var pt := skills.rewind_point()
+	if pt.is_empty():
+		return
+	_cancel_action()
+	if sm.state not in ["free"]:
+		sm.go("free")
+	var path: Array = pt.path
+	path.append(global_position)
+	SkillFx.rewind_trail(get_parent(), path)
+	global_position = pt.pos
+	velocity = Vector3.ZERO
+	var lost := int(pt.hp) - hp
+	if lost > 0:
+		hp = mini(hp + int(ceil(lost * float(CharacterBuild.SKILLS.rewind.heal))), max_hp)
+		hp_changed.emit(hp, max_hp)
+	skills.clear_history()
+	_iframes = maxf(_iframes, 0.35)
+	combat_event.emit("되감기!" + ("  체력 +%d" % int(ceil(lost * float(CharacterBuild.SKILLS.rewind.heal))) if lost > 0 else ""), SkillFx.C_REWIND)
+	_play("blink", 0.7)
+	camera.fov += 10.0
 
 
 ## 하던 공격/모으기를 멈춘다 (스킬로 끊을 때)

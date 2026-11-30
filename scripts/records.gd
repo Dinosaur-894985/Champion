@@ -5,6 +5,7 @@ extends RefCounted
 ##   streak: 지금 연승(진 뒤로는 0)       best_streak: 가장 긴 연승
 ##   fastest: {난이도: 가장 빨리 이긴 시간(초)}
 ##   chars: {저장 칸 번호(글자): [이긴 수, 진 수]}  (캐릭터 3개 저장. 칸을 지우면 그 칸 전적도 지운다)
+##   skills: {특수 스킬: [이긴 수, 진 수]}  (그 스킬을 들고 싸운 판)
 
 const SECTION := "record"
 const KEY := "data"
@@ -13,7 +14,7 @@ const KEY := "data"
 static func load_all() -> Dictionary:
 	var d: Variant = Progress.get_value(SECTION, KEY, {})
 	var out: Dictionary = d if d is Dictionary else {}
-	for k in ["weapons", "diffs", "fastest", "chars"]:
+	for k in ["weapons", "diffs", "fastest", "chars", "skills"]:
 		if not out.get(k) is Dictionary:
 			out[k] = {}
 	out["streak"] = int(out.get("streak", 0))
@@ -23,8 +24,12 @@ static func load_all() -> Dictionary:
 
 ## 한 판 결과를 더하고 저장한다. 결과 화면에 쓸 요약을 돌려준다.
 ## slot: 내 캐릭터 저장 칸 (-1 이면 캐릭터 전적은 남기지 않는다)
-static func add_result(weapon: String, difficulty: String, won: bool, seconds: float, slot := -1) -> Dictionary:
+static func add_result(weapon: String, difficulty: String, won: bool, seconds: float, slot := -1, skills: Array = []) -> Dictionary:
 	var r := load_all()
+	for sk in skills:
+		var sr: Array = r.skills.get(str(sk), [0, 0])
+		sr[0 if won else 1] = int(sr[0 if won else 1]) + 1
+		r.skills[str(sk)] = sr
 	var cr: Array = r.chars.get(str(slot), [0, 0])
 	var wr: Array = r.weapons.get(weapon, [0, 0])
 	var dr: Array = r.diffs.get(difficulty, [0, 0])

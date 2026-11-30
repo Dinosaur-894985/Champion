@@ -169,6 +169,11 @@ func _bot(id: String) -> void:
 			_face(d.global_position)
 			if d.state == "windup" and d.windup_progress() > 0.93:
 				p.try_dash(Vector2(1, 0))
+		"skill":
+			_face(d.global_position)
+			if _step_f % 30 == 10:
+				for i in p.build.skills.size():
+					p.use_skill_slot(i)
 		"special":
 			_face(d.global_position)
 			if _step_f == 30:

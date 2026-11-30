@@ -78,7 +78,7 @@ func _ready() -> void:
 	_model.scale = Vector3.ONE * 1.35
 	_model.visible = not _arrow
 	add_child(_model)
-	_ray.collision_mask = 1 | 2 | 4
+	_ray.collision_mask = 1 | 2 | 4 | Decoy.LAYER
 	_ray.hit_from_inside = false
 	if thrower is CollisionObject3D:
 		_ray.exclude = [(thrower as CollisionObject3D).get_rid()]
@@ -110,6 +110,9 @@ func _face() -> void:
 
 
 func _physics_process(delta: float) -> void:
+	# 던진 사람이 시간 감속에 걸려 있으면 날아가는 것도 느리다
+	if is_instance_valid(thrower) and thrower.get("skills") is SkillKit:
+		delta *= (thrower.skills as SkillKit).time_mult()
 	_life -= delta
 	if _stuck:
 		if _life <= 0.0:
@@ -219,6 +222,16 @@ func _strike(body: Node3D, dir: Vector3) -> void:
 		"blocked":
 			Fx.sparks(get_parent(), global_position, -dir, 14, Color(1.0, 0.85, 0.5))
 			_bounce(dir)
+		"reflected":
+			# 반사 방벽: 막은 사람의 것이 되어 던진 사람에게 되돌아간다 (센 그대로)
+			Fx.sparks(get_parent(), global_position, -dir, 24, Color(0.55, 0.9, 1.0))
+			if is_instance_valid(thrower) and thrower != body and not bool(thrower.get("dead")):
+				_reflect(body, float(CharacterBuild.SKILLS.reflect.reflect_mult))
+				info.reflected = true
+			else:
+				_bounce(dir)
+		"decoy":
+			queue_free()
 		_:
 			Fx.impact(get_parent(), global_position, dir + Vector3.UP * 0.2, Color(0.75, 0.1, 0.08), 8)
 			Audio.play("arrow_hit" if _arrow else "shuriken_hit", global_position)
@@ -235,7 +248,7 @@ func _bounce(dir: Vector3) -> void:
 
 
 ## 튕겨내기: 막은 사람의 수리검이 되어 던진 사람에게 되돌아간다 (조금 약하게, 주울 수는 없다)
-func _reflect(by: Node3D) -> void:
+func _reflect(by: Node3D, mult := 0.7) -> void:
 	var back_to := thrower
 	thrower = by
 	target = back_to
@@ -243,7 +256,7 @@ func _reflect(by: Node3D) -> void:
 	info = info.duplicate()
 	info.erase("ammo")
 	info.erase("falloff_w")
-	info.damage = maxi(1, int(round(float(info.damage) * 0.7)))
+	info.damage = maxi(1, int(round(float(info.damage) * mult)))
 	info.guard = "normal"
 	origin = global_position
 	velocity = (_aim_point(back_to) - global_position).normalized() * velocity.length() * REFLECT_SPEED

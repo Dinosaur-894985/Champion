@@ -8,6 +8,7 @@ extends SceneTree
 ##     (1라운드: 방장이 공격, 들어온 쪽이 처음 몇 번은 막고 그 뒤로는 맞는다)
 ##  4) 라운드: 방장이 정한 결과를 둘 다 똑같이 보나, 다음 라운드로 같이 넘어가나 (3판 2선승)
 ##  5) 끊김: 경기가 끝난 뒤 들어온 쪽이 나가면 방장이 알아채고 처음 화면으로 가나
+##  6) 스킬: 방장이 붙인 표식이 손님 캐릭터에 걸리고, 손님이 쓴 시간 감속이 방장 캐릭터를 느리게 하나
 ##
 ## 실행: godot --headless -s res://tests/net_test.gd -- role=host port=24690   (그리고 role=guest)
 ## 끝에 "NET host => OK ..." 처럼 한 줄과 RESULT 한 줄 (match_wins) 이 나온다.
@@ -32,6 +33,9 @@ var _joined := false
 var _my_build: CharacterBuild
 var _shots_dir := ""      # shots=폴더: 이 쪽 화면을 몇 장 찍는다 (그림이 그려지는 실행에서만)
 var _shot_names := {}
+var _skill_used := false
+var _seen_mark := false   # 손님: 방장이 붙인 표식이 내 캐릭터에 걸렸다
+var _seen_slow := false   # 방장: 손님이 쓴 시간 감속에 내 캐릭터가 느려졌다
 
 
 func _initialize() -> void:
@@ -53,6 +57,7 @@ func _initialize() -> void:
 	Game.rounds_override = 2    # 2선승: 라운드가 넘어가는지까지 본다
 	var b := CharacterBuild.preset("검객" if _role == "host" else "탱커")
 	b.name = "방장" if _role == "host" else "손님"
+	b.skills = ["mark", "wall"] if _role == "host" else ["time_slow"]
 	Game.test_player_build = b
 	var net := Net.link()
 	net.connected.connect(func():
@@ -144,6 +149,12 @@ func _bot() -> void:
 	var dist := to.length()
 	if dist > 0.1:
 		player.rotation.y = atan2(-to.x, -to.z)
+	if player.skills.is_marked():
+		_seen_mark = true
+	if player.skills.slowed() and player.skills.slow_kind == "time":
+		_seen_slow = true
+	if Game.match_round == 1 and not _skill_used and _frame % 10 == 0:
+		_skill_used = player.use_skill("mark" if _role == "host" else "time_slow")
 	var attacker := (Game.match_round != 2) == (_role == "host")
 	if puppet.state == "windup" and puppet._state_t > 0.12:
 		_shot("r%d_enemy_windup" % Game.match_round)
@@ -225,6 +236,10 @@ func _finish() -> void:
 		_fail.append("too few hits judged here: %s" % [_results])
 	if got_guard < 1:
 		_fail.append("no guarded attacks judged here: %s" % [_results])
+	if _role == "guest" and not _seen_mark:
+		_fail.append("mark from host not received (used=%s)" % _skill_used)
+	if _role == "host" and not _seen_slow:
+		_fail.append("time slow from guest not received")
 	if _role == "host" and _lost_reason == "":
 		_fail.append("disconnect not noticed")
 	print("NET %s judged=%s ping=%.0fms lost='%s'" % [_role, _results, net.ping_ms, _lost_reason])
