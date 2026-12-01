@@ -485,6 +485,8 @@ func _on_round_end(player_won: bool) -> void:
 	hud.flash(Color(1, 1, 1, 0.5) if player_won else Color(0.55, 0.0, 0.0, 0.45), 0.25)
 	if player_won:
 		_start_kill_cam()
+	elif is_instance_valid(duelist) and not duelist.dead:
+		duelist.rig.celebrate()   # 상대가 이기면 승리 동작 (세 가지 중 하나)
 	_cine_t = 0.0
 	_cine_step = 0
 

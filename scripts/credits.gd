@@ -15,6 +15,7 @@ const MAKER := "김기찬"
 const ENTRIES := [
 	["기획 · 개발", [MAKER, "코드 작성 도움: Claude (Anthropic)"]],
 	["캐릭터 모델", ["Quaternius (quaternius.com)", "Universal Base Characters, Modular Character Outfits - Fantasy", "CC0 1.0 퍼블릭 도메인"]],
+	["몸 동작", ["Mixamo (Adobe, mixamo.com) 의 동작을 이 게임 몸에 맞게 바꿔 사용", "게임 안에서만 사용 (동작 자료를 따로 떼어 쓰거나 나눠 줄 수 없음)"]],
 	["글꼴", ["Pretendard — Kil Hyung-jin (SIL Open Font License 1.1)", "Black Han Sans — The Black Han Sans Project Authors (SIL Open Font License 1.1)"]],
 	["효과음 · 음악", ["이 게임에서 코드로 직접 합성한 오리지널"]],
 	["게임 엔진", ["Godot Engine (godotengine.org) — MIT 라이선스", "© 2014-present Godot Engine contributors, © 2007-2014 Juan Linietsky, Ariel Manzur"]],
@@ -27,6 +28,7 @@ const LICENSE_FILES := [
 	["Pretendard 글꼴", "res://fonts/Pretendard-OFL.txt"],
 	["Black Han Sans 글꼴", "res://fonts/BlackHanSans-OFL.txt"],
 	["캐릭터 모델 출처", "res://assets/characters/LICENSE.md"],
+	["몸 동작 출처", "res://assets/motions/LICENSE.md"],
 	["소리 출처", "res://audio/CREDITS.md"],
 	["godot webrtc-native", "res://webrtc/LICENSE.webrtc-native"],
 	["libdatachannel", "res://webrtc/LICENSE.libdatachannel"],

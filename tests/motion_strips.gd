@@ -1,6 +1,7 @@
 extends SceneTree
 ## 움직임 필름 (눈으로 확인용): 결투사 하나를 비스듬히 세워 동작을 시간 순서대로 찍는다.
 ##   walk / run / jump / attack / block 을 장면마다 여러 장 → 폴더에 strip_장면_번호.png
+##   그다음 옆걸음 / 뒷걸음 / 약하게 맞기 / 세게 맞기 / 쓰러지기 / 승리 (믹사모 동작 확인용)
 ## 실행: xvfb-run godot --fixed-fps 60 -s res://tests/motion_strips.gd -- shots=폴더 [weapon=sword] [move=slash1]
 
 const GAME := preload("res://scenes/main.tscn")
@@ -30,6 +31,8 @@ func _initialize() -> void:
 			_move = a.substr(5)
 		elif a == "lineup=1":
 			_lineup = true
+		elif a == "mocap=0":
+			MocapLayer.enabled = false   # 예전 코드 움직임 (비교용)
 	Game.next_mode = "duel"
 	Game.test_player_build = CharacterBuild.new()
 	Game.current_opponent = CharacterBuild.preset("검객")
@@ -88,6 +91,21 @@ func _process(_d: float) -> bool:
 		_rig.set_pose(MoveSet.BODY_POSES.guard, 10.0)
 	elif t == 280:
 		_rig.set_pose(MoveSet.BODY_POSES.block_high, 22.0)
+	elif t == 310:
+		_rig.set_pose(MoveSet.BODY_POSES.guard, 22.0)
+		_vel = Vector3(3.0, 0, 0)
+	elif t == 360:
+		_vel = Vector3(0, 0, 3.0)
+	elif t == 410:
+		_vel = Vector3.ZERO
+		_rig.hit_kick(Vector3(0, 0, 1), 1.0)
+	elif t == 460:
+		_rig.hit_kick(Vector3(0, 0, 1), 2.4)
+	elif t == 540:
+		_rig.fall(Vector3(0, 0, 1))
+	elif t == 640:
+		_rig.frozen = false
+		_rig.celebrate()
 	if _rig.airborne:
 		_vy -= 18.0 * DT
 		_rig.vy = _vy
@@ -107,9 +125,21 @@ func _process(_d: float) -> bool:
 		shoot = "d_attack_%02d" % ((t - 190) / 5)
 	elif t >= 280 and t < 310 and (t - 280) % 5 == 0:
 		shoot = "e_block_%02d" % ((t - 280) / 5)
+	elif t >= 320 and t < 360 and (t - 320) % 5 == 0:
+		shoot = "f_strafe_%02d" % ((t - 320) / 5)
+	elif t >= 370 and t < 410 and (t - 370) % 5 == 0:
+		shoot = "g_back_%02d" % ((t - 370) / 5)
+	elif t >= 410 and t < 460 and (t - 410) % 5 == 0:
+		shoot = "h_hit_%02d" % ((t - 410) / 5)
+	elif t >= 460 and t < 540 and (t - 460) % 8 == 0:
+		shoot = "i_hitbig_%02d" % ((t - 460) / 8)
+	elif t >= 540 and t < 640 and (t - 540) % 10 == 0:
+		shoot = "j_die_%02d" % ((t - 540) / 10)
+	elif t >= 640 and t < 880 and (t - 640) % 24 == 0:
+		shoot = "k_win_%02d" % ((t - 640) / 24)
 	if shoot != "":
 		root.get_texture().get_image().save_png(_dir.path_join("%s_%s.png" % [_weapon, shoot]))
-	if t >= 310:
+	if t >= 880:
 		quit(0)
 	return false
 

@@ -73,6 +73,8 @@ var _map := []                 # [뼈 번호, 관절 노드, 섞기 (spine 나�
 var _local_rest := []          # 뼈 번호 → 쉬는 자세 지역 회전
 var _parent := PackedInt32Array()
 var _grip := {}                # 손가락 뼈 번호 → 쥐는 자세 지역 회전
+var _kb := Basis()             # 뼈대 공간 → rig 공간 (회전만)
+var _pelvis := Vector3.ZERO    # 골반 쉬는 자리 (rig 공간)
 
 
 static func available() -> bool:
@@ -100,6 +102,7 @@ func setup(rig: Node3D, build: CharacterBuild, joints: Dictionary) -> Dictionary
 		k = (n as Node3D).transform * k
 		n = n.get_parent()
 	var kb := k.basis.orthonormalized()
+	_kb = kb
 	_k_inv = kb.inverse()
 	var count := skeleton.get_bone_count()
 	_parent.resize(count)
@@ -162,6 +165,11 @@ func setup(rig: Node3D, build: CharacterBuild, joints: Dictionary) -> Dictionary
 			(c as Node3D).position.y -= PALM
 	var head: Node3D = joints.head
 	head.position = pos.call("Head") - torso_pos
+	_pelvis = pos.call("pelvis")
+	_pelvis.x = 0.0
+	for side in ["l", "r"]:
+		if joints.has("ankle_" + side):
+			(joints["ankle_" + side] as Node3D).position = Vector3(0, -lens.shin, 0)
 
 	# 뼈 ↔ 관절
 	var hips: Node3D = joints.hips
@@ -177,9 +185,20 @@ func setup(rig: Node3D, build: CharacterBuild, joints: Dictionary) -> Dictionary
 		_add_map("hand_" + side, joints["wrist_" + side])
 		_add_map("thigh_" + side, joints["leg_" + side])
 		_add_map("calf_" + side, joints["knee_" + side])
-		_add_map("foot_" + side, joints["knee_" + side])
+		_add_map("foot_" + side, joints.get("ankle_" + side, joints["knee_" + side]))
 	_setup_grip()
 	return lens
+
+
+## 믹사모 동작을 관절 노드 회전으로 바꿀 때 쓰는 값 (MocapLayer)
+##   kb: 뼈대 → rig 회전, m: 뼈마다 (쉬는 자세 ÷ 기준 자세), pivot: 골반 자리
+func mocap_geometry() -> Dictionary:
+	var m: Array[Quaternion] = []
+	for bn in MocapClip.BONES:
+		var i := skeleton.find_bone(bn)
+		var rest := (_kb * skeleton.get_bone_global_rest(i).basis).orthonormalized()
+		m.append((rest * (_cal[i] as Basis).inverse()).get_rotation_quaternion())
+	return {"kb": _kb.get_rotation_quaternion(), "m": m, "pivot": _pelvis, "pelvis_h": _pelvis.y}
 
 
 func _add_map(bone: String, src) -> void:
