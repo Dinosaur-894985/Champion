@@ -24,6 +24,11 @@ var _thigh := 0.44
 var _shin := 0.47
 ## 고품질 몸 (Quaternius 모델). 없으면 예전 도형 몸
 var _skin: SkinModel
+## 믹사모 몸 동작 (고품질 몸일 때만). null 이면 예전 코드 움직임
+var _mo: MocapLayer
+var _ankle_l: Node3D
+var _ankle_r: Node3D
+var _mo_nodes: Array = []
 
 var blade_tip: Node3D
 var blade_tip_l: Node3D        # 왼손 끝 (쌍단검/수리검/맨몸의 왼 주먹, 사슬낫 쇠뭉치). 없으면 null
@@ -201,8 +206,12 @@ func _fist_stance(p: Array) -> Array:
 
 ## 맞았을 때 젖혀지기. local_dir: 몸 기준으로 맞은 힘의 방향, strength: 1 = 움찔, 2.4 = 크게 휘청
 func hit_kick(local_dir: Vector3, strength: float) -> void:
-	_kick_vel += Vector3(-local_dir.z * 0.9 - 0.4, 0.0, local_dir.x * 0.8) * strength * 7.0
+	# 동작이 있으면 젖혀짐은 조금만 (맞는 동작이 몸을 크게 움직인다)
+	var amt := 0.45 if _mo != null else 1.0
+	_kick_vel += Vector3(-local_dir.z * 0.9 - 0.4, 0.0, local_dir.x * 0.8) * strength * 7.0 * amt
 	_flash = 1.0
+	if _mo != null:
+		_mo.hit(strength)
 
 
 func dash_pulse(local_dir: Vector3) -> void:
@@ -227,6 +236,9 @@ func flash(amount: float = 1.0) -> void:
 
 ## local_vel: 몸 기준 이동 속도 (x 오른쪽, z 뒤쪽)
 func animate(delta: float, local_vel: Vector3) -> void:
+	if _mo != null and _mo.full_active():
+		_animate_full(delta)
+		return
 	if frozen:
 		return
 	_t += delta
@@ -262,8 +274,10 @@ func animate(delta: float, local_vel: Vector3) -> void:
 	if airborne:
 		_air_time += delta
 		_land_power = clampf(-vy / 9.0, 0.3, 1.0)
-	elif _was_air and _air_time > 0.12:
+	var landed := 0.0
+	if not airborne and _was_air and _air_time > 0.12:
 		_land = _land_power
+		landed = _land_power
 		_air_time = 0.0
 	if not airborne:
 		_air_time = 0.0
@@ -279,6 +293,8 @@ func animate(delta: float, local_vel: Vector3) -> void:
 	var sta: Dictionary = st.stance
 	var drop := (float(sta.crouch) + 0.05 * _coil + 0.07 * stk) * _stance_amt + 0.17 * land_k
 	var w_ik := maxf(_stance_amt, land_k)
+	if _mo != null:
+		w_ik = 0.0
 	if w_ik > 0.01:
 		var stag := float(sta.stagger) + 0.1 * _coil * _stance_amt
 		_leg_ik(_leg_l, _knee_l, -stag * 0.5 - 0.2 * stk * _stance_amt, drop, w_ik)
@@ -289,11 +305,21 @@ func animate(delta: float, local_vel: Vector3) -> void:
 		_leg_r.rotation.z += spread * w_ik
 		_leg_l.rotation.y = 0.25 * w_ik
 		_leg_r.rotation.y = -0.25 * w_ik
-	else:
+	elif _mo == null:
 		_leg_l.rotation.y = 0.0
 		_leg_r.rotation.y = 0.0
+	if _mo != null:
+		# 믹사모 동작: 서 있기, 걷기/달리기, 점프, 착지, 맞기가 다리와 엉덩이를 정한다
+		_mo.update(delta, local_vel, airborne, vy, landed)
+		_mo.apply_lower(_mo_nodes)
+		# 휘두를 때 앞발 내딛기는 그 위에 살짝 얹는다
+		var sw := 0.6 * stk * _stance_amt * (1.0 - _air_amt)
+		if sw > 0.01:
+			var dr := 0.07 * stk
+			_leg_ik(_leg_l, _knee_l, -float(sta.stagger) * 0.5 - 0.2 * stk, dr, sw)
+			_leg_ik(_leg_r, _knee_r, float(sta.stagger) * 0.5 + 0.05 * stk, dr, sw)
 	# 공중: 앞 무릎을 끌어올리고 뒷다리는 접는다. 떨어질 때는 착지하려고 다리를 내린다
-	if _air_amt > 0.01:
+	if _air_amt > 0.01 and _mo == null:
 		var fall := clampf(-vy / 6.0, 0.0, 1.0)
 		var tuck := lerpf(1.0, 0.45, fall)
 		_leg_l.rotation.x = lerpf(_leg_l.rotation.x, 1.25 * tuck, _air_amt)
@@ -351,6 +377,10 @@ func animate(delta: float, local_vel: Vector3) -> void:
 	# 서 있으면 무게를 좌우로 천천히 옮기고, 걸으면 디딘 발 쪽으로 기운다
 	var roll := -d * _dash_local.x * 0.3 + sin(_t * 1.3) * 0.025 * _stance_amt \
 			+ sin(_walk_phase) * 0.045 * amt * (1.0 - _air_amt)
+	if _mo != null:
+		# 서 있기·달리기·공중·착지의 몸 기울기는 동작이 이미 갖고 있다. 공격과 대시 기울기만 얹는다
+		lean = -_lean_target - d * (-_dash_local.z) * 0.25 - 0.14 * stk + 0.04 * _coil
+		roll = -d * _dash_local.x * 0.3
 	if _leg_kick_amt > 0.01:
 		lean += _leg_kick_amt * 0.25          # 발을 뻗으면 몸을 뒤로 젖혀 균형을 잡는다
 		roll -= _leg_kick_amt * (0.3 if kick_style == "kick_round" else 0.1)
@@ -370,10 +400,13 @@ func animate(delta: float, local_vel: Vector3) -> void:
 	_twist_cur = lerpf(_twist_cur, _twist_target, clampf(delta * (12.0 + 34.0 * _strike_amt), 0, 1))
 	# 걸으면 골반과 어깨가 반대로 비틀린다
 	var hip_yaw := -sin(_walk_phase) * lerpf(0.12, 0.2, _run_amt) * amt * fa * (1.0 - _air_amt)
-	_hips.rotation.y = hip_yaw
-	_torso.rotation.x = _lean_cur + _kick.x * 0.4 + breathe
-	_torso.rotation.y = _twist_cur - hip_yaw * 1.7
-	_torso.rotation.z = _roll_cur + _kick.z * 0.4
+	if _mo != null:
+		_torso.quaternion = _mo.torso_q * Quaternion.from_euler(Vector3(_lean_cur + _kick.x * 0.4, _twist_cur, _roll_cur + _kick.z * 0.4))
+	else:
+		_hips.rotation.y = hip_yaw
+		_torso.rotation.x = _lean_cur + _kick.x * 0.4 + breathe
+		_torso.rotation.y = _twist_cur - hip_yaw * 1.7
+		_torso.rotation.z = _roll_cur + _kick.z * 0.4
 	_head.rotation = Vector3(_kick.x * 0.6 - breathe * 0.5 - _lean_cur * 0.35, -(_torso.rotation.y + hip_yaw) * 0.4, _kick.z * 0.6 - _roll_cur * 0.6)
 	_arm_r.rotation += shake
 	_left_arm(delta)
@@ -388,6 +421,10 @@ func animate(delta: float, local_vel: Vector3) -> void:
 	# 걸음마다 몸이 위아래로 들썩인다 (두 발이 엇갈릴 때 가장 높다)
 	var bob := (0.5 - absf(sin(_walk_phase))) * lerpf(0.04, 0.08, _run_amt) * amt * (1.0 - _air_amt)
 	position = Vector3(0, -_low_amt * 0.55 + bounce + bob - drop * (1.0 - _air_amt), _kick.x * -0.08)
+	if _mo != null:
+		# 엉덩이 높낮이는 동작이 정한다 (공격 준비·휘두르기로 낮아지는 것만 얹는다)
+		var r := _mo.root
+		position = Vector3(r.x, -_low_amt * 0.55 + r.y - (0.05 * _coil + 0.07 * stk) * 0.6, r.z + _kick.x * -0.08)
 	# 공중제비: 몸 가운데(허리 높이)를 축으로 앞으로 돈다
 	var flip := 0.0
 	if _flip_t >= 0.0:
@@ -410,6 +447,11 @@ func animate(delta: float, local_vel: Vector3) -> void:
 		var dirn: float = f.get_meta("dir")
 		f.rotation = base + Vector3((_flap_sway.x + flutter) * dirn, 0, _flap_sway.z)
 
+	_overlay_and_skin(delta)
+
+
+## 맞으면 번쩍, 스킬 빛, 그리고 뼈에 옮겨 담기 (매 프레임 마지막)
+func _overlay_and_skin(delta: float) -> void:
 	# 맞으면 번쩍. 번쩍임이 없을 때는 스킬 빛(표식: 벽 너머로도 보이는 붉은 빛, 느려짐: 푸른 빛)을 덮는다
 	if _flash > 0.0:
 		_flash = maxf(_flash - delta * 7.0, 0.0)
@@ -433,6 +475,21 @@ func animate(delta: float, local_vel: Vector3) -> void:
 				m.material_overlay = want
 	if _skin != null:
 		_skin.apply()
+
+
+## 온몸 동작 (쓰러지기, 승리): 팔까지 동작대로. 무기는 손목에 붙어 있어 같이 움직인다
+func _animate_full(delta: float) -> void:
+	_t += delta
+	var r := _mo.apply_full(delta, _mo_nodes)
+	position = r
+	rotation.x = 0.0
+	_overlay_and_skin(delta)
+
+
+## 승리 동작 (믹사모 동작이 없으면 아무것도 안 한다)
+func celebrate() -> void:
+	if _mo != null:
+		_mo.celebrate()
 
 
 ## 왼팔: 두 손 무기는 자루를 잡고, 쌍단검은 오른팔을 거울처럼 따라 하고, 맨몸은 손에 따라 주먹을 낸다
@@ -542,6 +599,10 @@ func flip() -> void:
 func fall(local_dir: Vector3) -> void:
 	frozen = true
 	glow(blade_mat.emission, 0.0)
+	if _mo != null:
+		_flip_t = -1.0
+		_mo.die(local_dir)
+		return
 	var tw := create_tween().set_parallel(true)
 	tw.tween_property(self, "rotation:x", -PI * 0.47 * signf(-local_dir.z if absf(local_dir.z) > 0.1 else 1.0), 0.7) \
 			.set_trans(Tween.TRANS_BOUNCE).set_ease(Tween.EASE_OUT)
@@ -842,12 +903,21 @@ func _use_skin(body_parts: Array) -> void:
 	_body_meshes.clear()
 	_flaps.clear()
 	_skin = SkinModel.new()
+	_ankle_l = Node3D.new()
+	_knee_l.add_child(_ankle_l)
+	_ankle_r = Node3D.new()
+	_knee_r.add_child(_ankle_r)
 	var lens := _skin.setup(self, build, {
+		"ankle_l": _ankle_l, "ankle_r": _ankle_r,
 		"hips": _hips, "torso": _torso, "head": _head,
 		"leg_l": _leg_l, "leg_r": _leg_r, "knee_l": _knee_l, "knee_r": _knee_r,
 		"arm_l": _arm_l, "arm_r": _arm_r, "elbow_l": _elbow_l, "elbow_r": _elbow_r,
 		"wrist_l": _wrist_l, "wrist_r": _wrist,
 	})
+	if MocapLayer.available():
+		_mo = MocapLayer.new(_skin.mocap_geometry())
+		_mo_nodes = [_hips, _torso, _head, _leg_l, _knee_l, _ankle_l, _leg_r, _knee_r, _ankle_r,
+				_arm_l, _elbow_l, _wrist_l, _arm_r, _elbow_r, _wrist]
 	_upper = lens.upper
 	_fore = lens.fore
 	_thigh = lens.thigh
