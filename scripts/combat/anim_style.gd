@@ -30,19 +30,19 @@ extends RefCounted
 const STYLES := {
 	# 한손검: 칼끝을 상대에게 겨누고 몸을 옆으로 튼 자세. 깔끔하고 날카로운 동작
 	"sword": {
-		"fp_rest": [Vector3(-14, 4, 16), Vector3(-0.02, -0.03, 0.0)],
-		"fp_run": [Vector3(-16, 0, -24), Vector3(0.04, -0.03, 0.06)],
+		"fp_rest": [Vector3(4, 4, 22), Vector3(-0.03, -0.01, 0.0)],
+		"fp_run": [Vector3(-10, 0, -14), Vector3(0.03, -0.02, 0.05)],
 		"fp_air": [Vector3(18, -6, 14), Vector3(0.0, 0.07, 0.02)],
 		"idle": [0.006, 1.6], "pump": 0.035, "alt": false,
 		"antic": 0.22, "follow": 0.2, "snap": "expo", "flourish": "flip", "land": 1.0,
-		"guard": [Vector3(72, -24, -6), Vector3(-38, 0, 0), -0.45, 0.08, 0.35],
+		"guard": [Vector3(48, -30, -8), Vector3(-62, 0, 0), -0.45, 0.1, 1.05],
 		"left": [Vector3(55, 0, -25), 0.9],
 		"stance": {"spread": 0.12, "stagger": 0.22, "crouch": 0.07, "bounce": 0.0},
 		"run": "back", "lean": 0.32, "amp": 1.25, "air_flip": 1.0,
 	},
 	# 대검: 큰 칼을 어깨 위로 비스듬히 메고 낮게 버틴다. 크게 당겨서 무겁게 내리친다
 	"greatsword": {
-		"fp_rest": [Vector3(-22, 6, 26), Vector3(-0.04, -0.08, 0.04)],
+		"fp_rest": [Vector3(-4, 6, 30), Vector3(-0.05, -0.04, 0.04)],
 		"fp_run": [Vector3(-14, 0, 18), Vector3(0.0, -0.03, 0.06)],
 		"fp_air": [Vector3(25, 0, -8), Vector3(0.0, 0.1, 0.04)],
 		"idle": [0.008, 1.1], "pump": 0.02, "alt": false,
@@ -66,7 +66,7 @@ const STYLES := {
 	},
 	# 창: 낮게 깔고 창끝을 길게 앞으로. 길게 뻗었다가 끌어당긴다
 	"spear": {
-		"fp_rest": [Vector3(-12, 6, -8), Vector3(0.0, -0.06, 0.04)],
+		"fp_rest": [Vector3(-4, 6, -8), Vector3(-0.02, -0.02, 0.02)],
 		"fp_run": [Vector3(-20, 0, 0), Vector3(0.0, -0.08, 0.12)],
 		"fp_air": [Vector3(20, 0, 10), Vector3(0.0, 0.06, 0.0)],
 		"idle": [0.006, 1.4], "pump": 0.025, "alt": false,
@@ -78,7 +78,7 @@ const STYLES := {
 	},
 	# 봉: 봉을 비스듬히 몸 앞에 세우고 다리를 넓게 벌린다. 빙글빙글 돌리며 친다
 	"staff": {
-		"fp_rest": [Vector3(-20, -20, 38), Vector3(-0.06, -0.02, 0.04)],
+		"fp_rest": [Vector3(-8, -20, 38), Vector3(-0.07, 0.01, 0.03)],
 		"fp_run": [Vector3(-12, 10, 40), Vector3(0.0, -0.03, 0.06)],
 		"fp_air": [Vector3(0, 0, 60), Vector3(-0.04, 0.06, 0.0)],
 		"idle": [0.007, 1.3], "pump": 0.03, "alt": false,

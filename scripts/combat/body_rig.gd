@@ -97,6 +97,19 @@ var vy := 0.0
 var _neutral := true             # 지금 서 있는 자세(공격/막기 아님)인가
 var _air_amt := 0.0
 var _run_amt := 0.0
+# 공격 몸놀림: 준비(움츠리기)와 휘두르기(앞발 내딛기, 허리가 먼저 돌고 팔이 따라오며 끝에서 조금 더 지나가기)
+var _coil := 0.0                 # 0~1 준비 자세로 움츠린 정도
+var _coil_target := 0.0
+var _strike_amt := 0.0           # 휘두르는 순간 1 → 0.4초 동안 줄어든다
+var _strike_over := Vector3.ZERO # 휘두른 끝에서 더 지나가는 어깨 각도
+var _twist_cur := 0.0
+var _lean_cur := 0.0
+var _roll_cur := 0.0
+# 착지: 무릎으로 받아 내려앉았다 일어선다
+var _land := 0.0
+var _land_power := 0.0
+var _was_air := false
+var _air_time := 0.0
 var _stance_amt := 1.0
 var _flip_t := -1.0              # 0~1 동안 공중제비. 음수면 없음
 var _flip_turns := 1.0
@@ -142,7 +155,15 @@ func set_pose(pose: Array, speed: float = 12.0, hand: String = "") -> void:
 	_pose_speed = speed
 	var p := pose
 	var st := AnimStyle.get_style(weapon)
+	var prev_shoulder := _shoulder_target
 	_neutral = pose == MoveSet.BODY_POSES.guard
+	var is_attack := not _neutral and not MoveSet.BODY_POSES.values().has(pose)
+	_coil_target = 0.0
+	if is_attack and speed >= 25.0:
+		# 휘두르기: 앞발을 내딛고 허리부터 돈다. 팔은 끝 자세를 조금 지나갔다가 돌아온다
+		_strike_amt = 1.0
+	elif is_attack:
+		_coil_target = 1.0   # 준비: 무릎을 굽혀 움츠린다
 	if _neutral and not (st.guard as Array).is_empty():
 		p = st.guard   # 무기마다 다른 애니풍 기본 자세
 	elif not _neutral and not MoveSet.BODY_POSES.values().has(pose):
@@ -159,6 +180,10 @@ func set_pose(pose: Array, speed: float = 12.0, hand: String = "") -> void:
 	if _grip2 != null and _shoulder_target.x < 150.0:
 		# 두 손 무기: 오른손을 몸 가운데로 당겨 왼손이 자루에 닿게 한다
 		_shoulder_target += Vector3(0, 0, -22)
+	_strike_over = Vector3.ZERO
+	if is_attack and speed >= 25.0:
+		var sweep := _shoulder_target - prev_shoulder
+		_strike_over = sweep.limit_length(120.0) * float(st.get("follow", 0.2)) * 0.6
 	_wrist_target = p[1]
 	_twist_target = p[2]
 	_lean_target = p[3]
@@ -233,15 +258,40 @@ func animate(delta: float, local_vel: Vector3) -> void:
 	var knee_amp := lerpf(0.9, 1.7, _run_amt)
 	_knee_l.rotation.x = -maxf(0.0, sin(_walk_phase + 0.9)) * amt * knee_amp - 0.06
 	_knee_r.rotation.x = -maxf(0.0, -sin(_walk_phase + 0.9)) * amt * knee_amp - 0.06
+	# 착지: 공중에 잠깐이라도 있다가 내려오면 떨어진 빠르기만큼 무릎으로 받는다
+	if airborne:
+		_air_time += delta
+		_land_power = clampf(-vy / 9.0, 0.3, 1.0)
+	elif _was_air and _air_time > 0.12:
+		_land = _land_power
+		_air_time = 0.0
+	if not airborne:
+		_air_time = 0.0
+	_was_air = airborne
+	_land = maxf(_land - delta * 3.0, 0.0)
+	var land_k := _land * _land * (3.0 - 2.0 * _land)
+	# 공격: 준비 때 움츠리고, 휘두를 때 앞발을 내딛으며 낮아진다
+	_coil = lerpf(_coil, _coil_target, clampf(delta * 8.0, 0, 1))
+	_strike_amt = maxf(_strike_amt - delta * 2.5, 0.0)
+	var stk := _strike_amt * _strike_amt
 	# 서 있을 때: 다리를 벌리고 앞뒤로 엇갈려 무릎을 굽힌 자세 (걸을수록 걷기 동작으로 바뀐다)
 	_stance_amt = lerpf(_stance_amt, 1.0 - amt, clampf(delta * 8.0, 0, 1))
 	var sta: Dictionary = st.stance
-	var drop := float(sta.crouch) * _stance_amt
-	if _stance_amt > 0.01:
-		_leg_ik(_leg_l, _knee_l, -float(sta.stagger) * 0.5, drop, _stance_amt)
-		_leg_ik(_leg_r, _knee_r, float(sta.stagger) * 0.5, drop, _stance_amt)
-		_leg_l.rotation.z -= float(sta.spread) * _stance_amt
-		_leg_r.rotation.z += float(sta.spread) * _stance_amt
+	var drop := (float(sta.crouch) + 0.05 * _coil + 0.07 * stk) * _stance_amt + 0.17 * land_k
+	var w_ik := maxf(_stance_amt, land_k)
+	if w_ik > 0.01:
+		var stag := float(sta.stagger) + 0.1 * _coil * _stance_amt
+		_leg_ik(_leg_l, _knee_l, -stag * 0.5 - 0.2 * stk * _stance_amt, drop, w_ik)
+		_leg_ik(_leg_r, _knee_r, stag * 0.5 + 0.05 * stk * _stance_amt, drop, w_ik)
+		# 다리를 어깨너비보다 조금 넓게 벌리고 무릎은 바깥쪽을 향하게 (안짱다리로 보이지 않게)
+		var spread := float(sta.spread) + 0.07
+		_leg_l.rotation.z -= spread * w_ik
+		_leg_r.rotation.z += spread * w_ik
+		_leg_l.rotation.y = 0.25 * w_ik
+		_leg_r.rotation.y = -0.25 * w_ik
+	else:
+		_leg_l.rotation.y = 0.0
+		_leg_r.rotation.y = 0.0
 	# 공중: 앞 무릎을 끌어올리고 뒷다리는 접는다. 떨어질 때는 착지하려고 다리를 내린다
 	if _air_amt > 0.01:
 		var fall := clampf(-vy / 6.0, 0.0, 1.0)
@@ -280,16 +330,27 @@ func animate(delta: float, local_vel: Vector3) -> void:
 	if run_arm > 0.01:
 		# 달리기 팔: 무기마다 다르게 (뒤로 젖히기 / 어깨에 메기 / 낮게 겨누기)
 		var rp: Array = RUN_ARMS.get(str(st.run), RUN_ARMS.back)
-		sh_t = sh_t.lerp(rp[0], run_arm)
+		# 두 팔을 걸음에 맞춰 앞뒤로 힘차게 흔든다 (오른팔은 왼다리와 함께 앞으로)
+		var pump := Vector3(sin(_walk_phase) * 38.0, 0, 0) if str(st.run) == "back" else Vector3(sin(_walk_phase) * 6.0, 0, 0)
+		sh_t = sh_t.lerp(rp[0] + pump, run_arm)
 		wr_t = wr_t.lerp(rp[1], run_arm)
 		el_t = lerpf(el_t, float(rp[2]), run_arm)
+	elif _neutral:
+		# 걸을 때 무기 든 팔도 조금 흔든다
+		sh_t.x += sin(_walk_phase) * 9.0 * amt * (1.0 - _air_amt)
+	if _strike_amt > 0.0:
+		# 휘두른 끝을 조금 지나갔다가 돌아온다
+		sh_t += _strike_over * sin((1.0 - _strike_amt) * PI)
 	_arm_r.rotation_degrees = _arm_r.rotation_degrees.lerp(sh_t, k)
 	_wrist.rotation_degrees = _wrist.rotation_degrees.lerp(wr_t, k)
 	_elbow_r.rotation.x = lerpf(_elbow_r.rotation.x, el_t, k)
 	var tk := clampf(delta * 10.0, 0, 1)
 	var lean := -_lean_target - d * (-_dash_local.z) * 0.25 - float(st.lean) * _run_amt * (1.0 - _air_amt) \
-			- 0.18 * _air_amt
-	var roll := -d * _dash_local.x * 0.3
+			- 0.18 * _air_amt - 0.14 * stk - 0.22 * land_k + 0.04 * _coil \
+			- 0.07 * _stance_amt * (1.0 - _air_amt)   # 싸울 자세: 살짝 앞으로 숙인다
+	# 서 있으면 무게를 좌우로 천천히 옮기고, 걸으면 디딘 발 쪽으로 기운다
+	var roll := -d * _dash_local.x * 0.3 + sin(_t * 1.3) * 0.025 * _stance_amt \
+			+ sin(_walk_phase) * 0.045 * amt * (1.0 - _air_amt)
 	if _leg_kick_amt > 0.01:
 		lean += _leg_kick_amt * 0.25          # 발을 뻗으면 몸을 뒤로 젖혀 균형을 잡는다
 		roll -= _leg_kick_amt * (0.3 if kick_style == "kick_round" else 0.1)
@@ -303,10 +364,17 @@ func animate(delta: float, local_vel: Vector3) -> void:
 		shake = Vector3(sin(tt * 1.3), sin(tt * 1.7), sin(tt * 2.1)) * tremble * 0.035
 	var breathe := sin(_t * 2.2) * 0.012 * (1.0 - amt)
 
-	_torso.rotation.x = lerpf(_torso.rotation.x, lean, tk) + _kick.x * 0.4 + breathe
-	_torso.rotation.y = lerpf(_torso.rotation.y, _twist_target, clampf(delta * 12.0, 0, 1))
-	_torso.rotation.z = lerpf(_torso.rotation.z, roll, tk) + _kick.z * 0.4
-	_head.rotation = Vector3(_kick.x * 0.6 - breathe * 0.5, -_torso.rotation.y * 0.35, _kick.z * 0.6)
+	_lean_cur = lerpf(_lean_cur, lean, tk)
+	_roll_cur = lerpf(_roll_cur, roll, tk)
+	# 휘두를 때는 허리가 팔보다 먼저 돈다 (몸통이 이끌고 팔과 칼이 따라온다)
+	_twist_cur = lerpf(_twist_cur, _twist_target, clampf(delta * (12.0 + 34.0 * _strike_amt), 0, 1))
+	# 걸으면 골반과 어깨가 반대로 비틀린다
+	var hip_yaw := -sin(_walk_phase) * lerpf(0.12, 0.2, _run_amt) * amt * fa * (1.0 - _air_amt)
+	_hips.rotation.y = hip_yaw
+	_torso.rotation.x = _lean_cur + _kick.x * 0.4 + breathe
+	_torso.rotation.y = _twist_cur - hip_yaw * 1.7
+	_torso.rotation.z = _roll_cur + _kick.z * 0.4
+	_head.rotation = Vector3(_kick.x * 0.6 - breathe * 0.5 - _lean_cur * 0.35, -(_torso.rotation.y + hip_yaw) * 0.4, _kick.z * 0.6 - _roll_cur * 0.6)
 	_arm_r.rotation += shake
 	_left_arm(delta)
 	# 미끄러질 때: 몸을 낮추고 뒤로 젖히며 한쪽 다리를 앞으로 뻗는다
@@ -317,7 +385,9 @@ func animate(delta: float, local_vel: Vector3) -> void:
 		_knee_r.rotation.x = lerpf(_knee_r.rotation.x, -1.2, _low_amt)
 	# 가볍게 들썩이며 서는 무기 (맨몸, 수리검)
 	var bounce := absf(sin(_t * 5.0)) * float(sta.bounce) * _stance_amt * (1.0 - _air_amt)
-	position = Vector3(0, -_low_amt * 0.55 + bounce - drop * (1.0 - _air_amt), _kick.x * -0.08)
+	# 걸음마다 몸이 위아래로 들썩인다 (두 발이 엇갈릴 때 가장 높다)
+	var bob := (0.5 - absf(sin(_walk_phase))) * lerpf(0.04, 0.08, _run_amt) * amt * (1.0 - _air_amt)
+	position = Vector3(0, -_low_amt * 0.55 + bounce + bob - drop * (1.0 - _air_amt), _kick.x * -0.08)
 	# 공중제비: 몸 가운데(허리 높이)를 축으로 앞으로 돈다
 	var flip := 0.0
 	if _flip_t >= 0.0:
@@ -381,9 +451,9 @@ func _left_arm(delta: float) -> void:
 		target = left[0]
 		elbow = float(left[1])
 	if _run_amt > 0.05 and _neutral and _grip2 == null:
-		# 달리기: 왼팔도 뒤로 젖힌다
-		target = target.lerp(Vector3(-45, 0, -18), _run_amt * (1.0 - _air_amt))
-		elbow = lerpf(elbow, 0.25, _run_amt)
+		# 달리기: 왼팔은 오른팔과 엇갈려 팔꿈치를 굽히고 앞뒤로 흔든다
+		target = target.lerp(Vector3(22.0 - sin(_walk_phase) * 40.0, 0, -12), _run_amt * (1.0 - _air_amt))
+		elbow = lerpf(elbow, 1.45, _run_amt)
 	if _air_amt > 0.05 and _neutral and _grip2 == null:
 		target = target.lerp(Vector3(35, 0, -70), _air_amt)   # 공중: 팔을 펼쳐 균형
 	var mirror := Vector3(_shoulder_target.x, -_shoulder_target.y, -_shoulder_target.z)
@@ -440,7 +510,7 @@ func _aim_left_at(target_g: Vector3) -> void:
 
 ## 달리기 팔 자세 [어깨, 손목, 팔꿈치] (AnimStyle 의 run 값)
 const RUN_ARMS := {
-	"back": [Vector3(-55, 0, 18), Vector3(-60, 0, 0), 0.25],       # 두 팔을 뒤로 젖히고 몸을 숙여 달린다
+	"back": [Vector3(22, 0, 12), Vector3(-70, 0, 0), 1.45],        # 팔꿈치를 굽혀 두 팔을 앞뒤로 흔들며 달린다 (칼끝은 뒤로)
 	"shoulder": [Vector3(150, -20, 30), Vector3(0, 0, 0), 1.9],    # 큰 칼을 어깨에 메고 달린다
 	"low": [Vector3(35, -10, 0), Vector3(-15, 0, 0), 0.3],         # 창끝을 낮게 앞으로 겨누고 달린다
 }

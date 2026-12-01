@@ -32,7 +32,7 @@ const JUMP_VELOCITY := 5.4
 const COYOTE_TIME := 0.12      # 발이 떨어진 직후에도 잠깐 점프 가능
 const JUMP_BUFFER := 0.12      # 착지 직전에 누른 점프도 받아줌
 const MOUSE_SENS := 0.0022
-const WEAPON_REST := Vector3(0.3, -0.3, -0.5)   # 화면에서 칼이 놓이는 자리
+const WEAPON_REST := Vector3(0.29, -0.27, -0.5)   # 화면에서 칼이 놓이는 자리 (손과 무기가 잘 보이게 조금 높게)
 
 # --- 방향 대시 (Shift + 방향키: 그쪽으로 튀어나감. 방향키 없으면 뒤로) ---
 const DASH_SPEED := 15.0
@@ -2136,8 +2136,17 @@ func _style_layer(delta: float, on_floor: bool, sprinting: bool, horiz: float, s
 	var pos := Vector3(sin(_idle_t * f * 0.5) * ia * 0.6, sin(_idle_t * f) * ia, 0)
 	var run: Array = st.fp_run
 	var air: Array = st.fp_air
-	rot += run[0] * (PI / 180.0) * _run_amt + air[0] * (PI / 180.0) * _air_amt
-	pos += run[1] * _run_amt + air[1] * _air_amt
+	# 달릴 때 무기가 화면 밖으로 빠지지 않게 아래로 내리는 양은 줄인다 (달려도 무기가 보여야 속도감이 산다)
+	var run_rot: Vector3 = run[0]
+	var run_pos: Vector3 = run[1]
+	rot += Vector3(run_rot.x * 0.6, run_rot.y, run_rot.z) * (PI / 180.0) * _run_amt + air[0] * (PI / 180.0) * _air_amt
+	pos += Vector3(run_pos.x, run_pos.y * 0.35, run_pos.z * 0.6) * _run_amt + air[1] * _air_amt
+	# 걸음마다 손목이 좌우로 까딱이고, 달리면 발을 디딜 때마다 무기가 툭 내려앉는다
+	var moving := (1.0 - still) * (1.0 - _air_amt) * (1.0 if free else 0.0)
+	var step := sin(_bob_t * 0.5)
+	rot.z += step * lerpf(0.025, 0.07, _run_amt) * moving
+	rot.y += step * 0.03 * _run_amt * moving
+	rot.x -= absf(cos(_bob_t * 0.5)) * 0.06 * _run_amt * moving
 	# 달릴 때 손이 걸음에 맞춰 앞뒤로 (두 손 쓰는 무기는 같이, 쌍단검/맨몸은 번갈아)
 	_pump_off = Vector3(0, absf(cos(_bob_t * 0.5)) * 0.4, sin(_bob_t * 0.5)) * float(st.pump) * _run_amt
 	pos += _pump_off
