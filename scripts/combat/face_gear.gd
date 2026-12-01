@@ -27,6 +27,7 @@ const GROUP_NAMES := {"A": "결투사", "B": "미래", "C": "전통"}
 const FROM_STYLE := {
 	"knight": "iron", "heavy": "helm", "rogue": "hood", "lancer": "visor",
 	"monk": "wood", "shadow": "goggle", "brawler": "fox",
+	"guard": "helm", "gale": "hood", "pilgrim": "kasa", "mech": "visor",
 }
 
 ## 머리 크기 (고품질 몸 기준). 가리개 겉면은 이 타원 밖에 둔다.

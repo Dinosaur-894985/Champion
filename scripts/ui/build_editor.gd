@@ -516,6 +516,9 @@ func _on_part(key: String, step: int) -> void:
 	elif key == "head":
 		var heads := FaceGear.ORDER
 		build.parts[key] = heads[posmod(heads.find(build.part(key)) + step, heads.size())]
+	elif key == "back":
+		var backs := OutfitGear.BACK_ORDER
+		build.parts[key] = backs[posmod(backs.find(build.part(key)) + step, backs.size())]
 	else:
 		var i := CharacterBuild.STYLE_ORDER.find(build.part(key))
 		build.parts[key] = CharacterBuild.STYLE_ORDER[posmod(i + step, n)]
@@ -536,7 +539,7 @@ func _refresh_look() -> void:
 	var first := build.part("torso")
 	var same := true
 	for p in CharacterBuild.PART_ORDER:
-		if p != "head" and build.part(p) != first:
+		if p != "head" and p != "back" and build.part(p) != first:
 			same = false
 		if _part_labels.has(p):
 			(_part_labels[p] as Label).text = build.part_name(p)

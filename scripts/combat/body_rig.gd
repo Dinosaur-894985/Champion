@@ -622,10 +622,11 @@ func _flap(parent: Node3D, pos: Vector3, size: Vector3, mat: Material, dir: floa
 func _build() -> void:
 	weapon = Weapons.valid(weapon)
 	var s_head := build.part("head")
-	var s_torso := build.part("torso")
-	var s_arms := build.part("arms")
-	var s_legs := build.part("legs")
-	var s_feet := build.part("feet")
+	# 우리만의 옷은 도형 몸에선 비슷한 예전 모양으로 (고품질 몸이 덮어쓴다)
+	var s_torso: String = OutfitGear.SHAPE_FALLBACK.get(build.part("torso"), build.part("torso"))
+	var s_arms: String = OutfitGear.SHAPE_FALLBACK.get(build.part("arms"), build.part("arms"))
+	var s_legs: String = OutfitGear.SHAPE_FALLBACK.get(build.part("legs"), build.part("legs"))
+	var s_feet: String = OutfitGear.SHAPE_FALLBACK.get(build.part("feet"), build.part("feet"))
 	var st: Dictionary = build.stats
 	var bulk := clampf((float(st.get("str", 5)) + float(st.get("vit", 5)) - 2.0) / 18.0, 0.0, 1.0)
 	var agi := clampf(float(st.get("agi", 5)) / 10.0, 0.0, 1.0)
