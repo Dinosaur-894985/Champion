@@ -306,6 +306,14 @@ func _build_sword() -> void:
 	# 1인칭 손: 옷차림에 맞는 장갑과 소매 (캐릭터 색)
 	var hm := Weapons.fp_hand_mats(weapon, build)
 	var opts := {"accent": build.accent(), "skin": build.skin_color(), "glove": hm.glove, "sleeve": hm.sleeve}
+	# 고품질 몸이 있으면 3인칭 몸과 같은 모델의 팔이 무기를 쥔다 (FpArms). 도형 장갑은 그리지 않는다
+	var skinned := FpArms.available()
+	if skinned:
+		opts.erase("glove")
+		opts.erase("sleeve")
+		_fp_arms = FpArms.new()
+		camera.add_child(_fp_arms)
+		_fp_arms.setup(build)
 
 	if weapon == "fists":
 		# 맨몸: 두 주먹. 오른 주먹은 칼 자리(_weapon_pivot)를 따르고, 왼 주먹은 거울 자리에서 손에 따라 움직인다
@@ -323,6 +331,19 @@ func _build_sword() -> void:
 		_left_pivot.add_child(base_l)
 		var fl := Weapons.build_model(base_l, weapon, true, opts)
 		_left_glow = fl.mat
+		if skinned:
+			# 모델 손이 곧 주먹: 도형 주먹은 숨기고, 손목에 붕대를 감는다 (힘을 모으면 빛난다)
+			for root in [fr.root, fl.root]:
+				for m in (root as Node).find_children("*", "MeshInstance3D", true, false):
+					(m as MeshInstance3D).visible = false
+			var ring := LowPoly.mat(build.accent(), 0.8)
+			for pair in [["r", fr.mat], ["l", fl.mat]]:
+				var w: Node3D = _fp_arms.wrist[pair[0]]
+				var v := FpArms.VIEW_SCALE
+				LowPoly.part(w, LowPoly.cyl(0.043 * v, 0.04 * v, 0.05 * v, 10), pair[1], Vector3.ZERO)
+				LowPoly.part(w, LowPoly.cyl(0.047 * v, 0.047 * v, 0.03 * v, 10), ring, Vector3(0, 0.035 * v, 0))
+			_fp_arms.set_target("r", base_r, "fist")
+			_fp_arms.set_target("l", base_l, "fist")
 		_build_kick_leg(hm)
 		# 주먹 끝에 짧은 번쩍임: 주먹 위아래 두 점으로 얇은 띠를 남긴다
 		_trail = SwingTrail.attach(camera, self, _fist_point(fr.tip, 0.045), _fist_point(fr.tip, -0.045), weapon)
@@ -356,17 +377,17 @@ func _build_sword() -> void:
 		_bow_model = model
 		var nock: Node3D = model.bow.nock
 		var g: StandardMaterial3D = hm.glove
-		# 시위를 당기는 오른손: 손가락 세 개가 시위에 걸리고, 팔뚝은 화면 오른쪽 아래(나)로 빠진다.
-		# 당기지 않을 때는 보이지 않는다
-		_bow_hand = Node3D.new()
-		nock.add_child(_bow_hand)
-		LowPoly.part(_bow_hand, LowPoly.box(Vector3(0.055, 0.07, 0.065)), g, Vector3(0.03, -0.01, 0.035))
-		for i in 3:
-			LowPoly.part(_bow_hand, LowPoly.box(Vector3(0.022, 0.019, 0.042)), g, Vector3(0.01, 0.026 - i * 0.022, 0.0))
-		# 팔뚝은 오른쪽 뒤로 빠르게 화면 밖으로 빠진다 (눈 가까이 오므로 가늘게)
-		var fa := (sword.basis.orthonormalized().inverse() * Vector3(1.0, -0.3, 0.32)).normalized()
-		var arm := LowPoly.part(_bow_hand, LowPoly.cyl(0.022, 0.02, 0.3, 7), hm.sleeve, Vector3(0.035, -0.02, 0.04) + fa * 0.16)
-		arm.basis = Basis(Quaternion(Vector3.UP, fa))
+		if skinned:
+			# 왼손은 활 손잡이를, 오른손은 당길 때만 올라와 시위(오늬)를 잡는다
+			var bow_grip := Node3D.new()
+			bow_grip.position = Vector3(0, 0, -0.075)
+			sword.add_child(bow_grip)
+			_bow_hand = Node3D.new()
+			nock.add_child(_bow_hand)
+			_fp_arms.set_target("l", bow_grip)
+			_fp_arms.set_target("r", _bow_hand)
+		else:
+			_build_bow_hand_simple(sword, nock, hm, g)
 	elif weapon == "kusarigama":
 		# 사슬낫: 오른손 낫, 왼손 쇠뭉치 (사슬을 던지는 동작은 왼손에서 사슬이 뻗어 나간다)
 		sword.rotation_degrees = Vector3(-70, 10, -6)
@@ -375,7 +396,10 @@ func _build_sword() -> void:
 		var lw := Node3D.new()
 		lw.rotation_degrees = Vector3(-62, -8, 8)
 		_left_pivot.add_child(lw)
-		Weapons._grip_hand(lw, 0.0, hm.glove, hm.sleeve)
+		if skinned:
+			_fp_arms.set_target("l", lw)
+		else:
+			Weapons._grip_hand(lw, 0.0, hm.glove, hm.sleeve)
 		var wt := Node3D.new()
 		wt.position = Vector3(0.0, 0.1, 0.0)
 		wt.rotation_degrees = Vector3(0, 0, 180)
@@ -392,12 +416,35 @@ func _build_sword() -> void:
 		lsword.rotation_degrees = Vector3(-62, -8, 8)
 		_left_pivot.add_child(lsword)
 		var lmodel := Weapons.build_model(lsword, weapon, true, opts)
+		if skinned:
+			_fp_arms.set_target("l", lsword)
 		_trail_l = SwingTrail.attach(camera, self, lmodel.tip, SwingTrail.make_base(lmodel.tip, weapon), weapon)
 	if weapon == "shuriken":
 		_held_star = model.root.get_child(0)
 
+	if skinned and weapon != "bow":
+		_fp_arms.set_target("r", sword)
+		if model.grip2 != null:
+			_fp_arms.set_target("l", model.grip2)   # 두 손 무기: 왼손이 자루 아래를 잡는다
+		elif weapon not in ["kusarigama", "daggers", "shuriken"]:
+			_fp_arms.set_target("l", null)
+
 	# 휘두를 때 남는 빛 자취 (검기): 날 끝과 손잡이 쪽 점이 지나간 길 (scripts/combat/swing_trail.gd)
 	_trail = SwingTrail.attach(camera, self, _blade_tip, SwingTrail.make_base(_blade_tip, weapon), weapon)
+
+
+## 도형 손 (고품질 몸이 없을 때): 시위를 당기는 오른손. 손가락 세 개가 시위에 걸리고, 팔뚝은 화면 오른쪽 아래(나)로 빠진다.
+## 당기지 않을 때는 보이지 않는다
+func _build_bow_hand_simple(sword: Node3D, nock: Node3D, hm: Dictionary, g: StandardMaterial3D) -> void:
+	_bow_hand = Node3D.new()
+	nock.add_child(_bow_hand)
+	LowPoly.part(_bow_hand, LowPoly.box(Vector3(0.055, 0.07, 0.065)), g, Vector3(0.03, -0.01, 0.035))
+	for i in 3:
+		LowPoly.part(_bow_hand, LowPoly.box(Vector3(0.022, 0.019, 0.042)), g, Vector3(0.01, 0.026 - i * 0.022, 0.0))
+	# 팔뚝은 오른쪽 뒤로 빠르게 화면 밖으로 빠진다 (눈 가까이 오므로 가늘게)
+	var fa := (sword.basis.orthonormalized().inverse() * Vector3(1.0, -0.3, 0.32)).normalized()
+	var arm := LowPoly.part(_bow_hand, LowPoly.cyl(0.022, 0.02, 0.3, 7), hm.sleeve, Vector3(0.035, -0.02, 0.04) + fa * 0.16)
+	arm.basis = Basis(Quaternion(Vector3.UP, fa))
 
 
 ## 주먹 끝 근처에 점 하나 (위아래로 조금 떨어뜨려 띠에 폭을 준다)
@@ -419,6 +466,7 @@ func _make_left_root() -> void:
 
 # ---------------- 1인칭 맨몸: 주먹 두 개와 차는 다리 ----------------
 
+var _fp_arms: FpArms           # 1인칭 팔 (고품질 몸 모델). 없으면 도형 손
 var _fist_r: Node3D            # 오른 주먹 (왼손 동작 동안은 제자리에 둔다)
 var _left_glow: StandardMaterial3D
 var _held_star: Node3D         # 수리검: 손에 쥔 한 장 (던지면 잠깐 사라졌다 다시 나온다)
@@ -502,6 +550,23 @@ func _update_hands(delta: float) -> void:
 		var e := _leg_amt * _leg_amt * (3.0 - 2.0 * _leg_amt)
 		_kick_leg.position = LEG_HIDDEN.lerp(ext, e)
 		_kick_leg.rotation_degrees = Vector3(lerpf(-35.0, 8.0, e), yaw, 0)
+
+
+## 1인칭 팔: 무기가 다 움직인 뒤 손잡이를 따라간다. 어깨도 무기 흔들림을 조금 따라간다
+func _update_arms(delta: float) -> void:
+	if _fp_arms == null:
+		return
+	_fp_arms.visible = _weapon_root.visible
+	if not _fp_arms.visible:
+		return
+	var off := (_weapon_root.position - WEAPON_REST) * 0.5
+	_fp_arms.shoulder_shift.r = off
+	if _left_root != null:
+		var lo := _left_root.position - Vector3(-WEAPON_REST.x, WEAPON_REST.y, WEAPON_REST.z)
+		_fp_arms.shoulder_shift.l = lo * 0.5
+	else:
+		_fp_arms.shoulder_shift.l = Vector3(-off.x, off.y, off.z)
+	_fp_arms.update_arms(delta)
 
 
 ## 수리검이 어디에 닿았는지 (Projectile 이 알려 준다)
@@ -716,6 +781,7 @@ func _physics_process(delta: float) -> void:
 	_update_trails()
 	_update_camera(delta, on_floor, _sprinting)
 	_update_rope()
+	_update_arms(delta)
 
 
 # ---------------- 벽 동작 ----------------

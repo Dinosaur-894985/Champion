@@ -269,7 +269,25 @@ func _cached(cache: Dictionary, node: Node3D) -> Basis:
 
 # ---------------- 옷 입히기 ----------------
 
-func _dress(build: CharacterBuild) -> void:
+## 1인칭 팔만: 몸에서 팔 부분(소매, 장갑, 손)만 잘라 입힌 모델을 만든다 (FpArms 가 쓴다).
+## 어깨·몸통·머리는 그리지 않는다. 손가락은 쥔 모양으로 둔다.
+func setup_arms(build: CharacterBuild) -> void:
+	name = "FpArmsModel"
+	var base: Node3D = (load(BASE_FILE) as PackedScene).instantiate()
+	add_child(base)
+	skeleton = base.find_children("*", "Skeleton3D", true, false)[0]
+	_dress(build, true)
+	for mi in meshes:
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var count := skeleton.get_bone_count()
+	for i in count:
+		_local_rest.append(skeleton.get_bone_rest(i).basis.orthonormalized())
+	_setup_grip()
+	for bi in _grip:
+		skeleton.set_bone_pose_rotation(bi, (_grip[bi] as Basis).get_rotation_quaternion())
+
+
+func _dress(build: CharacterBuild, arms_only := false) -> void:
 	var acc := build.accent()
 	var dyes := {
 		"accent": acc, "dark": acc.darkened(0.55), "leather": Color(0.42, 0.26, 0.14),
@@ -280,6 +298,8 @@ func _dress(build: CharacterBuild) -> void:
 		if p != "head":
 			looks[p] = LOOKS[p].get(build.part(p), LOOKS[p].knight)
 	var head_kind := FaceGear.head_kind(build.part("head"))
+	if arms_only:
+		head_kind = ""
 	looks["head"] = ["ranger" if head_kind == "hood" else "", "dark", []]
 	var skin_tint := _skin_tint(build.skin_color())
 	var hair_col := build.hair_color()
@@ -291,12 +311,17 @@ func _dress(build: CharacterBuild) -> void:
 			bare.append(p)
 	if bare.has("legs") or bare.has("feet"):
 		bare.append("shins")   # 맨발이면 바지 아래 정강이도 보인다
+	if arms_only:
+		bare = ["arms"] if bare.has("arms") else []
 	for c in skeleton.get_children():
 		if not c is MeshInstance3D:
 			continue
 		var mi := c as MeshInstance3D
+		if arms_only and (bare.is_empty() or not mi.name.begins_with("SuperHero")):
+			mi.queue_free()   # 1인칭: 눈썹 등은 필요 없다
+			continue
 		if mi.name.begins_with("SuperHero"):
-			mi.mesh = _cut_base(mi, bare)
+			mi.mesh = _cut(mi, bare, "base") if arms_only else _cut_base(mi, bare)
 			mi.material_override = _skin_mat(mi.mesh.surface_get_material(0), skin_tint)
 		elif mi.name == "Eyebrows":
 			var mat := StandardMaterial3D.new()
@@ -329,6 +354,14 @@ func _dress(build: CharacterBuild) -> void:
 				continue
 			if PIECE_EXTRA.has(piece) and not (look[2] as Array).has(PIECE_EXTRA[piece]):
 				continue
+			if arms_only:
+				# 1인칭: 팔 조각과, 몸통 조각 중 팔에 걸친 부분(소매)만. 어깨받이는 눈앞을 가려 뺀다
+				if part not in ["arms", "torso"] or piece == "Acc_Pauldron" or PIECE_EXTRA.get(piece, "") == "belt":
+					continue
+				var cut := _cut(c as MeshInstance3D, ["arms"], src + piece)
+				if cut == null:
+					continue
+				(c as MeshInstance3D).mesh = cut
 			_attach(c as MeshInstance3D, osk)
 			_outfit_mats(c as MeshInstance3D, src, dyes[look[1]], skin_tint, {"black": 0.55, "dark": 0.8}.get(look[1], 1.12))
 		o.free()
@@ -454,6 +487,54 @@ func _cut_base(mi: MeshInstance3D, bare: Array) -> Mesh:
 	out.surface_set_material(0, src.surface_get_material(0))
 	_base_cut[key] = out
 	return out
+
+
+## 옷 조각을 뼈 무게로 잘라 regions 부위의 삼각형만 남긴 메시 (모든 면). 남는 게 없으면 null
+func _cut(mi: MeshInstance3D, regions: Array, key: String) -> Mesh:
+	key += "|" + ",".join(regions)
+	if _base_cut.has(key):
+		return _base_cut[key]
+	var src := mi.mesh
+	var skin := mi.skin
+	var out := ArrayMesh.new()
+	for s in src.get_surface_count():
+		var arrays := src.surface_get_arrays(s)
+		var bones: PackedInt32Array = arrays[Mesh.ARRAY_BONES]
+		var weights: PackedFloat32Array = arrays[Mesh.ARRAY_WEIGHTS]
+		var idx: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
+		var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+		if bones.is_empty() or verts.is_empty():
+			continue
+		var per := bones.size() / verts.size()
+		var vin := PackedByteArray()
+		vin.resize(verts.size())
+		for v in verts.size():
+			var best := -1.0
+			var bi := 0
+			for j in per:
+				var w := weights[v * per + j]
+				if w > best:
+					best = w
+					bi = bones[v * per + j]
+			var bone_name := skin.get_bind_name(bi) if skin != null and bi < skin.get_bind_count() else StringName()
+			# 빗장뼈(어깨)에 붙은 살도 팔과 함께 움직이니 팔로 친다
+			vin[v] = 1 if regions.has(_region(String(bone_name))) or String(bone_name).begins_with("clavicle") else 0
+		var keep := PackedInt32Array()
+		for t in range(0, idx.size(), 3):
+			# 세 정점이 모두 팔이어야 (몸통에 남는 정점이 있으면 길게 늘어난 띠가 생긴다)
+			if vin[idx[t]] + vin[idx[t + 1]] + vin[idx[t + 2]] == 3:
+				keep.append(idx[t])
+				keep.append(idx[t + 1])
+				keep.append(idx[t + 2])
+		if keep.is_empty():
+			continue
+		arrays[Mesh.ARRAY_INDEX] = keep
+		out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays, [], {},
+				Mesh.ARRAY_FLAG_USE_8_BONE_WEIGHTS if per == 8 else 0)
+		out.surface_set_material(out.get_surface_count() - 1, src.surface_get_material(s))
+	var res: Mesh = out if out.get_surface_count() > 0 else null
+	_base_cut[key] = res
+	return res
 
 
 func _region(bone: String) -> String:
