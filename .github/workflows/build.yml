@@ -126,6 +126,13 @@ jobs:
           godot --headless --export-release "Windows Desktop" build/windows/Champion.exe
           test -f build/windows/Champion.exe
 
+      - name: "만든 사람·사용 허가 글 함께 넣기 (CREDITS.txt)"
+        run: |
+          godot --headless -s res://tools/write_credits.gd -- out=build/windows/CREDITS.txt 2>&1 | tee credits.log
+          grep -q "CREDITS => OK" credits.log
+          grep -q "SIL OPEN FONT LICENSE" build/windows/CREDITS.txt
+          grep -q "Godot Engine" build/windows/CREDITS.txt
+
       - name: 웹 버전 만들기
         run: |
           mkdir -p build/web

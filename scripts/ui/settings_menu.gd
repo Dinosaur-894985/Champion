@@ -1,5 +1,5 @@
 extends ColorRect
-## 설정 화면: 조작(마우스 감도, 위아래 반전, 시야), 키 바꾸기, 화질, 소리.
+## 설정 화면: 조작(마우스 감도, 위아래 반전, 시야), 키 바꾸기, 화질, 소리, 정보(만든 사람·라이선스).
 ## 바꾸는 즉시 적용되고 user://settings.cfg 에 저장된다 (scripts/settings/game_settings.gd).
 ## 시작 화면과 일시정지 메뉴의 '설정' 에서 열린다.
 
@@ -7,7 +7,7 @@ signal closed
 
 const C_ON := Color(1.0, 0.78, 0.35)
 const C_DIM := Color(1, 1, 1, 0.65)
-const TABS := [["controls", "조작"], ["keys", "키 바꾸기"], ["graphics", "화질"], ["sound", "소리"]]
+const TABS := [["controls", "조작"], ["keys", "키 바꾸기"], ["graphics", "화질"], ["sound", "소리"], ["info", "정보"]]
 
 var tab := "controls"
 var _tab_buttons := {}
@@ -16,6 +16,7 @@ var _note: Label
 var _key_buttons := {}    # 행동 → Button
 var _quality_buttons := {}
 var _quality_desc: Label
+var _reset: Button
 ## 지금 새 키를 기다리는 행동 ("" = 아님)
 var _listening := ""
 
@@ -73,9 +74,9 @@ func _ready() -> void:
 	var bottom := HBoxContainer.new()
 	bottom.alignment = BoxContainer.ALIGNMENT_CENTER
 	bottom.add_theme_constant_override("separation", 16)
-	var reset := _button("이 칸 기본값으로", 240, 46, 17)
-	reset.pressed.connect(_reset_tab)
-	bottom.add_child(reset)
+	_reset = _button("이 칸 기본값으로", 240, 46, 17)
+	_reset.pressed.connect(_reset_tab)
+	bottom.add_child(_reset)
 	var close := _button("닫기", 240, 50, 20)
 	close.set_meta("sfx", "ui_back")
 	close.theme_type_variation = "PrimaryButton"
@@ -99,6 +100,7 @@ func show_tab(t: String) -> void:
 	_key_buttons.clear()
 	_quality_buttons.clear()
 	_note.text = ""
+	_reset.visible = t != "info"
 	match t:
 		"controls":
 			_build_controls()
@@ -108,6 +110,8 @@ func show_tab(t: String) -> void:
 			_build_graphics()
 		"sound":
 			_build_sound()
+		"info":
+			_build_info()
 
 
 func close_menu() -> void:
@@ -289,6 +293,39 @@ func _build_sound() -> void:
 		_slider_row(row[0], 0.0, 1.0, 0.05, Audio.get_volume(bus),
 			func(v: float) -> String: return "%d%%" % roundi(v * 100),
 			func(v: float): Audio.set_volume(bus, v))
+
+
+# ---------------- 정보 (만든 사람 · 라이선스) ----------------
+
+func _build_info() -> void:
+	# 글이 길어서 칸 안에서 굴려 보는 글상자. 전체 허가 글은 눌렀을 때만 붙인다 (엔진 부품 글이 길다)
+	var text := RichTextLabel.new()
+	text.custom_minimum_size = Vector2(856, 330)
+	text.scroll_active = true
+	text.selection_enabled = true
+	text.add_theme_font_size_override("normal_font_size", 16)
+	text.bbcode_enabled = true
+	text.push_font_size(20)
+	text.add_text(Credits.GAME + "\n\n")
+	text.pop()
+	for e in Credits.ENTRIES:
+		text.push_color(C_ON)
+		text.add_text(e[0] + "\n")
+		text.pop()
+		for line in e[1]:
+			text.add_text("    %s\n" % line)
+		text.add_text("\n")
+	_content.add_child(text)
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	var more := _button("전체 사용 허가 글 보기", 300, 42, 17)
+	more.pressed.connect(func():
+		more.disabled = true
+		text.clear()
+		text.add_text(Credits.full_text())
+		text.scroll_to_line(0))
+	row.add_child(more)
+	_content.add_child(row)
 
 
 # ---------------- 기본값 ----------------

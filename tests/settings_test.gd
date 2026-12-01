@@ -128,12 +128,23 @@ func _process(_delta: float) -> bool:
 			hud._settings.show_tab("graphics")
 		24:
 			_shot("s3_graphics")
+			hud._settings.show_tab("info")
 		26:
+			# 정보 칸: 만든 사람·라이선스 (스팀 출시 때 필요한 사용 허가 글)
+			var rt: RichTextLabel = hud._settings._content.find_children("*", "RichTextLabel", true, false)[0]
+			_check("정보 칸에 출처", "Quaternius" in rt.get_parsed_text() and "Godot" in rt.get_parsed_text())
+			_check("정보 칸에선 기본값 버튼 숨김", not hud._settings._reset.visible)
+			var full := Credits.full_text()
+			_check("전체 허가 글 (글꼴 OFL, Godot MIT)", "SIL OPEN FONT LICENSE" in full and "Permission is hereby granted" in full)
+			_shot("s4_info")
+		27:
+			hud._settings.show_tab("controls")
+		28:
 			var ev := InputEventKey.new()
 			ev.physical_keycode = KEY_ESCAPE
 			ev.pressed = true
 			Input.parse_input_event(ev)
-		30:
+		32:
 			_check("Esc 로 닫고 메뉴로", hud._settings == null and hud._menu_kind == "start")
 			_check("조작법에 바뀐 키", "G  무기 필살기" in hud._help.text)
 			_check("설정 파일에 저장", ConfigFile.new().load(GameSettings.PATH) == OK)
