@@ -9,7 +9,7 @@ class_name Credits
 const GAME := "챔피언 (Champion)"
 
 ## 만든 사람 이름: 출시할 때 원하는 이름(또는 팀 이름)으로 바꾸면 된다
-const MAKER := "챔피언 제작진"
+const MAKER := "김기찬"
 
 ## [제목, 줄들]
 const ENTRIES := [
