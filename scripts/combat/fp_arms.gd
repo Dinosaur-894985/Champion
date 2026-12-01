@@ -12,7 +12,7 @@ extends Node3D
 ## 무기 그림과 같은 비율 (Player 의 _weapon_root 크기)
 const VIEW_SCALE := 0.72
 ## 두 어깨 가운데 자리 (카메라 기준). 화면 밖 아래에 있다. 어깨 너비는 모델 그대로
-const SHOULDER := Vector3(0.0, -0.34, 0.02)
+const SHOULDER := Vector3(0.0, -0.4, 0.05)
 ## 팔꿈치가 향하는 쪽 (오른쪽): 바깥 아래
 const POLE := Vector3(0.75, -1.0, 0.15)
 ## 쓰지 않는 팔을 내려 두는 자리
