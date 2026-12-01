@@ -1,6 +1,6 @@
 extends SceneTree
 ## 1인칭 팔 사진 (눈으로 확인용): 무기마다 서 있기 / 휘두르기 준비 / 휘두른 뒤 (활은 시위 당기기도)
-## 실행: godot --fixed-fps 60 -s res://tests/arms_shots.gd -- shots=폴더 [only=무기,무기]
+## 실행: godot --fixed-fps 60 -s res://tests/arms_shots.gd -- shots=폴더 [only=무기,무기] [set=옷 한 벌]
 ## 화면 있는 godot 로 (클라우드: VK_ICD_FILENAMES=/opt/lavapipe/lvp_icd.json xvfb-run)
 
 const GAME := preload("res://scenes/main.tscn")
@@ -8,6 +8,7 @@ const GAME := preload("res://scenes/main.tscn")
 var _game: Node
 var _frame := 0
 var _dir := ""
+var _set := ""   # 옷 한 벌 (예: guard)
 var _i := -1
 var _list: Array = Weapons.ORDER.duplicate()
 
@@ -16,6 +17,8 @@ func _initialize() -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("shots="):
 			_dir = a.substr(6)
+		elif a.begins_with("set="):
+			_set = a.substr(4)
 		elif a.begins_with("only="):
 			_list = Array(a.substr(5).split(","))
 	_next()
@@ -32,6 +35,8 @@ func _next() -> void:
 		return
 	Game.next_mode = "duel"
 	Game.test_player_build = CharacterBuild.preset("검객")
+	if _set != "":
+		Game.test_player_build.wear_set(_set)
 	Game.test_player_build.weapon = _list[_i]
 	Game.current_opponent = CharacterBuild.preset("검객")
 	_game = GAME.instantiate()

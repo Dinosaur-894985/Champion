@@ -62,6 +62,8 @@ static var _region_of := {}     # 뼈 이름 → 부위
 
 var skeleton: Skeleton3D
 var meshes: Array[MeshInstance3D] = []
+## 흔들리는 천 (장신구). 없으면 null
+var cloth: ClothRig
 
 # 뼈 옮겨 담기
 var _rig: Node3D
@@ -259,6 +261,8 @@ func apply() -> void:
 		else:
 			local = _local_rest[i]
 		glob[i] = pg * local
+	if cloth != null:
+		cloth.update()
 
 
 func _cached(cache: Dictionary, node: Node3D) -> Basis:
@@ -294,9 +298,16 @@ func _dress(build: CharacterBuild, arms_only := false) -> void:
 		"black": Color(0.13, 0.13, 0.15), "none": Color.WHITE,
 	}
 	var looks := {}
+	var gear_looks := {}   # 우리만의 옷 (OutfitGear) 부위 → 모양
 	for p in CharacterBuild.PART_ORDER:
-		if p != "head":
-			looks[p] = LOOKS[p].get(build.part(p), LOOKS[p].knight)
+		if p == "head" or p == "back":
+			continue
+		var style := build.part(p)
+		if style in OutfitGear.STYLES:
+			gear_looks[p] = style
+			looks[p] = ["base", "none", []]   # 몸 위에 덧입으니 그 아래 몸은 남긴다
+		else:
+			looks[p] = LOOKS[p].get(style, LOOKS[p].knight)
 	var head_kind := FaceGear.head_kind(build.part("head"))
 	if arms_only:
 		head_kind = ""
@@ -313,6 +324,12 @@ func _dress(build: CharacterBuild, arms_only := false) -> void:
 		bare.append("shins")   # 맨발이면 바지 아래 정강이도 보인다
 	if arms_only:
 		bare = ["arms"] if bare.has("arms") else []
+	var body_mesh: Mesh = null
+	var body_skin: Skin = null
+	for c in skeleton.get_children():
+		if c is MeshInstance3D and c.name.begins_with("SuperHero"):
+			body_mesh = (c as MeshInstance3D).mesh
+			body_skin = (c as MeshInstance3D).skin
 	for c in skeleton.get_children():
 		if not c is MeshInstance3D:
 			continue
@@ -365,6 +382,15 @@ func _dress(build: CharacterBuild, arms_only := false) -> void:
 			_attach(c as MeshInstance3D, osk)
 			_outfit_mats(c as MeshInstance3D, src, dyes[look[1]], skin_tint, {"black": 0.55, "dark": 0.8}.get(look[1], 1.12))
 		o.free()
+
+	# 우리만의 옷 + 장신구(등)
+	if not arms_only:
+		gear_looks["back"] = build.part("back")
+	if body_mesh != null and body_skin != null:
+		OutfitGear.dress(self, body_mesh, body_skin, gear_looks, acc, arms_only)
+		if not arms_only and build.part("back") != "none":
+			cloth = ClothRig.new()
+			cloth.setup(self, build.part("back"), acc)
 
 	# 머리카락과 수염
 	var hair_files: Array[String] = []

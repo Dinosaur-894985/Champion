@@ -116,19 +116,26 @@ const PRESET_LOOKS := {
 }
 
 ## 옷과 장비: 부위마다 따로 고른다 (무기와 상관없다). 모양 이름은 BodyRig 가 그린다.
-const PART_ORDER := ["head", "torso", "arms", "legs", "feet"]
-const PART_LABELS := {"head": "가면", "torso": "몸통", "arms": "팔", "legs": "다리", "feet": "신발"}
-const STYLE_ORDER := ["knight", "heavy", "rogue", "lancer", "monk", "shadow", "brawler"]
+## back = 장신구(등): 망토·목도리·허리 천 (OutfitGear.BACK_ORDER)
+const PART_ORDER := ["head", "torso", "arms", "legs", "feet", "back"]
+const PART_LABELS := {"head": "가면", "torso": "몸통", "arms": "팔", "legs": "다리", "feet": "신발", "back": "장신구"}
+## 앞 7개는 무료 모델 옷, 뒤 4개(guard, gale, pilgrim, mech)는 우리만의 옷 (OutfitGear)
+const STYLE_ORDER := ["knight", "heavy", "rogue", "lancer", "monk", "shadow", "brawler", "guard", "gale", "pilgrim", "mech"]
 ## 부위마다 모양 이름 (STYLE_ORDER 순서). 머리(가면)는 FaceGear.ORDER 에서 따로 고른다 (얼굴은 늘 가린다).
 const PART_NAMES := {
 	"head": ["철가면", "기사 투구", "두건 복면", "바이저 헬멧", "나무 탈", "고글 방독면", "여우 탈"],
-	"torso": ["색 조끼", "어두운 조끼", "가벼운 조끼", "색 셔츠", "색 도복", "검은 조끼", "웃통 벗기"],
-	"arms": ["색 소매", "어깨 갑옷", "가죽 소매", "색 반소매", "무명 반소매", "검은 소매", "맨팔"],
-	"legs": ["색 바지", "어두운 바지", "가죽 바지", "색 헐렁바지", "무명 바지", "검은 바지", "넉넉한 바지"],
-	"feet": ["가죽 장화", "어두운 장화", "가죽 신", "끈 신", "색 신", "검은 장화", "맨발"],
+	"torso": ["색 조끼", "어두운 조끼", "가벼운 조끼", "색 셔츠", "색 도복", "검은 조끼", "웃통 벗기",
+			"근위대 흉갑", "질풍 전투복", "순례자 겉옷", "기갑 흉판"],
+	"arms": ["색 소매", "어깨 갑옷", "가죽 소매", "색 반소매", "무명 반소매", "검은 소매", "맨팔",
+			"근위대 어깨갑", "질풍 감개", "순례자 소매", "기갑 건틀릿"],
+	"legs": ["색 바지", "어두운 바지", "가죽 바지", "색 헐렁바지", "무명 바지", "검은 바지", "넉넉한 바지",
+			"근위대 다리갑", "질풍 바지", "순례자 바지", "기갑 다리판"],
+	"feet": ["가죽 장화", "어두운 장화", "가죽 신", "끈 신", "색 신", "검은 장화", "맨발",
+			"근위대 정강이갑", "질풍 신", "순례자 신", "기갑 부츠"],
 }
 ## 옷 한 벌로 맞춰 입을 때의 이름
-const SET_NAMES := ["사냥꾼 옷", "어둠 기사", "도적", "여행자", "무도가", "그림자", "싸움꾼"]
+const SET_NAMES := ["사냥꾼 옷", "어둠 기사", "도적", "여행자", "무도가", "그림자", "싸움꾼",
+		"하늘 근위대", "질풍", "노을 순례자", "수정 기갑"]
 
 ## 겉모습 (점수를 먹지 않는다). 옷은 아래 PARTS 에서 부위마다 고른다. 몸집은 능력치(힘, 체력, 민첩)를 따라 저절로 바뀐다.
 ## 색: 옷과 무기 감개, 술에 쓰인다. [이름, 색]
@@ -148,7 +155,7 @@ var skills: Array = ["wall", "double_jump"]
 var color := 0
 var skin := 1
 var hair := 0
-var parts := {"head": "knight", "torso": "knight", "arms": "knight", "legs": "knight", "feet": "knight"}
+var parts := {"head": "knight", "torso": "knight", "arms": "knight", "legs": "knight", "feet": "knight", "back": "none"}
 
 
 ## 부위가 고른 모양 (없거나 틀리면 기사)
@@ -157,17 +164,23 @@ func part(p: String) -> String:
 	var v := str(parts.get(p, "knight"))
 	if p == "head":
 		return FaceGear.valid(v)
+	if p == "back":
+		return v if v in OutfitGear.BACK_ORDER else "none"
 	return v if v in STYLE_ORDER else "knight"
 
 
 func part_name(p: String) -> String:
 	if p == "head":
 		return FaceGear.label(part(p))
+	if p == "back":
+		return OutfitGear.BACK_NAMES[OutfitGear.BACK_ORDER.find(part(p))]
 	return PART_NAMES[p][STYLE_ORDER.find(part(p))]
 
 
 ## 저장/온라인으로 받은 부위 값이 쓸 수 있는 값인가
 static func valid_part(p: String, v: String) -> bool:
+	if p == "back":
+		return v in OutfitGear.BACK_ORDER
 	return v in STYLE_ORDER or (p == "head" and FaceGear.INFO.has(v))
 
 
@@ -176,6 +189,7 @@ func wear_set(style: String) -> void:
 	for p in PART_ORDER:
 		parts[p] = style if style in STYLE_ORDER else "knight"
 	parts["head"] = FaceGear.FROM_STYLE.get(parts["head"], "iron")
+	parts["back"] = OutfitGear.SET_BACK.get(style, "none")
 
 
 func accent() -> Color:
@@ -382,7 +396,7 @@ static func random_build(rng: RandomNumberGenerator = null) -> CharacterBuild:
 	b.wear_set(STYLE_ORDER[rng.randi_range(0, STYLE_ORDER.size() - 1)])
 	if rng.randf() < 0.5:
 		for p in PART_ORDER:
-			if rng.randf() < 0.5:
+			if p != "back" and rng.randf() < 0.5:
 				b.parts[p] = STYLE_ORDER[rng.randi_range(0, STYLE_ORDER.size() - 1)]
 	b.parts["head"] = FaceGear.ORDER[rng.randi_range(0, FaceGear.ORDER.size() - 1)]
 	var pool := SKILL_ORDER.duplicate()
