@@ -76,7 +76,7 @@ static func pieces(style: String, part: String) -> Array:
 					_plate(WHITE, GOLD, 0.01, Vector3.RIGHT, 0.0), true))
 			out.append(_pc("glove_dark", _arm_clip(0.69, 1.0), 0.004, _cloth(LEATHER, 0.75), true))
 		"guard:legs":
-			out.append(_pc("suit_legs", _legs_clip(0.13, 1.0), 0.006, _cloth("acc_dark")))
+			out.append(_pc("suit_legs", _legs_clip(0.1, 1.0), 0.006, _cloth("acc_dark")))
 			# 허벅지 앞 판 (늘어진 판 두 장)
 			out.append(_pc("guard_tasset", func(p, _r): return minf(minf(_slab(p.y, 0.7, 0.96), p.z + 0.01), _slab(absf(p.x), 0.03, 0.2)),
 					0.022, _plate(WHITE, GOLD, 0.01, Vector3.UP, 0.13)))
@@ -108,7 +108,7 @@ static func pieces(style: String, part: String) -> Array:
 			out.append(_pc("gale_wrap_arm", _arm_clip(0.5, 0.7), 0.012, _wrap(LIGHT, Vector3.RIGHT, 0.024), true))
 			out.append(_pc("gale_glove", _arm_clip(0.7, 1.0), 0.004, _cloth(CHAR, 0.8), true))
 		"gale:legs":
-			out.append(_pc("suit_legs_dark", _legs_clip(0.4, 1.0), 0.006, _cloth(CHAR, 0.82)))
+			out.append(_pc("suit_legs_dark", _legs_clip(0.1, 1.0), 0.006, _cloth(CHAR, 0.82)))
 			# 허벅지 바깥 색 줄
 			out.append(_pc("gale_leg_stripe", func(p, _r): return minf(minf(_slab(p.y, 0.5, 0.92), _slab(absf(p.x), 0.13, 0.3)), 0.02 - absf(p.z + 0.01)), 0.009,
 					_plate("acc", "acc", 0.0, Vector3.UP, 0.0, 0.0, 0.0, 0.55, 0)))
@@ -158,7 +158,7 @@ static func pieces(style: String, part: String) -> Array:
 					_glow_plate(GRAPHITE, Vector3.RIGHT, 0.08, 0.5), true))
 			out.append(_pc("mech_glove", _arm_clip(0.69, 1.0), 0.006, _plate(STEEL, GRAPHITE, 0.0, Vector3.UP, 0.0, 0.0, 0.6, 0.45, 3), true))
 		"mech:legs":
-			out.append(_pc("suit_legs_black", _legs_clip(0.4, 1.0), 0.005, _cloth(SUIT, 0.78)))
+			out.append(_pc("suit_legs_black", _legs_clip(0.1, 1.0), 0.005, _cloth(SUIT, 0.78)))
 			out.append(_pc("mech_thigh", func(p, _r): return minf(_slab(p.y, 0.62, 0.9), p.z + 0.03), 0.024, _glow_plate(STEEL, Vector3.UP, 0.0, 0.0)))
 			out.append(_pc("mech_knee", func(p, _r): return _sphere(p, Vector3(signf(p.x) * 0.114, 0.55, 0.07), 0.07), 0.034, _glow_plate(GRAPHITE, Vector3.UP, 0.0, 0.0)))
 		"mech:feet":
