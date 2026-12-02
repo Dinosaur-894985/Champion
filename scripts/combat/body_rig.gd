@@ -70,6 +70,7 @@ var _pose_speed := 12.0
 var _hand := ""                # 맨몸: 이번 동작을 어느 손으로 ("l", "r", "both")
 var _l_shoulder := Vector3(20, 0, -12)
 var _l_elbow := 0.4
+var _hold_cache := {}            # hold_pose 계산 결과 (무기마다 한 번)
 
 # 3) 덧붙이는 흔들림
 var _kick := Vector3.ZERO        # 맞아서 젖혀진 각도 (라디안)
@@ -169,7 +170,9 @@ func set_pose(pose: Array, speed: float = 12.0, hand: String = "") -> void:
 		_strike_amt = 1.0
 	elif is_attack:
 		_coil_target = 1.0   # 준비: 무릎을 굽혀 움츠린다
-	if _neutral and not (st.guard as Array).is_empty():
+	if _neutral and st.has("hold"):
+		p = hold_pose(st.hold)   # 손 위치와 무기 방향으로 정한 자세 (오른팔 IK)
+	elif _neutral and not (st.guard as Array).is_empty():
 		p = st.guard   # 무기마다 다른 애니풍 기본 자세
 	elif not _neutral and not MoveSet.BODY_POSES.values().has(pose):
 		# 공격 자세: 허리 비틀기와 숙이기를 더 크게 (팔 방향은 그대로라 공격 방향은 똑같이 읽힌다)
@@ -182,7 +185,7 @@ func set_pose(pose: Array, speed: float = 12.0, hand: String = "") -> void:
 		if hand == "":
 			_hand = "both"
 	_shoulder_target = p[0]
-	if _grip2 != null and _shoulder_target.x < 150.0:
+	if _grip2 != null and _shoulder_target.x < 150.0 and p.size() < 6:
 		# 두 손 무기: 오른손을 몸 가운데로 당겨 왼손이 자루에 닿게 한다
 		_shoulder_target += Vector3(0, 0, -22)
 	_strike_over = Vector3.ZERO
@@ -356,8 +359,11 @@ func animate(delta: float, local_vel: Vector3) -> void:
 	if run_arm > 0.01:
 		# 달리기 팔: 무기마다 다르게 (뒤로 젖히기 / 어깨에 메기 / 낮게 겨누기)
 		var rp: Array = RUN_ARMS.get(str(st.run), RUN_ARMS.back)
+		if st.has("run_hold"):
+			var hp := hold_pose(st.run_hold)
+			rp = [hp[0], hp[1], hp[4]]
 		# 두 팔을 걸음에 맞춰 앞뒤로 힘차게 흔든다 (오른팔은 왼다리와 함께 앞으로)
-		var pump := Vector3(sin(_walk_phase) * 38.0, 0, 0) if str(st.run) == "back" else Vector3(sin(_walk_phase) * 6.0, 0, 0)
+		var pump := Vector3(sin(_walk_phase) * 38.0, 0, 0) if str(st.run) == "back" and not st.has("run_hold") else Vector3(sin(_walk_phase) * 6.0, 0, 0)
 		sh_t = sh_t.lerp(rp[0] + pump, run_arm)
 		wr_t = wr_t.lerp(rp[1], run_arm)
 		el_t = lerpf(el_t, float(rp[2]), run_arm)
@@ -504,9 +510,19 @@ func _left_arm(delta: float) -> void:
 	var elbow := 0.45
 	var st := AnimStyle.get_style(weapon)
 	var left: Array = st.left
-	if _neutral and not left.is_empty():
+	var wrist_t := Vector3.ZERO
+	if _neutral and st.has("lhold"):
+		var lp := _lhold_pose(st.lhold)
+		target = lp[0]
+		wrist_t = lp[1]
+		elbow = lp[2]
+		left = [target, elbow]
+	elif _neutral and not left.is_empty():
 		target = left[0]
 		elbow = float(left[1])
+	if _run_amt > 0.05 or _air_amt > 0.05 or not _neutral:
+		wrist_t = wrist_t.lerp(Vector3.ZERO, maxf(_run_amt, _air_amt) if _neutral else 1.0)
+	_wrist_l.rotation_degrees = _wrist_l.rotation_degrees.lerp(wrist_t, k)
 	if _run_amt > 0.05 and _neutral and _grip2 == null:
 		# 달리기: 왼팔은 오른팔과 엇갈려 팔꿈치를 굽히고 앞뒤로 흔든다
 		target = target.lerp(Vector3(22.0 - sin(_walk_phase) * 40.0, 0, -12), _run_amt * (1.0 - _air_amt))
@@ -563,6 +579,51 @@ func _aim_left_at(target_g: Vector3) -> void:
 	_arm_l.transform.basis = b_upper
 	var fore_local := b_upper.inverse() * fore_dir
 	_elbow_l.transform.basis = Basis(Quaternion(Vector3.DOWN, fore_local))
+
+
+## 손 위치와 무기 방향으로 오른팔 자세를 만든다 (두 마디 팔 IK, 몸통 기준).
+## hold = {"hand": 손목 자리, "dir": 무기 끝이 향하는 쪽, "side": 무기 납작한 면(날)이 향하는 쪽,
+##         "pole": 팔꿈치가 향하는 쪽, "twist": 허리 비틀기, "lean": 숙이기}
+## 돌려주는 값은 set_pose 의 자세 [어깨(도), 손목(도), 허리 비틀기, 숙이기, 팔꿈치, true(IK 자세 표시)]
+func hold_pose(hold: Dictionary) -> Array:
+	var key := "r" + str(hold.hash())
+	if not _hold_cache.has(key):
+		var sol := _solve_arm(_arm_r, _elbow_r, _wrist, hold, Vector3(0.6, -1.0, 0.35))
+		_hold_cache[key] = [sol[0], sol[1], float(hold.get("twist", 0.0)), float(hold.get("lean", 0.0)), sol[2], true]
+	return _hold_cache[key]
+
+
+## 왼손도 같은 방법으로 [어깨(도), 손목(도), 팔꿈치]
+func _lhold_pose(hold: Dictionary) -> Array:
+	var key := "l" + str(hold.hash())
+	if not _hold_cache.has(key):
+		_hold_cache[key] = _solve_arm(_arm_l, _elbow_l, _wrist_l, hold, Vector3(-0.6, -1.0, 0.35))
+	return _hold_cache[key]
+
+
+## 두 마디 팔 IK (몸통 기준): 손목이 hold.hand 에 오고, 손에 든 것의 축(손목 -Z)이 hold.dir 를 향하게.
+## 팔꿈치는 X 축 경첩 (굽히면 아래팔이 -Z 로 간다). 돌려주는 값 [어깨 오일러(도), 손목 오일러(도), 팔꿈치 굽힘]
+func _solve_arm(arm: Node3D, elbow: Node3D, wrist: Node3D, hold: Dictionary, pole_default: Vector3) -> Array:
+	var s: Vector3 = arm.position
+	var t: Vector3 = hold.hand
+	var u_len := elbow.position.length()
+	var f_len := wrist.position.length()
+	var d := clampf((t - s).length(), absf(u_len - f_len) + 0.01, u_len + f_len - 0.002)
+	var e := acos(clampf((d * d - u_len * u_len - f_len * f_len) / (2.0 * u_len * f_len), -1.0, 1.0))
+	var v0 := Vector3(0, -u_len - f_len * cos(e), -f_len * sin(e))
+	var a1 := v0.normalized()
+	var a2 := (Vector3.BACK - a1 * a1.dot(Vector3.BACK)).normalized()
+	var b1 := (t - s).normalized()
+	var pole: Vector3 = hold.get("pole", pole_default)
+	var b2 := (pole - b1 * b1.dot(pole)).normalized()
+	var ba := (Basis(b1, b2, b1.cross(b2)) * Basis(a1, a2, a1.cross(a2)).transposed()).orthonormalized()
+	# 손목: 손에 든 것의 축(-Z)을 dir 로, 옆(X)을 side 쪽으로
+	var dz: Vector3 = -(hold.dir as Vector3).normalized()
+	var sd: Vector3 = hold.get("side", Vector3.RIGHT)
+	var dx := (sd - dz * dz.dot(sd)).normalized()
+	var wt := Basis(dx, dz.cross(dx), dz)
+	var w := ((ba * Basis(Vector3.RIGHT, e)).inverse() * wt).orthonormalized()
+	return [ba.get_euler() * (180.0 / PI), w.get_euler() * (180.0 / PI), e]
 
 
 ## 달리기 팔 자세 [어깨, 손목, 팔꿈치] (AnimStyle 의 run 값)
@@ -889,6 +950,9 @@ func _build() -> void:
 
 	if skinned:
 		_use_skin(body_parts)
+		_hold_cache.clear()   # 팔 길이가 모델에 맞게 바뀌었으니 자세를 다시 잡는다
+		if _neutral:
+			set_pose(MoveSet.BODY_POSES.guard, 12.0)
 	# 얼굴 가리개 (모든 결투사는 얼굴을 가린다)
 	FaceGear.build(_head, s_head, build)
 	for m in find_children("*", "MeshInstance3D", true, false):
