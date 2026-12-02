@@ -1280,6 +1280,8 @@ func set_gauge(value: float, max_value: float) -> void:
 func set_ammo(value: int, max_value: int) -> void:
 	_ammo_label.visible = max_value > 0
 	_ammo_label.text = "%s  %s" % [_ammo_name, "◆".repeat(value) + "◇".repeat(maxi(max_value - value, 0))]
+	if value <= 0 and _player and Weapons.reload_time(_player.weapon) > 0.0:
+		_ammo_label.text += "   장전 중…"
 	_ammo_label.modulate = Color(1, 1, 1) if value > 0 else Color(1.0, 0.5, 0.4)
 
 

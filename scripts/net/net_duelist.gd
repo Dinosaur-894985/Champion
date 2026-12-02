@@ -63,7 +63,7 @@ func apply_snapshot(pos: Vector3, vel: Vector3, yaw: float, on_floor: bool, st: 
 	if guard in AttackDir.ALL:
 		if guard != guard_dir and state == "block":
 			guard_dir = guard
-			rig.set_pose(MoveSet.BODY_POSES[MoveSet.block_pose(guard_dir)], 22.0)
+			rig.set_pose(Weapons.body_pose(weapon, MoveSet.block_pose(guard_dir)), 22.0)
 		guard_dir = guard
 	_set_remote_state(st)
 

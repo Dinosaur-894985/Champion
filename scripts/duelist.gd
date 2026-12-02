@@ -541,7 +541,7 @@ func _tutor_think() -> void:
 	sm.go("idle")
 	if tutor_attacks and _tutor_cd <= 0.0 and target.sm.state not in ["special", "stagger"]:
 		_combo_left = 0
-		_start_attack(_move_for_dir(tutor_dirs.pick_random()))
+		_start_attack(_move_for_dir_any(tutor_dirs.pick_random()))
 
 
 ## 상대가 수리검을 들고 멀리 있다: 달려가 붙고, 가끔 앞으로 대시해 거리를 확 좁힌다
@@ -572,7 +572,7 @@ func _read_dir(actual: String) -> String:
 func _set_guard(dir: String) -> void:
 	guard_dir = dir
 	if state == "block":
-		rig.set_pose(MoveSet.BODY_POSES[MoveSet.block_pose(guard_dir)], 22.0)
+		rig.set_pose(Weapons.body_pose(weapon, MoveSet.block_pose(guard_dir)), 22.0)
 
 
 ## 플레이어가 공격을 시작했을 때 (Main 이 연결해 준다)
@@ -761,6 +761,8 @@ func _start_attack(kind: String) -> void:
 		_back_to_neutral()
 		return
 	_attack = kind
+	if kind == "slash1":
+		_chain_landed = 0
 	_grab_wait = 0.0
 	_feint_checked = false
 	stats["move_" + kind] = stats.get("move_" + kind, 0) + 1
@@ -768,7 +770,13 @@ func _start_attack(kind: String) -> void:
 
 
 ## 방향에 맞는 공격 동작
-static func _move_for_dir(dir: String) -> String:
+func _move_for_dir(dir: String) -> String:
+	if Weapons.fixed_combo(weapon):
+		return "slash1"   # 망치: 늘 첫 타부터
+	return _move_for_dir_any(dir)
+
+
+static func _move_for_dir_any(dir: String) -> String:
 	match dir:
 		AttackDir.HIGH:
 			return "overhead"
@@ -893,7 +901,7 @@ func _try_feint() -> bool:
 			return false
 		stats["feint_switch"] = stats.get("feint_switch", 0) + 1
 		_combo_left = 0
-		_attack = _move_for_dir(dir)
+		_attack = _move_for_dir_any(dir)
 		_feint_checked = true
 		var data: Dictionary = _mv(_attack)
 		_windup_len = maxf(data.ai_windup * _atk_mult() * 0.75, 0.32)
@@ -937,7 +945,7 @@ func _strike_enter(_d: Dictionary) -> void:
 	elif _attack == "grab":
 		_play("grab_whoosh")
 	elif data.has("projectile"):
-		_play("arrow_release" if Weapons.get_weapon(weapon).has("shot") else "shuriken_throw")
+		_play(_shot_sound())
 	else:
 		_play(_wsnd("swing_heavy" if _attack in ["heavy", "charge", "slash3", "spin", "cleave", "pierce"] else "swing"))
 	if data.has("projectile"):
@@ -1006,7 +1014,7 @@ func _enter_block() -> void:
 
 
 func _block_enter(_d: Dictionary) -> void:
-	rig.set_pose(MoveSet.BODY_POSES[MoveSet.block_pose(guard_dir)], 22.0)
+	rig.set_pose(Weapons.body_pose(weapon, MoveSet.block_pose(guard_dir)), 22.0)
 	rig.glow(rig.blade_mat.emission, 0.0)
 
 
@@ -1211,8 +1219,10 @@ func _try_hit(data: Dictionary) -> void:
 		return
 	var facing := -global_transform.basis.z
 	facing.y = 0
-	if facing.normalized().dot(_dir) < (HIT_ANGLE if data.get("effect", "") != "whirl" else -1.0):
+	if facing.normalized().dot(_dir) < (HIT_ANGLE if data.get("effect", "") != "whirl" else -1.0) and not data.has("sweep_dot"):
 		return
+	if data.get("ground_only", false) and not target.is_on_floor():
+		return   # 땅을 타고 퍼지는 충격파: 뛰어오르면 피한다
 	_hit_done = true
 	var info := {
 		"move": _attack, "damage": int(round(float(data.damage) * float(data.get("hits", 1)) * build.damage_mult() * vkit.damage_mult() * _damage_scale)) + randi_range(-2, 2),
@@ -1224,8 +1234,16 @@ func _try_hit(data: Dictionary) -> void:
 	}
 	if float(data.get("pull", 0.0)) > 0.0:
 		info.pull = float(data.pull)
+	var slam := Weapons.slam_bonus(weapon, _attack, _chain_landed)
+	if not slam.is_empty():
+		info.damage = int(round(float(info.damage) * float(slam.damage_mult)))
+		if slam.has("guard"):
+			info.guard = slam.guard
+			info.knockdown = true
 	info.merge(_strike_extra, true)
 	var result := target.receive_attack(info, self)
+	if result in ["hit", "wrong_guard"] and _attack in ["slash1", "slash2"] and Weapons.fixed_combo(weapon):
+		_chain_landed += 1
 	if result in ["hit", "guard_broken", "wrong_guard"] and _attack != "special":
 		add_gauge(info.damage * Weapons.GAUGE.dealt)
 	mind.my_attack_result(info.dir, result)
@@ -2523,6 +2541,8 @@ func _try_special() -> bool:
 			ok = _dist > 2.6 and _dist < float(sp.reach) - 1.5 and _clear_line_to_target()
 		"volley":
 			ok = _dist > 4.0 and _dist < 30.0
+		"bolt":
+			ok = _dist > 2.5 and _dist < float(sp.reach) and _clear_line_to_target()
 	if not ok or absf(_dy) > 1.2:
 		return false
 	gauge = 0.0
@@ -2537,6 +2557,16 @@ func _special_strike(data: Dictionary) -> void:
 	match str(data.effect):
 		"storm", "volley":
 			_hit_done = true
+		"bolt":
+			_hit_done = true
+			var binfo := {"move": "special", "react": data.react, "guard": data.guard, "dir": data.dir,
+					"damage": int(round(float(data.damage) * build.damage_mult() * vkit.damage_mult() * _damage_scale)),
+					"pressure": build.guard_pressure() * 2.0, "power": vkit.powered(), "knockdown": bool(data.get("knockdown", false)),
+					"push": float(data.get("push", 0.0)), "lift": float(data.get("lift", 2.0))}
+			MagicFx.bolt(get_parent(), self, target.global_position, target, binfo,
+					float(data.delay) * (1.15 if tutor else 1.0), float(data.radius), float(data.get("track", 0.3)), build.accent().lightened(0.25))
+			if rig.blade_tip != null:
+				Fx.sparks(get_parent(), rig.blade_tip.global_position, Vector3.UP, 24, build.accent().lightened(0.4))
 		"yank":
 			_hit_done = true
 			_yank_throw(data)
@@ -2674,6 +2704,7 @@ func on_falling_hazard(axis: Vector3, from: Vector3) -> void:
 
 var _strike_i := 0          # 여러 번 치는 필살기: 지금까지 낸 수
 var _strike_extra := {}     # 이번 한 방에만 덧붙는 판정 (마지막 한 방 등)
+var _chain_landed := 0      # 망치: 이번 연속기에서 내려찍기 전에 맞힌 수
 
 
 ## 맨몸 발차기면 다리를 든다 (amt 0.5 = 무릎 접기, 1 = 뻗기)
@@ -2709,6 +2740,12 @@ func _throw_projectiles(data: Dictionary, count: int, spread_deg: float, speed: 
 	var shot := str(Weapons.get_weapon(weapon).get("shot", ""))
 	if shot != "":
 		info.shot = shot
+		info.accent = build.accent()
+	if uses_ammo and not Weapons.can_pick_up(weapon):
+		info.no_pick = true
+	if shot in ["bullet", "orb"] and rig.blade_tip != null:
+		Fx.sparks(get_parent(), rig.blade_tip.global_position, base_dir, 10,
+				Color(1.0, 0.8, 0.35) if shot == "bullet" else build.accent().lightened(0.3))
 	if lv >= 0.999 and data.has("damage_max"):
 		info.guard = "break"
 		info.react = data.get("react_full", info.react)
@@ -2747,7 +2784,7 @@ func _special_multi(data: Dictionary) -> void:
 			# 부채꼴 안에서 왼쪽 오른쪽을 오가며 한 장씩
 			var order := (i * 3) % count
 			_throw_projectiles(data, count, float(data.spread), float(data.speed), float(data.get("homing", 0.0)), order)
-			_play("shuriken_throw", -3.0)
+			_play(_shot_sound(), -3.0)
 		else:
 			_hit_done = false
 			_strike_extra = {}
@@ -2756,6 +2793,9 @@ func _special_multi(data: Dictionary) -> void:
 						"react": "stagger", "knockdown": true, "push": 9.0, "lift": 3.0}
 			rig.set_pose(data.body.strike if i % 2 == 0 else data.body.windup, 45.0)
 			_play(_wsnd("swing_heavy" if last else "swing"), -2.0)
+			if data.get("quake_fx", false):
+				_slam_fx(1.6 if last else 1.0)
+				_play("slam")
 
 
 # ---------------- 던지는 무기의 수 (수리검) ----------------
@@ -2764,6 +2804,26 @@ func _special_multi(data: Dictionary) -> void:
 ## 차지(활 시위)를 얼마나 모았나. AI 는 정해 두지 않는다 (-1). 온라인 상대 몸은 받은 값 (NetDuelist)
 func _shot_level() -> float:
 	return -1.0
+
+
+## 쏠 때 소리
+func _shot_sound() -> String:
+	match str(Weapons.get_weapon(weapon).get("shot", "")):
+		"bullet":
+			return "gun_shot"
+		"orb":
+			return "orb_cast"
+		"arrow":
+			return "arrow_release"
+	return "shuriken_throw"
+
+
+## 망치로 땅을 찍을 때 앞쪽에서 돌가루가 둥글게 튄다
+func _slam_fx(power: float) -> void:
+	var ground := global_position - global_transform.basis.z * 1.8 + Vector3.UP * 0.1
+	for i in 8:
+		var a := TAU * float(i) / 8.0
+		Fx.sparks(get_parent(), ground + Vector3(cos(a), 0, sin(a)) * 0.6 * power, Vector3(cos(a), 0.7, sin(a)), int(4 * power), Color(1.0, 0.78, 0.4))
 
 
 func use_ammo(want: int) -> int:
@@ -2790,6 +2850,14 @@ func _ammo_tick(delta: float) -> void:
 	if ammo_max <= 0 or ammo >= ammo_max:
 		return
 	_ammo_t += delta
+	var rl := Weapons.reload_time(weapon)
+	if ammo <= 0 and rl > 0.0:
+		if _ammo_t >= rl:   # 권총: 다 쓰면 한꺼번에 장전
+			_ammo_t = 0.0
+			ammo = ammo_max
+			ammo_changed.emit(ammo, ammo_max)
+			_play("reload")
+		return
 	if _ammo_t >= Weapons.stat_or(weapon, "ammo_regen", 4.0):
 		_ammo_t = 0.0
 		ammo += 1

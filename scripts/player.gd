@@ -141,6 +141,7 @@ var _charge_level := 0.0
 var _charge_full := false
 var _hit_info := {}
 var _combo_step := 0           # 연속기 몇 번째 타인가
+var _chain_landed := 0         # 망치: 이번 연속기에서 내려찍기 전에 맞힌 수 (Weapons.slam_bonus)
 var _buffer_dir := "none"      # 예약된 공격 다음에 한 번 더 누른 클릭의 방향 ("none" = 없음)
 
 # 달리기 / 앉기 / 슬라이딩
@@ -406,6 +407,16 @@ func _build_sword() -> void:
 		lw.add_child(wt)
 		_chain_hand = Weapons.build_weight(wt, build.accent())
 		_chain_hand.position = Vector3(0, -0.04, 0)
+	elif weapon == "pistol":
+		# 권총: 손잡이를 세워 쥐고 총구는 화면 가운데(앞)로
+		# 작은 총이라 화면에서는 조금 크게 그린다
+		sword.rotation_degrees = Vector3(3, 4, 0)
+		sword.position = Vector3(-0.02, 0.02, 0.0)
+		sword.scale = Vector3.ONE * 1.45
+	elif weapon == "magic":
+		# 지팡이: 거의 곧게 세워 들어 수정이 화면 오른쪽 위에서 빛난다
+		sword.rotation_degrees = Vector3(-28, 6, -8)
+		sword.position = Vector3(0.02, -0.06, 0.02)
 	elif weapon == "staff":
 		# 봉은 가운데를 쥔다: 위쪽 끝이 화면 가운데로, 아래쪽 끝은 화면 밖으로
 		sword.position = Vector3(-0.04, 0.02, 0.0)
@@ -577,7 +588,7 @@ func on_projectile_result(result: String, info: Dictionary, _body: Node3D) -> vo
 				add_gauge(float(info.damage) * Weapons.GAUGE.dealt)
 			_shake = maxf(_shake, 0.15)
 		"blocked", "parried":
-			combat_event.emit("수리검이 막혔다", Color(0.85, 0.85, 0.85))
+			combat_event.emit("%s이 막혔다" % Weapons.ammo_name(weapon), Color(0.85, 0.85, 0.85))
 		"reflected":
 			combat_event.emit("반사됐다! 피해!", Color(1.0, 0.55, 0.4))
 		"decoy":
@@ -598,7 +609,17 @@ func _throw_shuriken(count: int, spread_deg: float, speed: float, homing: float,
 	if shot != "":
 		info = info.duplicate()
 		info.shot = shot
+		info.accent = build.accent()
 		_bow_nock_t = 0.22   # 새 화살을 거는 시간
+	if shot == "bullet":
+		# 총구 불꽃과 반동
+		Fx.sparks(get_parent(), _blade_tip.global_position, fwd, 10, Color(1.0, 0.8, 0.35))
+		_kick.x += deg_to_rad(2.2)
+		_shake = maxf(_shake, 0.12)
+	elif shot == "orb":
+		Fx.sparks(get_parent(), _blade_tip.global_position, fwd, 12, build.accent().lightened(0.3))
+	if shot in ["bullet", "orb"]:
+		from = _blade_tip.global_position.lerp(from, 0.5)
 	for i in count:
 		if only >= 0 and i != only:
 			continue
@@ -1012,6 +1033,12 @@ func _rest_pos() -> Vector3:
 			return WEAPON_REST + Vector3(-0.07, 0.11, 0.06)
 		"bow":
 			return WEAPON_REST + Vector3(0.02, -0.02, 0.02)
+		"hammer":
+			return WEAPON_REST + Vector3(0.05, -0.1, 0.1)
+		"pistol":
+			return WEAPON_REST + Vector3(-0.06, 0.04, -0.02)
+		"magic":
+			return WEAPON_REST + Vector3(0.0, 0.02, 0.03)
 	return WEAPON_REST
 
 
@@ -1268,6 +1295,10 @@ var _aim_side := 0.0
 ##   두세 번째에 위 : 올려베기 → 쪼개기 (막기를 깨뜨림)
 ##   두세 번째에 아래 : 두 번 찌르기 → 꿰뚫기 (멀리 밀어냄)
 func _combo_move(prev: String) -> String:
+	if Weapons.fixed_combo(weapon):
+		# 망치: 마우스 방향과 상관없이 늘 1→2→3, 끊기면 1부터
+		var nx := str(_mv(prev).get("next", "")) if prev != "" else ""
+		return nx if nx != "" else "slash1"
 	if prev != "":
 		var nxt := MoveSet.combo_next(_mv(prev), _aim_dir)
 		if nxt != "":
@@ -1328,7 +1359,7 @@ func _start_attack(move_name: String) -> void:
 	if stamina < data.cost * 0.5:
 		return
 	if data.has("projectile") and ammo_max > 0 and ammo <= 0:
-		combat_event.emit("%s이 없다! 떨어진 것을 주워라" % Weapons.ammo_name(weapon), Color(1.0, 0.7, 0.4))
+		combat_event.emit(_no_ammo_text(), Color(1.0, 0.7, 0.4))
 		return
 	if move_name in ["slash1", "slash2", "slash3", "spin"] and _press_t >= 0.0:
 		_press_owner = move_name
@@ -1369,6 +1400,14 @@ func _attack_enter(d: Dictionary) -> void:
 			_hit_info.guard = "normal"
 	if data.get("knockdown", false):
 		_hit_info.knockdown = true
+	if _move == "slash1":
+		_chain_landed = 0
+	var slam := Weapons.slam_bonus(weapon, _move, _chain_landed)
+	if not slam.is_empty():
+		_hit_info.damage = int(round(float(_hit_info.damage) * float(slam.damage_mult)))
+		if slam.has("guard"):
+			_hit_info.guard = slam.guard
+			_hit_info.knockdown = true
 	if float(data.get("hop", 0.0)) > 0.0 and is_on_floor():
 		velocity.y = float(data.hop)   # 쪼개기: 살짝 뛰어올라 내리찍는다
 	_kill_weapon_tween()
@@ -1434,16 +1473,18 @@ func _enter_active(data: Dictionary) -> void:
 	if _move == "grab":
 		_play("grab_whoosh")
 	elif data.has("projectile"):
-		_play("shuriken_throw", randf_range(0.95, 1.08))
+		_play(_shot_sound(), randf_range(0.95, 1.08))
 		var pr: Dictionary = data.projectile
 		var info := _hit_info.duplicate()
 		info.damage = int(round(float(info.damage) * build.damage_mult() * vkit.damage_mult()))
 		info.power = vkit.powered()
 		var n := use_ammo(int(pr.count))
 		if n <= 0:
-			combat_event.emit("%s이 없다! 떨어진 것을 주워라" % Weapons.ammo_name(weapon), Color(1.0, 0.7, 0.4))
+			combat_event.emit(_no_ammo_text(), Color(1.0, 0.7, 0.4))
 		if ammo_max > 0:
 			info.ammo = true
+			if not Weapons.can_pick_up(weapon):
+				info.no_pick = true
 			info.falloff_w = weapon
 		var spd := float(pr.speed)
 		if _move == "charge" and pr.has("speed_max"):
@@ -1467,8 +1508,26 @@ func _enter_active(data: Dictionary) -> void:
 	else:
 		_tween_pose(_weapon_tween, data.fp.strike, data.active, snap if ease_type == Tween.EASE_OUT else Tween.TRANS_CUBIC, ease_type)
 	_swing_feel(data)
-	if data.has("finisher") and _combo_step >= 3:
+	if data.get("slam", false):
+		_slam_fx(1.0 + 0.5 * float(mini(_chain_landed, 2)))
+		if _chain_landed >= 2:
+			combat_event.emit("3연속 · 지진 내려찍기!", Color(1.0, 0.75, 0.3))
+		elif _chain_landed == 1:
+			combat_event.emit("2연속 · 내려찍기!", Color(1.0, 0.85, 0.45))
+	elif data.has("finisher") and _combo_step >= 3:
 		combat_event.emit("%d연속 · %s!" % [_combo_step, data.finisher], Color(1.0, 0.85, 0.45))
+
+
+## 망치로 땅을 내려찍을 때: 앞쪽 땅에서 돌가루가 둥글게 튄다
+func _slam_fx(power: float) -> void:
+	var fwd := -transform.basis.z
+	fwd.y = 0
+	fwd = fwd.normalized()
+	var ground := global_position + fwd * 1.8 + Vector3.UP * 0.1
+	_shake = maxf(_shake, 0.35 * power)
+	for i in 8:
+		var a := TAU * float(i) / 8.0
+		Fx.sparks(get_parent(), ground + Vector3(cos(a), 0, sin(a)) * 0.6 * power, Vector3(cos(a), 0.7, sin(a)), int(4 * power), Color(1.0, 0.78, 0.4))
 
 
 ## 휘두를 때 화면도 같이 움직인다: 옆 베기는 기울고, 내려베기는 숙이고, 찌르기는 앞으로 당겨진다
@@ -1985,6 +2044,7 @@ func _hit_result(result: String, info: Dictionary, hit_dir: Vector3, contact: Ve
 			add_gauge(info.damage * HALF_BLOCK * Weapons.GAUGE.dealt)
 			combat_event.emit("반만 막혔다", Color(1.0, 0.85, 0.5))
 			_on_hit_landed(false)
+			_count_chain_hit()
 		"none":
 			_shake = maxf(_shake, 0.25)
 		"decoy":
@@ -1997,7 +2057,14 @@ func _hit_result(result: String, info: Dictionary, hit_dir: Vector3, contact: Ve
 		_:
 			add_gauge(info.damage * Weapons.GAUGE.dealt)
 			_on_hit_landed(info.react == "stagger")
+			_count_chain_hit()
 	return false
+
+
+## 망치: 내려찍기 앞 두 번을 맞힌 수를 센다
+func _count_chain_hit() -> void:
+	if sm.state == "attack" and _move in ["slash1", "slash2"] and Weapons.fixed_combo(weapon):
+		_chain_landed += 1
 
 
 func _on_hit_landed(big: bool) -> void:
@@ -3043,6 +3110,20 @@ func _special_active(fwd: Vector3) -> void:
 			_special_multi()
 		"yank":
 			_yank_start()
+		"bolt":
+			_cast_bolt(fwd)
+
+
+## 마법 지팡이 필살기: 가까운 상대 발밑에 낙뢰 고리 (없으면 앞쪽 땅에)
+func _cast_bolt(fwd: Vector3) -> void:
+	var t := _special_target(float(_sp.reach))
+	var spot := global_position + fwd * 6.0
+	if t != null:
+		spot = t.global_position
+	MagicFx.bolt(get_parent(), self, spot, t, _sp_info(float(_sp.damage), {"knockdown": bool(_sp.get("knockdown", false))}),
+			float(_sp.delay), float(_sp.radius), float(_sp.get("track", 0.3)), build.accent().lightened(0.25))
+	Fx.sparks(get_parent(), _blade_tip.global_position, Vector3.UP, 24, build.accent().lightened(0.4))
+	_shake = maxf(_shake, 0.3)
 
 
 ## 필살기가 닿는 상대들. min_dot: 앞쪽 몇 도까지 (-1 = 사방, 0 = 앞쪽 반원). 맞힌 수를 돌려준다.
@@ -3064,6 +3145,8 @@ func _special_sweep(radius: float, min_dot: float, extra := {}) -> int:
 		var to: Vector3 = (body as Node3D).global_position - global_position
 		if absf(to.y) > 1.9:
 			continue
+		if _sp.get("ground_only", false) and body.has_method("is_on_floor") and not body.is_on_floor():
+			continue   # 땅을 타고 퍼지는 충격파: 뛰어오르면 피한다
 		to.y = 0
 		if to.length() > 0.4 and fwd.dot(to.normalized()) < min_dot:
 			continue
@@ -3104,7 +3187,7 @@ func _special_multi() -> void:
 					"pressure": build.guard_pressure() * 2.0, "power": vkit.powered(),
 					"push": float(_sp.get("push", 0.0)), "lift": float(_sp.get("lift", 2.0))}
 			_throw_shuriken(count, float(_sp.spread), float(_sp.speed), float(_sp.homing), info, (i * 3) % count)
-			_play("shuriken_throw", 1.0 + i * 0.03, -3.0)
+			_play(_shot_sound(), 1.0 + i * 0.03, -3.0)
 			_kick.x += deg_to_rad(-0.6)
 		else:
 			_already_hit.clear()
@@ -3117,7 +3200,10 @@ func _special_multi() -> void:
 			_tween_pose(_weapon_tween, _sp.fp.strike if i % 2 == 0 else _sp.fp.windup, gap * 0.9, Tween.TRANS_CUBIC, Tween.EASE_OUT)
 			_roll = deg_to_rad(5.0) * (1.0 if i % 2 == 0 else -1.0)
 			_play(_wsnd("swing_heavy" if last else "swing"), 1.0 + i * 0.04, -2.0)
-			_special_sweep(float(_sp.reach), 0.2, extra)
+			if _sp.get("quake_fx", false):
+				_slam_fx(1.6 if last else 1.0)
+				_play("slam", 1.0 - i * 0.05)
+			_special_sweep(float(_sp.reach), float(_sp.get("sweep_dot", 0.2)), extra)
 
 
 ## 가장 가까운 상대 (range 안, 같은 높이쯤)
@@ -3305,10 +3391,38 @@ func _ammo_tick(delta: float) -> void:
 	if ammo_max <= 0 or ammo >= ammo_max:
 		return
 	_ammo_t += delta
+	var rl := Weapons.reload_time(weapon)
+	if ammo <= 0 and rl > 0.0:
+		# 권총: 다 쓰면 한꺼번에 장전한다
+		if _ammo_t >= rl:
+			_ammo_t = 0.0
+			ammo = ammo_max
+			ammo_changed.emit(ammo, ammo_max)
+			combat_event.emit("장전 완료", Color(0.8, 0.95, 1.0))
+			_play("reload")
+		return
 	if _ammo_t >= Weapons.stat_or(weapon, "ammo_regen", 4.0):
 		_ammo_t = 0.0
 		ammo += 1
 		ammo_changed.emit(ammo, ammo_max)
+
+
+## 쏠 때 소리: 총알 '탕', 마력 구슬 '슈웅', 그 밖엔 던지는 소리
+func _shot_sound() -> String:
+	match str(Weapons.get_weapon(weapon).get("shot", "")):
+		"bullet":
+			return "gun_shot"
+		"orb":
+			return "orb_cast"
+	return "shuriken_throw"
+
+
+func _no_ammo_text() -> String:
+	if Weapons.reload_time(weapon) > 0.0:
+		return "장전 중!"
+	if not Weapons.can_pick_up(weapon):
+		return "%s이 없다! 잠깐 기다려라" % Weapons.ammo_name(weapon)
+	return "%s이 없다! 떨어진 것을 주워라" % Weapons.ammo_name(weapon)
 
 
 

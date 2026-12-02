@@ -52,10 +52,16 @@ static func launch(world: Node, from: Vector3, dir: Vector3, speed: float, hit_i
 
 var _arrow := false            # 활의 화살 (돌지 않고 나는 쪽을 향한다)
 var _arrow_node: Node3D
+var _shot := ""                # "arrow" 화살, "bullet" 총알, "orb" 마력 구슬, "" 수리검
+var _straight := false         # 돌지 않고 나는 쪽을 향한다 (화살·총알·구슬)
 
 
 func _ready() -> void:
-	_arrow = str(info.get("shot", "")) == "arrow"
+	_shot = str(info.get("shot", ""))
+	_arrow = _shot == "arrow"
+	_straight = _shot in ["arrow", "bullet", "orb"]
+	if _shot in ["bullet", "orb"]:
+		_arrow_node = _build_shot(_shot, info.get("accent", Color(0.55, 0.8, 1.0)), info.get("guard", "") == "break")
 	if _arrow:
 		_arrow_node = Weapons.build_arrow(self, Color(0.9, 0.35, 0.25))
 		_arrow_node.position = Vector3(0, 0, 0.38)   # 화살 가운데가 날아가는 점
@@ -76,7 +82,7 @@ func _ready() -> void:
 	m.emission_energy_multiplier = 0.6 if info.get("guard", "") == "break" else 0.15
 	_model.material_override = m
 	_model.scale = Vector3.ONE * 1.35
-	_model.visible = not _arrow
+	_model.visible = not _straight
 	add_child(_model)
 	_ray.collision_mask = 1 | 2 | 4 | Decoy.LAYER
 	_ray.hit_from_inside = false
@@ -98,7 +104,16 @@ func _make_tail() -> void:
 	var b := Node3D.new()
 	b.position = Vector3(0, -0.035, 0)
 	add_child(b)
-	_tail = SwingTrail.attach(null, get_parent(), a, b, "arrow_tail" if _arrow else "star_tail")
+	var style := "star_tail"
+	if _arrow:
+		style = "arrow_tail"
+	elif _shot == "bullet":
+		style = "bullet_tail"
+	elif _shot == "orb":
+		style = "orb_tail"
+		a.position.y = 0.07
+		b.position.y = -0.07
+	_tail = SwingTrail.attach(null, get_parent(), a, b, style)
 	_tail.auto_free = true
 	_tail.emitting = true
 
@@ -117,7 +132,7 @@ func _physics_process(delta: float) -> void:
 	if _stuck:
 		if _life <= 0.0:
 			queue_free()
-		elif info.get("ammo", false) and is_instance_valid(thrower) and thrower.has_method("pick_up_star"):
+		elif info.get("ammo", false) and not info.get("no_pick", false) and is_instance_valid(thrower) and thrower.has_method("pick_up_star"):
 			var d := thrower.global_position + Vector3.UP * 0.9 - global_position
 			if Vector2(d.x, d.z).length() < PICK_RADIUS and absf(d.y) < 2.2 and thrower.pick_up_star():
 				queue_free()
@@ -150,7 +165,7 @@ func _physics_process(delta: float) -> void:
 	var hit := get_world_3d().direct_space_state.intersect_ray(_ray)
 	if hit.is_empty():
 		global_position = to
-		if _arrow:
+		if _straight:
 			if _bounced:
 				rotate_object_local(Vector3.RIGHT, 14.0 * delta)   # 튕겨난 화살은 빙글빙글 떨어진다
 			else:
@@ -234,9 +249,42 @@ func _strike(body: Node3D, dir: Vector3) -> void:
 			queue_free()
 		_:
 			Fx.impact(get_parent(), global_position, dir + Vector3.UP * 0.2, Color(0.75, 0.1, 0.08), 8)
-			Audio.play("arrow_hit" if _arrow else "shuriken_hit", global_position)
-			Fx.hitstop(get_parent(), Weapons.hitstop_time("bow" if _arrow else "shuriken", str(info.get("guard", "")) == "break"))
+			Audio.play({"arrow": "arrow_hit", "bullet": "bullet_hit", "orb": "orb_hit"}.get(_shot, "shuriken_hit"), global_position)
+			if _shot == "orb":
+				Fx.sparks(get_parent(), global_position, -dir, 16, info.get("accent", Color(0.55, 0.8, 1.0)).lightened(0.3))
+			Fx.hitstop(get_parent(), Weapons.hitstop_time({"arrow": "bow", "bullet": "pistol", "orb": "magic"}.get(_shot, "shuriken"), str(info.get("guard", "")) == "break"))
 			queue_free()
+
+
+## 총알 / 마력 구슬 모양 (앞 = -Z)
+func _build_shot(kind: String, accent_c: Color, strong: bool) -> Node3D:
+	var n := Node3D.new()
+	add_child(n)
+	if kind == "bullet":
+		var m := LowPoly.mat(Color(0.95, 0.75, 0.4), 0.3, 0.8)
+		m.emission_enabled = true
+		m.emission = Color(1.0, 0.7, 0.3)
+		m.emission_energy_multiplier = 1.6 if strong else 0.8
+		LowPoly.part(n, LowPoly.cyl(0.012, 0.016, 0.05, 6), m, Vector3.ZERO, Vector3(-90, 0, 0))
+		LowPoly.part(n, LowPoly.sphere(0.012, 6, 3), m, Vector3(0, 0, -0.026))
+	else:
+		var r := 0.13 if strong else 0.09
+		var core := StandardMaterial3D.new()
+		core.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		core.albedo_color = Color(1, 1, 1)
+		core.emission_enabled = true
+		core.emission = Color(1, 1, 1)
+		core.emission_energy_multiplier = 2.0
+		LowPoly.part(n, LowPoly.sphere(r * 0.5, 10, 6), core)
+		var shell := StandardMaterial3D.new()
+		shell.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		shell.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		shell.albedo_color = Color(accent_c.lightened(0.3).r, accent_c.lightened(0.3).g, accent_c.lightened(0.3).b, 0.55)
+		shell.emission_enabled = true
+		shell.emission = accent_c.lightened(0.2)
+		shell.emission_energy_multiplier = 2.4 if strong else 1.6
+		LowPoly.part(n, LowPoly.sphere(r, 12, 8), shell)
+	return n
 
 
 ## 막혀서 튕겨 나가 떨어진다
@@ -271,7 +319,15 @@ func _stick(normal: Vector3) -> void:
 	_stuck = true
 	if is_instance_valid(_tail):
 		_tail.emitting = false
-	_life = PICK_LIFE if info.get("ammo", false) else STUCK_LIFE
+	_life = PICK_LIFE if info.get("ammo", false) and not info.get("no_pick", false) else STUCK_LIFE
+	if _shot in ["bullet", "orb"]:
+		# 총알·구슬은 꽂히지 않고 바로 사라진다
+		_life = 0.05
+		if _arrow_node:
+			_arrow_node.visible = false
+		Audio.play("bullet_ricochet" if _shot == "bullet" else "orb_hit", global_position, -6.0)
+		Fx.sparks(get_parent(), global_position, normal, 8, Color(1.0, 0.85, 0.5) if _shot == "bullet" else info.get("accent", Color(0.55, 0.8, 1.0)))
+		return
 	Audio.play("arrow_stick" if _arrow else "shuriken_stick", global_position, -4.0)
 	Fx.sparks(get_parent(), global_position, normal, 5, Color(1.0, 0.85, 0.5))
 	global_position += normal * 0.02

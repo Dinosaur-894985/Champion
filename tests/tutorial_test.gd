@@ -141,7 +141,8 @@ func _bot(id: String) -> void:
 				Input.action_press("move_forward")
 				return
 			Input.action_release("move_forward")
-			if id == "combo" and _step_f % 14 == 0:
+			if (id == "combo" or (id == "aim" and Weapons.fixed_combo(p.weapon))) and _step_f % 14 == 0:
+				# 망치는 방향 대신 세 번 이어 쳐서 내려찍기
 				p.attack_pressed("", 0.0)
 				p.attack_released()
 			elif id == "aim" and _step_f % 60 == 0:

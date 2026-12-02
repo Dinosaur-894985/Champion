@@ -91,14 +91,20 @@ func _ready() -> void:
 	var wl := _label("무기", 22)
 	wl.custom_minimum_size = Vector2(60, 0)
 	wrow.add_child(wl)
+	# 무기가 많아 두 줄로 놓는다
+	var wgrid := GridContainer.new()
+	wgrid.columns = 6
+	wgrid.add_theme_constant_override("h_separation", 6)
+	wgrid.add_theme_constant_override("v_separation", 4)
+	wrow.add_child(wgrid)
 	for w in Weapons.ORDER:
 		var wb := Button.new()
 		wb.toggle_mode = true
-		wb.custom_minimum_size = Vector2(108, 48)
+		wb.custom_minimum_size = Vector2(122, 38)
 		wb.add_theme_font_size_override("font_size", 17)
 		wb.text = Weapons.display_name(w)
 		wb.pressed.connect(_on_weapon.bind(w))
-		wrow.add_child(wb)
+		wgrid.add_child(wb)
 		_weapon_buttons[w] = wb
 	box.add_child(wrow)
 	_weapon_desc = _label("", 16)

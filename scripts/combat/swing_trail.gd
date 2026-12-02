@@ -33,6 +33,16 @@ const STYLES := {
 	"kusarigama": {"life": 0.17, "base": 0.55, "head": Color(1.0, 0.82, 0.55), "tail": Color(0.75, 0.2, 0.55), "alpha": 0.88},
 	# 활: 후려칠 때 활대 끝
 	"bow": {"life": 0.12, "base": 0.5, "head": Color(1.0, 0.95, 0.75), "tail": Color(0.3, 0.8, 0.45), "alpha": 0.75},
+	# 망치: 머리가 그리는 두껍고 짧은 호. 달아오른 쇠빛에서 짙은 붉은색으로
+	"hammer": {"life": 0.24, "base": 0.5, "head": Color(1.0, 0.72, 0.35), "tail": Color(0.85, 0.25, 0.15), "alpha": 0.92},
+	# 권총: 총자루로 칠 때 짧은 번쩍임
+	"pistol": {"life": 0.09, "base": 0.9, "head": Color(1.0, 0.92, 0.65), "tail": Color(0.9, 0.55, 0.2), "alpha": 0.8},
+	# 마법 지팡이: 수정 끝이 그리는 빛의 호
+	"magic": {"life": 0.24, "base": 0.35, "head": Color(0.85, 0.95, 1.0), "tail": Color(0.45, 0.35, 1.0), "alpha": 0.85},
+	# 날아가는 총알 뒤의 가는 빛줄기
+	"bullet_tail": {"life": 0.07, "base": 1.0, "head": Color(1.0, 0.95, 0.75), "tail": Color(1.0, 0.6, 0.2), "alpha": 0.8},
+	# 마력 구슬 뒤의 굵은 꼬리
+	"orb_tail": {"life": 0.22, "base": 1.0, "head": Color(0.85, 0.95, 1.0), "tail": Color(0.4, 0.35, 1.0), "alpha": 0.7},
 	# 날아가는 화살 뒤의 꼬리
 	"arrow_tail": {"life": 0.18, "base": 1.0, "head": Color(1.0, 0.96, 0.8), "tail": Color(0.35, 0.85, 0.5), "alpha": 0.7},
 	# 날아가는 수리검 뒤의 가는 꼬리

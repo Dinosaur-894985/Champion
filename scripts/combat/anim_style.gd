@@ -150,6 +150,48 @@ const STYLES := {
 		"stance": {"spread": 0.18, "stagger": 0.28, "crouch": 0.06, "bounce": 0.0},
 		"run": "back", "lean": 0.3, "amp": 1.0, "air_flip": 0.0,
 	},
+	# 망치: 두 손으로 자루를 쥐고 머리를 비스듬히 세워 든다. 크게 돌려 휘두르고 무겁게 내리찍는다
+	"hammer": {
+		"fp_rest": [Vector3(-6, 10, 34), Vector3(-0.04, -0.06, 0.05)],
+		"fp_run": [Vector3(-16, 0, 20), Vector3(0.0, -0.04, 0.06)],
+		"fp_air": [Vector3(28, 0, -6), Vector3(0.0, 0.1, 0.04)],
+		"idle": [0.008, 1.0], "pump": 0.02, "alt": false,
+		"antic": 0.34, "follow": 0.34, "snap": "cubic", "flourish": "heave", "land": 2.0,
+		"guard": [Vector3(130, -25, -10), Vector3(0, -20, 0), -0.5, 0.08, 0.9],
+		"hold": {"hand": Vector3(0.12, -0.02, -0.28), "dir": Vector3(-0.22, 0.94, -0.12), "side": Vector3(0, 0, -1), "twist": -0.35, "lean": 0.14},
+		"run_hold": {"hand": Vector3(0.12, 0.35, -0.2), "dir": Vector3(0.12, 0.5, 0.86), "side": Vector3(1, 0, 0)},
+		"left": [Vector3(60, 0, -20), 1.0],
+		"stance": {"spread": 0.24, "stagger": 0.16, "crouch": 0.14, "bounce": 0.0},
+		"run": "shoulder", "lean": 0.24, "amp": 1.45, "air_flip": 0.0,
+	},
+	# 권총: 총구를 앞으로 낮게 겨눈 채 왼손은 가슴 앞에 둔다. 쏠 때 손목이 위로 튄다
+	"pistol": {
+		"fp_rest": [Vector3(0, 0, 0), Vector3(0.0, 0.0, 0.0)],
+		"fp_run": [Vector3(-18, 0, -10), Vector3(0.02, -0.06, 0.06)],
+		"fp_air": [Vector3(12, 0, 8), Vector3(0.0, 0.05, 0.0)],
+		"idle": [0.004, 1.5], "pump": 0.03, "alt": false,
+		"antic": 0.06, "follow": 0.08, "snap": "expo", "flourish": "twirl", "land": 0.7,
+		"guard": [Vector3(80, 10, 0), Vector3(0, 0, 0), -0.3, 0.05, 0.3],
+		"hold": {"hand": Vector3(0.14, 0.16, -0.42), "dir": Vector3(0, 1, 0.15), "side": Vector3(1, 0, 0), "twist": -0.3, "lean": 0.06},
+		"run_hold": {"hand": Vector3(0.2, 0.25, -0.2), "dir": Vector3(0, 0.3, 1), "side": Vector3(1, 0, 0)},
+		"left": [Vector3(45, 0, 20), 1.1],
+		"stance": {"spread": 0.16, "stagger": 0.26, "crouch": 0.05, "bounce": 0.0},
+		"run": "back", "lean": 0.32, "amp": 1.0, "air_flip": 1.0,
+	},
+	# 마법 지팡이: 지팡이를 곧게 세워 짚고, 수정이 머리 옆에서 빛난다. 왼손은 마력을 모으듯 펼친다
+	"magic": {
+		"fp_rest": [Vector3(-8, 4, 12), Vector3(0.0, -0.02, 0.02)],
+		"fp_run": [Vector3(-14, 0, -10), Vector3(0.02, -0.05, 0.06)],
+		"fp_air": [Vector3(14, 0, 10), Vector3(0.0, 0.06, 0.0)],
+		"idle": [0.007, 1.2], "pump": 0.025, "alt": false,
+		"antic": 0.16, "follow": 0.16, "snap": "cubic", "flourish": "twirl", "land": 0.9,
+		"guard": [Vector3(60, 0, 0), Vector3(-80, 0, 0), -0.2, 0.0, 1.3],
+		"hold": {"hand": Vector3(0.28, 0.12, -0.24), "dir": Vector3(0.06, 1, -0.12), "side": Vector3(0, 0, -1), "twist": -0.15, "lean": 0.02},
+		"run_hold": {"hand": Vector3(0.22, 0.12, -0.12), "dir": Vector3(0.1, 0.55, 0.83), "side": Vector3(1, 0, 0)},
+		"left": [Vector3(70, 0, 30), 0.9],
+		"stance": {"spread": 0.14, "stagger": 0.2, "crouch": 0.03, "bounce": 0.0},
+		"run": "back", "lean": 0.28, "amp": 1.1, "air_flip": 0.0,
+	},
 }
 
 
