@@ -17,10 +17,10 @@ func _initialize() -> void:
 	DirAccess.make_dir_recursive_absolute(_dir)
 	Game.next_mode = "duel"
 	Game.test_player_build = CharacterBuild.preset("검객")
-	Game.test_player_build.skills = ["rewind", "sprint", "time_slow"]
+	Game.test_player_build.skills = ["rewind", "sprint", "time_slow", "blink", "grapple"]
 	Game.current_opponent = CharacterBuild.preset("광전사")
 	Game.current_opponent.weapon = "sword"
-	Game.current_opponent.skills = ["rewind", "sprint", "time_slow", "mark"]
+	Game.current_opponent.skills = ["rewind", "sprint", "time_slow", "mark", "blink"]
 	_game = GAME.instantiate()
 	root.add_child(_game)
 
@@ -157,6 +157,51 @@ func _process(_d: float) -> bool:
 		ai._use_mark()
 	if f == 816:
 		_shot("7_mark_3p")
-	if f == 820:
+	# ---- 7) 점멸 (내 화면, 상대) ----
+	if f == 830:
+		p.camera.current = true
+		p.skills.marked_t = 0.0
+		p.global_position = Vector3(0, 0.1, 6.0)
+		p.rotation.y = 0.0
+		p.head.rotation.x = 0.0
+		ai.global_position = Vector3(1.5, 0.1, -4.0)
+		ai.rotation.y = PI * 0.5
+	if f == 840:
+		_ready_skill(p.skills, p)
+		p.use_skill("blink")
+	if f == 842:
+		_shot("8_blink_1p")
+	if f == 850:
+		_cam(Vector3(0.0, 2.0, 5.0), Vector3(-1.0, 1.0, -3.0))
+		_ready_skill(ai.skills, ai)
+		ai._blink(Vector3(-1, 0, 0), 6.0)
+	if f == 852:
+		_shot("9_blink_3p")
+	# ---- 8) 갈고리 그네 (하늘에 시험 발판과 들보) ----
+	if f == 860:
+		var fl := CSGBox3D.new()
+		fl.size = Vector3(30.0, 1.0, 60.0)
+		fl.use_collision = true
+		_game.add_child(fl)
+		fl.global_position = Vector3(0, 59.5, -10.0)
+		var beam := CSGBox3D.new()
+		beam.size = Vector3(8.0, 0.6, 2.0)
+		beam.use_collision = true
+		_game.add_child(beam)
+		beam.global_position = Vector3(0, 69.1, 3.0)
+		p.camera.current = true
+		p.global_position = Vector3(0, 60.1, 10.0)
+		p.rotation.y = 0.0
+		ai.global_position = Vector3(6, 60.1, -8.0)
+	if f == 864:
+		p.head.rotation.x = atan2(7.4, 7.0)
+	if f == 866:
+		_ready_skill(p.skills, p)
+		p.use_skill("grapple")
+	if f == 876:
+		p.head.rotation.x = 0.15
+	if f == 890:
+		_shot("10_swing_1p")
+	if f == 900:
 		quit(0)
 	return false

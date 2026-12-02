@@ -14,6 +14,8 @@ uniform float mark = 0.0;
 uniform float cloak = 0.0;
 uniform float sprint = 0.0;
 uniform float blink = 0.0;
+uniform float haste = 0.0;   // 질풍: 초록 바람 줄
+uniform float iron = 0.0;    // 철벽: 금빛 테두리가 단단히 감싼다
 uniform float spin = 0.0;
 uniform vec4 c_rewind : source_color = vec4(0.65, 0.55, 1.0, 1.0);
 uniform vec4 c_slow : source_color = vec4(0.45, 0.7, 1.0, 1.0);
@@ -46,7 +48,7 @@ void fragment() {
 		suv = mix(suv, vec2(0.5), 0.06 * blink * r);
 	}
 	// 색 갈라짐 (되감기, 점멸)
-	float split = 0.006 * rewind + 0.01 * blink;
+	float split = 0.006 * rewind + 0.005 * blink;
 	vec2 dir = normalize(c + vec2(0.0001)) * split * (0.4 + r);
 	vec3 col;
 	col.r = textureLod(screen, suv + dir, 0.0).r;
@@ -95,7 +97,24 @@ void fragment() {
 		col += c_sprint.rgb * smoothstep(0.55, 1.1, r) * 0.12 * sprint;
 	}
 	if (blink > 0.0) {
-		col += vec3(0.6, 0.75, 1.0) * smoothstep(0.3, 1.0, r) * 0.4 * blink;
+		// 순간 앞으로: 가운데로 모여드는 하얀 빛줄기 + 푸른 테두리
+		float ang = atan(c.y, c.x);
+		float seed = hash(floor(ang * 48.0));
+		float streak = smoothstep(0.8, 1.0, sin(ang * 48.0 * 3.14159) * 0.5 + 0.5) * step(0.35, seed);
+		float run = smoothstep(0.15 + seed * 0.2, 0.9, r);
+		col += mix(vec3(0.6, 0.75, 1.0), vec3(1.0), 0.5) * streak * run * 0.5 * blink;
+		col += vec3(0.6, 0.75, 1.0) * smoothstep(0.45, 1.1, r) * 0.3 * blink;
+	}
+	if (haste > 0.0) {
+		float ang = atan(c.y, c.x);
+		float seed = hash(floor(ang * 26.0) + 7.0);
+		float streak = smoothstep(0.9, 1.0, sin(ang * 26.0 * 3.14159) * 0.5 + 0.5) * step(0.5, seed);
+		float run = fract(r * 1.8 - TIME * (2.0 + seed * 1.5) + seed);
+		col += vec3(0.55, 1.0, 0.7) * streak * smoothstep(0.6, 1.0, run) * smoothstep(0.45, 0.9, r) * 0.5 * haste;
+	}
+	if (iron > 0.0) {
+		float bx = max(abs(uv.x - 0.5), abs(uv.y - 0.5)) * 2.0;
+		col += vec3(1.0, 0.85, 0.4) * smoothstep(0.82, 1.0, bx) * (0.45 + 0.15 * sin(TIME * 12.0)) * iron;
 	}
 	COLOR = vec4(col, 1.0);
 }

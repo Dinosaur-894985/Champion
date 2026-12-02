@@ -8,10 +8,11 @@ extends SceneTree
 ##  6) 표식: 붙인 상대가 벽 너머로 보이고(xray), 다음 한 방이 35% 세다. 한 번 쓰면 사라진다
 ##  7) 질주 모드: 켜면 30% 빠르다. 스스로 끄면 1초 느려짐, 켠 채 맞으면 1.5배 피해 + 크게 느려짐 + 5초 쿨타임
 ##  8~11) AI 가 새 스킬을 스스로 쓴다 (표식·질주, 시간 감속·되감기, 분신, 반사)
+##  12) 갈고리 그네: 머리 위 높은 곳에 걸면 줄 길이를 지키며 앞으로 휙 날아가고, 한 번 더 누르면 빠르기 그대로 놓는다
 ## 실행: godot --headless --fixed-fps 60 -s res://tests/new_skills_test.gd
 
 const GAME := preload("res://scenes/main.tscn")
-const PARTS := 11
+const PARTS := 12
 
 var _game: Node
 var _f := 0
@@ -43,6 +44,7 @@ func _setup_for(part: int) -> Array:
 		9: return [["wall"], ["time_slow", "rewind"], "sword"]
 		10: return [["wall"], ["decoy"], "sword"]
 		11: return [["wall"], ["reflect"], "sword"]
+		12: return [["grapple"], ["wall"], "sword"]
 	return [[], [], "sword"]
 
 
@@ -127,6 +129,7 @@ func _process(_delta: float) -> bool:
 		6: _mark(p, ai)
 		7: _sprint(p, ai)
 		8, 9, 10, 11: _ai_uses(p, ai)
+		12: _swing(p, ai)
 	return false
 
 
@@ -314,6 +317,54 @@ func _sprint(p: Player, ai: Duelist) -> void:
 		_next()
 
 
+# 12) 갈고리 그네
+func _swing(p: Player, ai: Duelist) -> void:
+	if _f == 2:
+		_hold_ai(ai)
+		_place(p, ai, 20.0)
+		ai.global_position = Vector3(12, 0.1, 12)
+		# 경기장 물건에 부딪히지 않게 하늘 높이 시험용 바닥을 깐다
+		var floor := CSGBox3D.new()
+		floor.size = Vector3(30.0, 1.0, 60.0)
+		floor.use_collision = true
+		floor.collision_layer = 1
+		_game.add_child(floor)
+		floor.global_position = Vector3(0, 59.5, -10.0)
+		p.global_position = Vector3(0, 60.1, 10.0)
+		var beam := CSGBox3D.new()
+		beam.size = Vector3(8.0, 0.6, 2.0)
+		beam.use_collision = true
+		beam.collision_layer = 1
+		_game.add_child(beam)
+		beam.global_position = p.global_position + Vector3(0, 9.0, -7.0)
+		_v.start = p.global_position
+	if _f == 6:
+		p.head.rotation.x = atan2(7.4, 7.0)
+	if _f == 8:
+		_v.used = p.use_skill("grapple")
+		_v.swing = p._swing
+		_v.len = p._swing_len
+		_v.over = 0.0
+	if _f > 8 and _f < 60 and p._swing:
+		var d := (p.global_position + Vector3.UP - p._grap_point).length()
+		_v.over = maxf(_v.over, d - p._swing_len)
+		_v.top = maxf(float(_v.get("top", 0.0)), Vector2(p.velocity.x, p.velocity.z).length())
+		if OS.get_environment("SWING_TRACE") != "":
+			print("f=%d z=%.1f y=%.1f v=%s len=%.1f" % [_f, p.global_position.z, p.global_position.y, p.velocity, p._swing_len])
+	if _f == 50:
+		_v.fwd = _v.start.z - p.global_position.z
+		_v.up = p.global_position.y - _v.start.y
+		_v.still = p._swing
+		p.use_skill("grapple")   # 한 번 더: 놓기
+		_v.freed = p.sm.state == "free"
+		_v.speed = Vector2(p.velocity.x, p.velocity.z).length()
+	if _f == 52:
+		_check("swing", _v.used and _v.swing and _v.still and _v.over < 0.6 and _v.fwd > 4.0 and _v.up > 0.5 and _v.freed and _v.speed > 5.0,
+				"used=%s swing=%s len=%.1f over=%.2f fwd=%.1f up=%.1f released=%s speed=%.1f" % [
+					_v.used, _v.swing, _v.len, _v.over, _v.fwd, _v.up, _v.freed, _v.speed])
+		_next()
+
+
 # 8~10) AI 가 스스로 새 스킬을 쓴다
 func _ai_uses(p: Player, ai: Duelist) -> void:
 	if _f == 2:
@@ -346,6 +397,11 @@ func _ai_uses(p: Player, ai: Duelist) -> void:
 			Projectile.launch(_game, from, ai.global_position + Vector3.UP * 1.15 - from, 30.0, info, p, ai)
 		elif _part == 10 and p.global_position.distance_to(ai.global_position) < 3.4:
 			p._request_attack("light")
+	if _part == 10 and _f > 2 and _f % 240 == 120:
+		# 가끔 거리를 벌린다: AI 는 다가오다가도 분신을 쓴다 (막다가 쓰는 것만 기다리면 확률이 낮다)
+		var back := p.global_position - ai.global_position
+		back.y = 0
+		p.global_position = ai.global_position + back.normalized() * 6.5
 	if _part == 10 and _f > 2:
 		# 나는 AI 쪽으로 다가가 붙어 있는다
 		var to := ai.global_position - p.global_position

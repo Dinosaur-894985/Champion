@@ -114,6 +114,9 @@ func _send_skill(skill: String) -> void:
 		var p := player.global_position
 		msg.p = [p.x, p.y, p.z]
 		msg.y = player.rotation.y
+	elif skill == "grapple":
+		var g: Vector3 = player.grapple_aim_point
+		msg.p = [g.x, g.y, g.z]
 	elif skill == "rewind" and player.rewind_run != null:
 		var d: Vector3 = player.rewind_run.dest()   # 되감아 도착할 자리 (상대 화면의 시계 문양)
 		msg.p = [d.x, d.y, d.z]
@@ -167,7 +170,7 @@ func _on_msg(m: Dictionary) -> void:
 		"sk":
 			var sk := str(m.get("s", ""))
 			if sk in ["decoy", "time_slow", "reflect", "rewind", "mark", "mark_end", "sprint", "sprint_off", "cloak_off",
-					"blink", "haste", "iron_guard"]:
+					"blink", "haste", "iron_guard", "grapple"]:
 				puppet.net_skill(sk, m)
 		"hit":
 			_on_hit_request(m)

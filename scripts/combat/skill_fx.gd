@@ -11,6 +11,40 @@ const C_REWIND2 := Color(0.45, 0.95, 1.0)
 const C_BLINK := Color(0.6, 0.75, 1.0)
 const C_HASTE := Color(0.55, 1.0, 0.7)
 const C_IRON := Color(1.0, 0.85, 0.4)
+const C_WEB := Color(0.85, 0.97, 1.0)
+
+
+## 벽타기: 손발이 벽을 차는 자리에 작은 먼지·빛 부스러기
+static func wall_puff(world: Node, pos: Vector3, normal: Vector3) -> void:
+	Fx.sparks(world, pos, normal, 5, Color(0.92, 0.95, 1.0))
+
+
+## 갈고리 줄: 가늘고 살짝 빛나는 하얀 줄 (거미줄처럼). 사슬낫 사슬은 따로 (ChainFx)
+static func web_material() -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.albedo_color = C_WEB
+	m.disable_fog = true
+	return m
+
+
+## 점멸: 출발점에서 도착점까지 몸 모양 잔상이 늘어서며 빠르게 사라지고, 가운데로 빛줄기 두 가닥
+static func blink_smear(world: Node, rig: Node3D, from: Vector3, to: Vector3) -> void:
+	if world == null or rig == null:
+		return
+	var off := to - from
+	if off.length() < 0.3:
+		return
+	var keep := rig.global_position
+	for i in 4:
+		var k := float(i) / 4.0
+		rig.global_position = from + off * k
+		SkillFx.body_ghost(world, rig, C_BLINK.lerp(Color.WHITE, k * 0.5), 0.18 + 0.08 * k, 0.45 + 0.5 * k, 1.0, -1.0)
+	rig.global_position = keep
+	var side := off.normalized().cross(Vector3.UP).normalized() * 0.18
+	beam(world, from + Vector3.UP * 1.2 + side, to + Vector3.UP * 1.2 + side, C_BLINK, 0.05, 0.22)
+	beam(world, from + Vector3.UP * 0.7 - side, to + Vector3.UP * 0.7 - side, Color.WHITE, 0.04, 0.18)
+	ring(world, to + Vector3.UP * 1.0, C_BLINK, 1.4, 0.25, off.normalized())
 const C_SLOW := Color(0.45, 0.7, 1.0)
 const C_MARK := Color(1.0, 0.3, 0.25)
 const C_SPRINT := Color(1.0, 0.72, 0.25)

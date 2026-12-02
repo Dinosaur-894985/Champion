@@ -205,9 +205,32 @@ func _process(delta: float) -> void:
 	rig.airborne = not _snap_floor and _snap_state not in ["climb", "grapple", "hang", "zip", "wallrun"]
 	rig.vy = _snap_vel.y
 	rig.animate(delta, global_transform.basis.inverse() * Vector3(_snap_vel.x, 0, _snap_vel.z))
+	_net_web(delta)
 	_update_rope()
 	_update_trails()
 	_skill_visuals(delta)
+
+
+func _move_state() -> String:
+	return _snap_state
+
+
+var _blink_from := Vector3.ZERO
+var _blink_wait := 0.0
+var _web_t := 0.0
+
+
+## 점멸 잔상과 갈고리 줄 (받은 자리로 판단)
+func _net_web(delta: float) -> void:
+	if _blink_wait > 0.0:
+		_blink_wait -= delta
+		if global_position.distance_to(_blink_from) > 2.0:
+			SkillFx.blink_smear(get_parent(), rig, _blink_from, global_position)
+			_blink_wait = 0.0
+	if _rope.visible and not _hooking:
+		_web_t += delta
+		if _web_t > 0.3 and _snap_state != "grapple":
+			_rope.visible = false
 
 
 ## 상대가 스킬을 썼다 (NetMatch 가 넣는다). 효과가 이 화면에서도 보이게 한다.
@@ -267,8 +290,20 @@ func net_skill(skill: String, m: Dictionary) -> void:
 				Audio.play("sprint_off", self)
 			skills.sprint_on = false
 		"blink":
-			SkillFx.body_ghost(get_parent(), rig, SkillFx.C_BLINK, 0.4, 1.1, 1.0, -1.0)
+			# 자리는 다음 받은 위치로 바뀐다: 크게 옮겨지면 그때 잔상을 늘어놓는다
+			_blink_from = global_position
+			_blink_wait = 0.4
 			_play("blink")
+		"grapple":
+			var p = m.get("p", [])
+			if p is Array and p.size() == 3:
+				_grap_point = Vector3(float(p[0]), float(p[1]), float(p[2]))
+				_grap_on_target = false
+				_hooking = false
+				_rope.visible = true
+				_web_t = 0.0
+				_web_shot_fx(_grap_point)
+				_play("grapple")
 		"haste":
 			skills._haste_t = float(CharacterBuild.SKILLS.haste.duration)
 			_haste_fx()

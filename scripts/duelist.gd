@@ -1638,10 +1638,9 @@ func _blink(dir: Vector3, dist: float) -> void:
 	var c := Color(1.0, 0.55, 0.4)
 	var start := global_position
 	Fx.sparks(get_parent(), global_position + Vector3.UP, -dir, 18, c)
-	SkillFx.body_ghost(get_parent(), rig, SkillFx.C_BLINK, 0.4, 1.1, 1.0, -1.0)
 	global_position += dir * dist
 	Fx.sparks(get_parent(), global_position + Vector3.UP, dir, 18, c)
-	SkillFx.beam(get_parent(), start + Vector3.UP, global_position + Vector3.UP, SkillFx.C_BLINK, 0.09, 0.25)
+	SkillFx.blink_smear(get_parent(), rig, start, global_position)
 	_iframes = 0.3
 	_play("blink")
 	_announce("blink")
@@ -1662,9 +1661,9 @@ func _blink_dodge() -> void:
 func _build_rope() -> void:
 	_rope = MeshInstance3D.new()
 	var m := BoxMesh.new()
-	m.size = Vector3(0.03, 0.03, 1.0)
+	m.size = Vector3(0.025, 0.025, 1.0)
 	_rope.mesh = m
-	_rope.material_override = LowPoly.mat(Color(0.35, 0.25, 0.15), 0.9)
+	_rope.material_override = SkillFx.web_material()
 	_rope.top_level = true
 	_rope.visible = false
 	_rope.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -1716,6 +1715,15 @@ func _grapple_enter(d: Dictionary) -> void:
 	rig.set_pose(MoveSet.BODY_POSES.climb, 12.0)
 	rig.glow(rig.blade_mat.emission, 0.0)
 	_play("grapple")
+	if not _hooking:
+		_web_shot_fx(_grapple_target())
+
+
+## 줄이 붙는 순간: 붙은 자리에 하얀 고리가 퍼지고, 왼손을 내민다
+func _web_shot_fx(at: Vector3) -> void:
+	_cast_hand(0.5)
+	SkillFx.ring(get_parent(), at, SkillFx.C_WEB, 0.8, 0.3, (global_position + Vector3.UP - at).normalized())
+	Fx.sparks(get_parent(), at, (global_position - at).normalized(), 10, SkillFx.C_WEB)
 
 
 func _grapple_target() -> Vector3:
@@ -1889,8 +1897,24 @@ func _skill_visuals(delta: float) -> void:
 	_rewind_visuals(delta)
 
 
-## 움직이는 동안 남는 몸 모양 잔상: 질주 모드(금빛), 질풍(초록), 시간 감속에 걸림(푸른 메아리)
+## 지금 몸 움직임 상태 (온라인 상대는 받은 상태)
+func _move_state() -> String:
+	return state
+
+
+var _puff_t := 0.0
+const C_WALLRUN := Color(0.9, 0.95, 1.0)
+
+
+## 움직이는 동안 남는 몸 모양 잔상: 질주 모드(금빛), 질풍(초록), 시간 감속에 걸림(푸른 메아리), 벽 달리기(하얀)
 func _ghosts(delta: float, cloak: bool) -> void:
+	var ms := _move_state()
+	if ms in ["climb", "wallrun"] and not cloak:
+		_puff_t -= delta
+		if _puff_t <= 0.0:
+			_puff_t = 0.1
+			var fwd := -global_transform.basis.z
+			SkillFx.wall_puff(get_parent(), global_position + Vector3.UP * randf_range(0.2, 1.4) + fwd * 0.35, -fwd)
 	_ghost_t -= delta
 	if _ghost_t > 0.0 or cloak or dead or _rw_vis_t > 0.0:
 		return
@@ -1904,6 +1928,12 @@ func _ghosts(delta: float, cloak: bool) -> void:
 	elif skills.haste_active() and hv > 3.0:
 		_ghost_t = 0.13
 		SkillFx.body_ghost(get_parent(), rig, SkillFx.C_HASTE, 0.24, 0.5)
+	elif ms == "wallrun":
+		_ghost_t = 0.12
+		SkillFx.body_ghost(get_parent(), rig, C_WALLRUN, 0.22, 0.4)
+	elif ms == "grapple" and hv > 8.0:
+		_ghost_t = 0.12
+		SkillFx.body_ghost(get_parent(), rig, SkillFx.C_WEB, 0.2, 0.35)
 
 
 func _haste_fx() -> void:

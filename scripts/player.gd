@@ -920,7 +920,19 @@ func _climb_enter(_d: Dictionary) -> void:
 	_play("climb")
 
 
+var _puff_t := 0.0
+
+
+## 벽타기·벽 달리기: 벽을 차는 자리에 부스러기 (상대 화면에서도 보이게 몸 쪽에서)
+func _wall_puffs(delta: float, n: Vector3) -> void:
+	_puff_t -= delta
+	if _puff_t <= 0.0:
+		_puff_t = 0.09
+		SkillFx.wall_puff(get_parent(), global_position + Vector3.UP * randf_range(0.2, 1.4) - n * 0.35, n)
+
+
 func _climb_update(delta: float) -> void:
+	_wall_puffs(delta, _wall_n)
 	var t: Dictionary = MoveSet.TRAVERSAL.wall_climb
 	velocity = -_wall_n * 1.5 + Vector3.UP * float(t.speed)
 	if _ledge_y > -INF:
@@ -977,6 +989,7 @@ func _wallrun_enter(d: Dictionary) -> void:
 
 
 func _wallrun_update(delta: float) -> void:
+	_wall_puffs(delta, _run_n)
 	var t: Dictionary = MoveSet.TRAVERSAL.wall_run
 	var spd: float = t.speed
 	velocity.x = _run_t.x * spd - _run_n.x * 1.5
@@ -2261,6 +2274,9 @@ func use_skill_slot(slot: int) -> void:
 func use_skill(skill: String) -> bool:
 	if not _can_act() or not CharacterBuild.SKILLS[skill].active:
 		return false
+	if skill == "grapple" and sm.state == "grapple" and _swing:
+		_swing_release(true)   # 그네 타는 중에 한 번 더 누르면 줄을 놓고 날아간다
+		return true
 	if sm.is_in(["stagger", "grapple", "iron"]):
 		return false
 	if skill == "sprint" and skills.sprint_on:
@@ -2287,6 +2303,7 @@ func use_skill(skill: String) -> bool:
 			if aim.is_empty():
 				combat_event.emit("닿는 곳이 없다", Color(0.8, 0.8, 0.8))
 				return false
+			grapple_aim_point = aim.point   # 온라인 상대 화면에 줄을 그린다 (스킬을 쓰는 순간 보낸다)
 			skills.use(skill)
 			_cancel_action()
 			sm.go("grapple", aim)
@@ -2345,7 +2362,7 @@ var _sprint_fx := 0.0
 var rewind_run: RewindRun = null   # 되감는 중
 var _rw_spin := 0.0
 var _screen: ColorRect             # 1인칭 화면 효과 (skill_screen.gdshader)
-var _scr := {"rewind": 0.0, "slow": 0.0, "mark": 0.0, "cloak": 0.0, "sprint": 0.0, "blink": 0.0}
+var _scr := {"rewind": 0.0, "slow": 0.0, "mark": 0.0, "cloak": 0.0, "sprint": 0.0, "blink": 0.0, "haste": 0.0, "iron": 0.0}
 var _scr_pulse := 0.0              # 질풍: 잠깐 가장자리가 번진다
 var _was_barrier := false
 var _cast_node: Node3D             # 1인칭 스킬 손동작: 왼손이 쥘 자리
@@ -2500,17 +2517,19 @@ func _screen_tick(delta: float) -> void:
 		"mark": 1.0 if skills.is_marked() and not dead else 0.0,
 		"cloak": 1.0 if skills.cloaked() and not dead else 0.0,
 		"sprint": (1.0 if skills.sprint_on and not dead else 0.0) * (0.45 + 0.55 * clampf(Vector2(velocity.x, velocity.z).length() / 8.0, 0.0, 1.0)),
+		"haste": (1.0 if skills.haste_active() and not dead else 0.0) * (0.4 + 0.6 * clampf(Vector2(velocity.x, velocity.z).length() / 8.0, 0.0, 1.0)),
+		"iron": 1.0 if sm.state == "iron" else 0.0,
 	}
 	if rewind_run != null:
 		var k := rewind_run.progress()
 		goal.rewind = minf(k * 6.0, 1.0) * (1.0 - smoothstep(0.85, 1.0, k) * 0.6)
 	for k in goal:
-		var rate := 9.0 if k == "rewind" else 4.0
+		var rate := 9.0 if k in ["rewind", "iron"] else 4.0
 		_scr[k] = move_toward(float(_scr[k]), float(goal[k]), delta * rate)
 	_scr_pulse = maxf(_scr_pulse - delta * 2.5, 0.0)
 	_scr.blink = maxf(float(_scr.blink) - delta * 3.5, 0.0)
 	var vals := _scr.duplicate()
-	vals.sprint = maxf(float(vals.sprint), _scr_pulse * 0.8)
+	vals.haste = maxf(float(vals.haste), _scr_pulse)
 	vals.spin = _rw_spin
 	SkillFx.set_screen(_screen, vals)
 	_cast_tick(delta)
@@ -2607,7 +2626,7 @@ func _build_rope() -> void:
 	var m := BoxMesh.new()
 	m.size = Vector3(0.025, 0.025, 1.0)
 	_rope.mesh = m
-	_rope.material_override = LowPoly.mat(Color(0.35, 0.25, 0.15), 0.9)
+	_rope.material_override = SkillFx.web_material()
 	_rope.top_level = true
 	_rope.visible = false
 	_rope.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -2625,13 +2644,27 @@ func _grapple_aim(max_range := -1.0) -> Dictionary:
 	var body: Node3D = hit.collider if hit.collider is Duelist else null
 	if (hit.position as Vector3).distance_to(from) < 2.5:
 		return {}
-	return {"point": hit.position, "body": body}
+	return {"point": hit.position, "body": body, "normal": hit.normal}
 
 
 func _grapple_target() -> Vector3:
 	if _grap_body and is_instance_valid(_grap_body):
 		return _grap_body.global_position + Vector3.UP * 1.0
 	return _grap_point
+
+
+## 갈고리 그네: 머리 위 높은 곳에 줄을 걸면 끌려가지 않고 줄 길이를 지키며 그네처럼 휙 날아간다.
+## 방향키로 밀어 흔들고, 점프나 스킬 키를 한 번 더 누르면 줄을 놓고 그 빠르기 그대로 날아간다.
+const SWING_MIN_UP := 2.2        # 걸린 곳이 이만큼 높아야 그네 (낮으면 예전처럼 끌려간다)
+const SWING_STEER := 11.0        # 방향키로 미는 힘
+const SWING_REEL := 2.6          # 줄을 조금씩 감아 올라간다 (초당 m)
+const SWING_PULL := 9.0          # 걸자마자 잠깐(SWING_PULL_T) 세게 감아 몸을 띄운다
+const SWING_PULL_T := 0.4
+const SWING_MAX := 3.2           # 가장 오래 매달려 있는 시간
+const SWING_TOP_SPEED := 24.0
+var _swing := false
+var _swing_len := 0.0
+var grapple_aim_point := Vector3.ZERO
 
 
 func _grapple_enter(d: Dictionary) -> void:
@@ -2642,12 +2675,68 @@ func _grapple_enter(d: Dictionary) -> void:
 	if _hooking:
 		_kill_chain()
 		_chain_fx = ChainFx.shoot(get_parent(), _chain_from(), _grap_body if _grap_body else _grap_point, 0.1, 3.0, 0.15)
+	_swing = not _hooking and _grap_body == null and _grap_point.y - global_position.y > SWING_MIN_UP
+	if _swing:
+		var to := _grap_point - (global_position + Vector3.UP * 1.0)
+		_swing_len = clampf(to.length(), 3.0, float(CharacterBuild.SKILLS.grapple.range))
+		# 줄이 붙는 순간 살짝 뛰어오르며 줄 쪽으로 몸이 쏠린다 (나머지는 줄과 중력이 그네를 만든다)
+		var flat := Vector3(to.x, 0, to.z).normalized()
+		velocity += flat * 5.0 + Vector3.UP * 3.0
+	if not _hooking:
+		SkillFx.ring(get_parent(), _grap_point, SkillFx.C_WEB, 0.8, 0.3, d.get("normal", Vector3.UP))
+		Fx.sparks(get_parent(), _grap_point, d.get("normal", Vector3.UP), 10, SkillFx.C_WEB)
 	_pose_to(Weapons.fp_pose(weapon, "wallrun"), 0.1)
 	_play("grapple")
 	_update_rope()
 
 
+## 그네를 놓는다: 빠르기는 그대로 (바람 발판처럼 땅에 닿을 때까지 궤적을 따른다)
+func _swing_release(boost: bool) -> void:
+	if boost:
+		velocity.y = maxf(velocity.y, 0.0) + 4.5
+		_play("jump")
+	_flying = Vector2(velocity.x, velocity.z).length() > 6.0
+	_fly_grace = 0.25
+	_swing = false
+	sm.go("free")
+
+
+func _swing_update(delta: float) -> void:
+	var anchor := _grap_point
+	velocity.y -= _gravity * delta
+	# 방향키로 흔든다 (보는 쪽 기준, 위아래는 빼고)
+	var input := Input.get_vector("move_left", "move_right", "move_forward", "move_back") if controls_enabled else Vector2.ZERO
+	var push := transform.basis * Vector3(input.x, 0, input.y)
+	velocity += push * SWING_STEER * delta
+	_swing_len = maxf(_swing_len - (SWING_PULL if sm.time < SWING_PULL_T else SWING_REEL) * delta, 2.5)
+	# 줄 길이 지키기: 다음 자리가 줄보다 멀면 바깥으로 나가는 빠르기를 없앤다
+	var body := global_position + Vector3.UP * 1.0
+	var nxt := body + velocity * delta
+	var to := nxt - anchor
+	var dist := to.length()
+	if dist > _swing_len:
+		var n := to / dist
+		var out := velocity.dot(n)
+		if out > 0.0:
+			velocity -= n * out
+		velocity -= n * minf((dist - _swing_len) / delta * 0.5, 12.0)
+	if velocity.length() > SWING_TOP_SPEED:
+		velocity = velocity.normalized() * SWING_TOP_SPEED
+	var above := body.y > anchor.y - 0.6
+	var landed := is_on_floor() and sm.time > 0.35
+	if (_can_act() and Input.is_action_just_pressed("jump")):
+		_swing_release(true)
+	elif above or sm.time > SWING_MAX:
+		_swing_release(false)
+	elif landed or (sm.time > 0.3 and get_real_velocity().length() < 1.0):
+		_swing = false
+		sm.go("free")
+
+
 func _grapple_update(_delta: float) -> void:
+	if _swing:
+		_swing_update(_delta)
+		return
 	var target := _grapple_target()
 	var to := target - (global_position + Vector3.UP * 1.0)
 	var dist := to.length()
@@ -2670,6 +2759,7 @@ func _grapple_update(_delta: float) -> void:
 
 func _grapple_exit() -> void:
 	_rope.visible = false
+	_swing = false
 	if _hooking and is_instance_valid(_chain_fx):
 		_chain_fx.release()
 	_hooking = false
