@@ -2653,7 +2653,7 @@ func _grapple_target() -> Vector3:
 	return _grap_point
 
 
-## 갈고리 그네: 머리 위 높은 곳에 줄을 걸면 끌려가지 않고 줄 길이를 지키며 그네처럼 휙 날아간다.
+## 갈고리 그네: 머리 위 높은 곳(밑면, 또는 공중에서 벽)에 줄을 걸면 끌려가지 않고 줄 길이를 지키며 그네처럼 휙 날아간다.
 ## 방향키로 밀어 흔들고, 점프나 스킬 키를 한 번 더 누르면 줄을 놓고 그 빠르기 그대로 날아간다.
 const SWING_MIN_UP := 2.2        # 걸린 곳이 이만큼 높아야 그네 (낮으면 예전처럼 끌려간다)
 const SWING_STEER := 11.0        # 방향키로 미는 힘
@@ -2675,7 +2675,11 @@ func _grapple_enter(d: Dictionary) -> void:
 	if _hooking:
 		_kill_chain()
 		_chain_fx = ChainFx.shoot(get_parent(), _chain_from(), _grap_body if _grap_body else _grap_point, 0.1, 3.0, 0.15)
-	_swing = not _hooking and _grap_body == null and _grap_point.y - global_position.y > SWING_MIN_UP
+	# 그네: 아래를 보는 면(다리·아치·들보 밑)에 걸었거나, 공중에서 높이 올려다보며(30도 넘게) 벽에 걸었을 때.
+	# 땅에서 또는 앞을 보며 벽이나 지붕 위에 걸면 예전처럼 끌려 올라간다 (지붕 오르기)
+	var n: Vector3 = d.get("normal", Vector3.UP)
+	_swing = not _hooking and _grap_body == null and _grap_point.y - global_position.y > SWING_MIN_UP \
+			and (n.y < -0.3 or (not is_on_floor() and _coyote <= 0.0 and n.y < 0.5 and head.rotation.x > deg_to_rad(30.0)))
 	if _swing:
 		var to := _grap_point - (global_position + Vector3.UP * 1.0)
 		_swing_len = clampf(to.length(), 3.0, float(CharacterBuild.SKILLS.grapple.range))
