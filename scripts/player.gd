@@ -928,7 +928,7 @@ func _wall_puffs(delta: float, n: Vector3) -> void:
 	_puff_t -= delta
 	if _puff_t <= 0.0:
 		_puff_t = 0.09
-		SkillFx.wall_puff(get_parent(), global_position + Vector3.UP * randf_range(0.2, 1.4) - n * 0.35, n)
+		SkillFx.wall_puff(get_parent(), global_position + Vector3.UP * SkillFx.rng.randf_range(0.2, 1.4) - n * 0.35, n)
 
 
 func _climb_update(delta: float) -> void:

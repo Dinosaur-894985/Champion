@@ -1914,7 +1914,7 @@ func _ghosts(delta: float, cloak: bool) -> void:
 		if _puff_t <= 0.0:
 			_puff_t = 0.1
 			var fwd := -global_transform.basis.z
-			SkillFx.wall_puff(get_parent(), global_position + Vector3.UP * randf_range(0.2, 1.4) + fwd * 0.35, -fwd)
+			SkillFx.wall_puff(get_parent(), global_position + Vector3.UP * SkillFx.rng.randf_range(0.2, 1.4) + fwd * 0.35, -fwd)
 	_ghost_t -= delta
 	if _ghost_t > 0.0 or cloak or dead or _rw_vis_t > 0.0:
 		return
@@ -1977,7 +1977,7 @@ func _rewind_visuals(delta: float) -> void:
 	_ghost_t -= delta
 	if _ghost_t <= 0.0:
 		_ghost_t = 0.05
-		SkillFx.body_ghost(get_parent(), rig, SkillFx.C_REWIND if randf() < 0.7 else SkillFx.C_REWIND2,
+		SkillFx.body_ghost(get_parent(), rig, SkillFx.C_REWIND if SkillFx.rng.randf() < 0.7 else SkillFx.C_REWIND2,
 				0.45, 0.5 + 0.4 * spd / 1.5, 1.0, 1.0)
 	if _rw_vis_t <= 0.0:
 		_rw_vis_t = 0.0

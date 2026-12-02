@@ -13,6 +13,9 @@ const C_HASTE := Color(0.55, 1.0, 0.7)
 const C_IRON := Color(1.0, 0.85, 0.4)
 const C_WEB := Color(0.85, 0.97, 1.0)
 
+## 효과 모양에만 쓰는 난수 (게임 판단에 쓰는 전역 난수를 건드리지 않게: AI 판단과 점검 결과가 효과 때문에 바뀌지 않는다)
+static var rng := RandomNumberGenerator.new()
+
 
 ## 벽타기: 손발이 벽을 차는 자리에 작은 먼지·빛 부스러기
 static func wall_puff(world: Node, pos: Vector3, normal: Vector3) -> void:
