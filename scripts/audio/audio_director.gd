@@ -41,6 +41,10 @@ var _loops := {}
 var _pending_music := ""
 
 
+## 소리 고르기·음높이 흔들기에만 쓰는 난수. 게임 판단(AI)에 쓰는 전역 난수를 건드리지 않게 따로 둔다
+## (소리를 하나 더 내는 것만으로 AI 판단과 점검 결과가 바뀌지 않도록)
+var _rng := RandomNumberGenerator.new()
+
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	_setup_buses()
@@ -105,14 +109,14 @@ func play(sound: String, at: Variant = null, vol_db := 0.0, pitch := 1.0) -> voi
 		p = _next_2d()
 	p.stream = stream
 	p.volume_db = float(info.vol) + vol_db + SFX_DB
-	p.pitch_scale = pitch * randf_range(0.96, 1.04)
+	p.pitch_scale = pitch * _rng.randf_range(0.96, 1.04)
 	p.bus = info.bus
 	p.play()
 
 
 ## 발소리 (걷는 속도에 맞춰 부른다)
 func step(at: Variant = null, vol_db := 0.0) -> void:
-	play("step", at, vol_db, randf_range(0.92, 1.08))
+	play("step", at, vol_db, _rng.randf_range(0.92, 1.08))
 
 
 ## 화면(메뉴) 소리
@@ -147,7 +151,7 @@ func _pick(sound: String, streams: Array) -> AudioStream:
 	if streams.size() == 1:
 		return streams[0]
 	var last: int = _last_variant.get(sound, -1)
-	var i := randi() % streams.size()
+	var i := _rng.randi() % streams.size()
 	if i == last:
 		i = (i + 1) % streams.size()
 	_last_variant[sound] = i
