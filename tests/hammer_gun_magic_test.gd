@@ -196,7 +196,7 @@ func _pistol_reload(p: Player, ai: Duelist) -> void:
 func _pistol_aim(p: Player, ai: Duelist) -> void:
 	if _f == 2:
 		_hold_ai(ai)
-		_place(p, ai, 9.0)
+		_place(p, ai, 6.0)
 	if _f > 2 and _f < 100:
 		_keep_blocking(ai, "mid")
 	if _f == 5:
