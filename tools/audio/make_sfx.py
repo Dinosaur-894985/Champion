@@ -122,6 +122,12 @@ WEAPONS = {
     "kusarigama": {"swing": (0.24, 900, 3600, 1400, 1.5), "clash": (1750, [1, 2.52, 4.0, 5.7], [10, 14, 20, 28], 0.6)},
     # 활: 나무 활대로 후려치는 '휙'. 막히면 나무가 '탁'
     "bow": {"swing": (0.2, 500, 1800, 700, 1.1), "clash": (560, [1, 2.7, 4.3], [38, 48, 66], 0.22)},
+    # 망치: 쇳덩이가 크게 도는 낮은 '부웅'. 부딪히면 무거운 '깡'
+    "hammer": {"swing": (0.46, 180, 900, 230, 0.8), "clash": (420, [1, 2.05, 3.1, 4.4], [4, 6, 9, 13], 1.4)},
+    # 권총: 총자루로 치는 짧은 '휙'. 막히면 쇠가 '틱'
+    "pistol": {"swing": (0.16, 700, 2600, 1100, 1.2), "clash": (2400, [1, 2.6, 4.2], [24, 32, 44], 0.3)},
+    # 마법 지팡이: 나무 지팡이 '훙' + 반짝이는 소리. 막히면 나무가 '딱'
+    "magic": {"swing": (0.3, 420, 1700, 600, 1.0), "clash": (520, [1, 2.6, 4.1], [40, 50, 70], 0.25)},
 }
 
 
@@ -153,6 +159,12 @@ def make_swing(w, heavy):
             rattle = mix(*(at(modal(0.05, [3800 * r_ + 0, 6100 * r_], [60, 80], [0.5, 0.25], rng), j * 0.022)
                            for j, r_ in enumerate(rng.uniform(0.85, 1.2, 8))))
             x = mix(x, at(rattle * 0.5, dd * 0.15))
+        if w == "hammer":
+            # 쇳덩이가 공기를 미는 아주 낮은 '우웅'
+            x += sweep_sine(dd, 55, 95) * bell(dd, 0.5, 2) * 0.6
+        if w == "magic":
+            # 수정이 지나가며 반짝
+            x += sweep_sine(dd, 1800 * k, 2600 * k) * bell(dd, 0.55, 4) * 0.06
         if w == "daggers" and i == 2:
             # 두 손이 연달아: 휙휙
             x = mix(x, at(whoosh(rng, dd * 0.9, f0 * 1.1, f1 * 1.1, f2, q), dd * 0.45) * 0.8)
@@ -166,7 +178,7 @@ def make_clash(w):
     base, ratios, decays, d = WEAPONS[w]["clash"]
 
     def fn(rng, i):
-        if w in ("staff", "bow"):
+        if w in ("staff", "bow", "magic"):
             f = base * rng.uniform(0.92, 1.08)
             wood = modal(0.25, [f, f * 2.6, f * 4.1, f * 6.3], [40, 50, 70, 90], [1, 0.6, 0.35, 0.2], rng)
             return reverb(mix(wood * 1.5, crack(rng, 0.03, 1500, 150) * 0.8, body_thump(rng, 0.15, 220, 90, 35, 25) * 0.4), 0.5, 0.1, rng)
@@ -175,8 +187,8 @@ def make_clash(w):
             return reverb(x, 0.4, 0.08, rng)
         b = base * rng.uniform(0.96, 1.04)
         x = metal(rng, d, b, ratios, decays, [1, 0.7, 0.5, 0.35, 0.2][: len(ratios)], 0.7, 0.35)
-        if w == "greatsword":
-            x = mix(x, body_thump(rng, 0.35, 140, 50, 22, 12) * 0.7)
+        if w in ("greatsword", "hammer"):
+            x = mix(x, body_thump(rng, 0.35, 120 if w == "hammer" else 140, 50, 22, 12) * (1.0 if w == "hammer" else 0.7))
         if w == "spear":
             # 나무 자루가 '딱' 하고 받는다
             wood = modal(0.2, [430 * rng.uniform(0.95, 1.05), 1100, 1750], [35, 45, 60], [1, 0.5, 0.3], rng)
@@ -207,6 +219,16 @@ def make_hit(w):
             # 주먹이 꽂히는 둔탁한 '퍽' + 살갗 치는 '찰싹'
             x = drive(body_thump(rng, 0.3, 160, 45, 24, 12) * 1.3, 2.0)
             x = mix(x, bp(noise(0.05, rng), 1200, 6000) * expenv(0.05, 70) * 0.9, crack(rng, 0.03, 2200, 160) * 0.4)
+        elif w == "hammer":
+            # 쇠망치가 꽂히는 둔탁한 '쿵!'
+            x = drive(body_thump(rng, 0.5, 110, 34, 18, 8) * 1.4, 2.6)
+            x = mix(x, lp(noise(0.3, rng), 2200) * expenv(0.3, 16) * 0.8, crack(rng, 0.05, 1200, 60) * 0.6)
+        elif w == "pistol":
+            x = body_thump(rng, 0.2, 230, 80, 36, 22) * 0.8
+            x = mix(x, crack(rng, 0.03, 2600, 180) * 0.7)
+        elif w == "magic":
+            x = body_thump(rng, 0.26, 180, 60, 28, 15) * 0.9
+            x = mix(x, modal(0.12, [540 * rng.uniform(0.9, 1.1), 1400], [45, 60], [0.6, 0.3], rng), crack(rng, 0.04, 1700, 120) * 0.5)
         elif w == "bow":
             x = body_thump(rng, 0.22, 190, 60, 30, 18) * 0.9
             x = mix(x, modal(0.1, [560 * rng.uniform(0.9, 1.1), 1500], [50, 65], [0.6, 0.3], rng), crack(rng, 0.03, 1900, 130) * 0.5)
@@ -381,6 +403,51 @@ def build():
                                             modal(0.4, [4100, 6300], [12, 18], [0.25, 0.12], r), crack(r, 0.02, 3000, 200) * 0.6), 2, vol=-6.0)
     add("shuriken_hit", lambda r, i: reverb(mix(body_thump(r, 0.2, 260, 90, 40, 26) * 0.8, crack(r, 0.03, 3800, 200) * 0.8,
                                                 bp(noise(0.06, r), 2500, 7000) * expenv(0.06, 55) * 0.5), 0.3, 0.06, r), 2, vol=-3.0)
+
+    # 망치: 땅을 내리찍는 '쿵' + 돌가루
+    add("slam", lambda r, i: reverb(mix(drive(body_thump(r, 0.9, 95, 26, 9, 4) * 1.5, 2.6),
+                                        at(rubble(r, 0.7, 90, 4, 250, 3000) * 0.9, 0.02),
+                                        metal(r, 0.5, 430, [1, 2.05, 3.1], [6, 9, 13], [1, .5, .3], 0.6) * 0.35), 1.1, 0.22, r), 2, vol=0.0)
+
+    # 권총: 쏘는 '탕!', 장전 '철컥', 총알이 맞는 '퍽', 튕기는 '피융'
+    def gun_shot(r, i):
+        d = 0.45
+        blast = drive(lp(noise(d, r), 4500) * ad(d, 0.0008, 26) * 1.6, 2.2)
+        crackx = crack(r, 0.03, 3200 * r.uniform(0.9, 1.1), 260) * 1.2
+        boom = body_thump(r, 0.3, 160, 55, 30, 18) * 0.9
+        mech = at(modal(0.08, [2900, 4600], [70, 90], [0.4, 0.2], r), 0.002)
+        return reverb(mix(blast, crackx, boom, mech), 0.9, 0.22, r)
+    add("gun_shot", gun_shot, 3, vol=-3.0)
+    add("reload", lambda r, i: mix(modal(0.12, [2100, 3400, 5200], [40, 55, 70], [0.6, 0.35, 0.2], r),
+                                   at(modal(0.1, [1700, 2900], [45, 60], [0.5, 0.25], r), 0.16),
+                                   at(crack(r, 0.02, 3000, 220) * 0.6, 0.17)), 1, vol=-6.0)
+    add("bullet_hit", lambda r, i: reverb(mix(body_thump(r, 0.2, 230, 80, 38, 24) * 0.9, crack(r, 0.03, 3400, 220) * 0.8,
+                                              bp(noise(0.05, r), 2500, 7000) * expenv(0.05, 60) * 0.4), 0.3, 0.06, r), 2, vol=-3.0)
+    add("bullet_ricochet", lambda r, i: mix(np.sin(2 * np.pi * np.cumsum(np.geomspace(3800, 1300, n_of(0.3))) / SR) * ad(0.3, 0.002, 10) * 0.35,
+                                            crack(r, 0.02, 3500, 250) * 0.6), 2, vol=-8.0)
+
+    # 마법: 구슬을 쏘는 '슈웅', 맞는 '파삭', 낙뢰 경고 '지지직', 낙뢰 '콰광'
+    def orb_cast(r, i):
+        d = 0.5
+        hum = sweep_sine(d, 260, 520) * bell(d, 0.3, 1.5) * 0.5 + sweep_sine(d, 780, 1560) * bell(d, 0.3, 2) * 0.15
+        air = svf(noise(d, r), np.geomspace(500, 4000, n_of(d)), 2.0) * bell(d, 0.25, 1.4) * 0.6
+        return reverb(mix(hum, air, chime(r, [1318.5, 1975.5], 0.04, 0.4, 7.0, 0.0) * 0.2), 0.9, 0.3, r)
+    add("orb_cast", orb_cast, 3, vol=-5.0)
+    add("orb_hit", lambda r, i: reverb(mix(body_thump(r, 0.25, 200, 70, 30, 18) * 0.7,
+                                           svf(noise(0.3, r), np.geomspace(6000, 900, n_of(0.3)), 2.0) * ad(0.3, 0.003, 12) * 0.8,
+                                           chime(r, [1568, 2349], 0.03, 0.3, 9.0, 0.0) * 0.25), 0.7, 0.25, r), 2, vol=-3.0)
+
+    def bolt_warn(r, i):
+        d = 0.8
+        buzz = lp(np.sign(np.sin(2 * np.pi * np.cumsum(90 + 60 * r.uniform(-1, 1, n_of(d))) / SR)), 2500) * 0.25
+        crackle = bp(noise(d, r), 2500, 9000) * (0.3 + 0.7 * (r.uniform(0, 1, n_of(d)) > 0.985)) * 0.5
+        return reverb((buzz + crackle) * bell(d, 0.85, 1.0) * np.linspace(0.4, 1.0, n_of(d)), 0.6, 0.2, r)
+    add("bolt_warn", bolt_warn, 1, vol=-6.0)
+    add("bolt_strike", lambda r, i: reverb(mix(drive(crack(r, 0.06, 2400, 40) * 2.0, 2.0),
+                                               drive(body_thump(r, 1.2, 80, 24, 7, 2.5) * 1.5, 2.4),
+                                               lp(noise(1.4, r), 1400) * expenv(1.4, 3.5) * 0.9), 1.8, 0.35, r), 1, vol=1.0)
+    add("sp_bolt", lambda r, i: reverb(mix(svf(noise(0.6, r), np.geomspace(300, 7000, n_of(0.6)), 3.0) * bell(0.6, 0.7, 1.3) * 0.8,
+                                           chime(r, [784, 1175, 1568, 2349], 0.05, 0.6, 5.0, 0.0) * 0.35), 1.2, 0.35, r), 1, vol=-2.0)
 
     # 이동
     def step(r, i):

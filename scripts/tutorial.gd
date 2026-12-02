@@ -217,6 +217,12 @@ func _on_attack_started(kind: String) -> void:
 			if player._combo_step >= 3:
 				_progress(1.0)
 		"aim":
+			if Weapons.fixed_combo(player.weapon):
+				# 망치: 방향 대신 정해진 순서. 세 번째 내려찍기를 세어 준다
+				if kind != "special" and player._mv(kind).get("slam", false):
+					_note("내려찍기!")
+					_progress(1.0)
+				return
 			var d: String = player._mv(kind).get("dir", "") if kind != "special" else ""
 			if d in [AttackDir.HIGH, AttackDir.MID] and not _seen.has(d):
 				_seen[d] = true
@@ -275,6 +281,10 @@ func _wake_partner() -> void:
 func _heavy_text() -> String:
 	if player.weapon == "bow":
 		return "{heavy_attack} 로 화살을 빠르게 한 발 쏴요. 왼클릭을 길게 누르면 시위를 당겨요.\n오래 당길수록 세고 빨라요. 허수아비를 맞혀 보세요."
+	if player.weapon == "pistol":
+		return "{heavy_attack} 로 권총을 빠르게 한 발 쏴요. 왼클릭을 길게 누르면 조준해서 센 한 발!\n여섯 발을 다 쓰면 잠깐 장전해요. 허수아비를 맞혀 보세요."
+	if player.weapon == "magic":
+		return "{heavy_attack} 로 마력 구슬을 쏴요. 느리지만 상대를 따라가요.\n왼클릭을 길게 누르면 큰 구슬을 모아요. 마력은 저절로 다시 차요."
 	if player.weapon == "kusarigama":
 		return "{heavy_attack} 로 사슬을 던져 멀리 있는 상대를 끌어와요.\n공중에서(또는 위를 보고) {heavy_attack} 를 누르면 높은 곳에 사슬을 걸고 날아가요."
 	if Weapons.move(player.weapon, "heavy").has("projectile"):
@@ -285,6 +295,11 @@ func _heavy_text() -> String:
 func _step_text() -> String:
 	if step.id == "heavy":
 		return _heavy_text()
+	if Weapons.fixed_combo(player.weapon):
+		if step.id == "combo":
+			return "허수아비 앞으로 가서 {attack} 을 리듬 있게 세 번!\n왼쪽→오른쪽, 오른쪽→왼쪽, 그리고 내려찍기. 앞 두 번을 맞힐수록 내려찍기가 세져요."
+		if step.id == "aim":
+			return "망치는 방향 대신 순서가 정해져 있어요. 연속이 끊기면 첫 타부터 다시!\n세 번 이어 쳐서 내려찍기를 두 번 해 보세요."
 	if step.id == "skill":
 		return _skill_text()
 	return step.text

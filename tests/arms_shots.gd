@@ -80,7 +80,28 @@ func _process(_d: float) -> bool:
 			if w == "bow":
 				Input.action_press("attack")
 				p.attack_pressed("", 0.0)
+			elif w in ["pistol", "magic", "hammer"]:
+				p.sm.go("free")
+				p._start_attack("heavy")
 			else:
+				_next()
+		158:
+			if w in ["pistol", "magic", "hammer"]:
+				_shot("5_heavy")
+		200:
+			if w in ["pistol", "magic", "hammer"]:
+				p.sm.go("free")
+				p.guard_dir = "side"
+				Input.action_press("block")
+				p.sm.go("block")
+		218:
+			if w in ["pistol", "magic", "hammer"]:
+				_shot("6_block")
+				p.set_guard("high")
+		232:
+			if w in ["pistol", "magic", "hammer"]:
+				_shot("7_block_high")
+				Input.action_release("block")
 				_next()
 		240:
 			_shot("4_draw")
