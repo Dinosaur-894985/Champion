@@ -205,9 +205,32 @@ func _process(delta: float) -> void:
 	rig.airborne = not _snap_floor and _snap_state not in ["climb", "grapple", "hang", "zip", "wallrun"]
 	rig.vy = _snap_vel.y
 	rig.animate(delta, global_transform.basis.inverse() * Vector3(_snap_vel.x, 0, _snap_vel.z))
+	_net_web(delta)
 	_update_rope()
 	_update_trails()
 	_skill_visuals(delta)
+
+
+func _move_state() -> String:
+	return _snap_state
+
+
+var _blink_from := Vector3.ZERO
+var _blink_wait := 0.0
+var _web_t := 0.0
+
+
+## 점멸 잔상과 갈고리 줄 (받은 자리로 판단)
+func _net_web(delta: float) -> void:
+	if _blink_wait > 0.0:
+		_blink_wait -= delta
+		if global_position.distance_to(_blink_from) > 2.0:
+			SkillFx.blink_smear(get_parent(), rig, _blink_from, global_position)
+			_blink_wait = 0.0
+	if _rope.visible and not _hooking:
+		_web_t += delta
+		if _web_t > 0.3 and _snap_state != "grapple":
+			_rope.visible = false
 
 
 ## 상대가 스킬을 썼다 (NetMatch 가 넣는다). 효과가 이 화면에서도 보이게 한다.
@@ -215,7 +238,7 @@ func _process(delta: float) -> void:
 func net_skill(skill: String, m: Dictionary) -> void:
 	if dead:
 		return
-	if CharacterBuild.SKILLS.has(skill) and skill != "sprint":
+	if CharacterBuild.SKILLS.has(skill) and not skill in ["sprint", "blink", "haste", "iron_guard"]:
 		_announce(skill)
 	match skill:
 		"decoy":
@@ -229,37 +252,64 @@ func net_skill(skill: String, m: Dictionary) -> void:
 				decoy._vanish(false)
 			decoy = Decoy.spawn(get_parent(), self, at, float(m.get("y", rotation.y)), build, weapon)
 			skills.cloak_t = float(CharacterBuild.SKILLS.decoy.cloak)
-			_play("blink")
+			Audio.play("decoy", self)
 		"time_slow":
 			var d: Dictionary = CharacterBuild.SKILLS.time_slow
 			if target and is_instance_valid(target):
 				target.skills.apply_slow(float(d.slow), float(d.duration), "time")
-			Fx.sparks(get_parent(), global_position + Vector3.UP, Vector3.UP, 30, SkillFx.C_SLOW)
-			_play("haste")
+			_time_slow_fx()
 		"reflect":
 			skills.barrier_t = float(CharacterBuild.SKILLS.reflect.duration)
 			_barrier_flash = 1.0
-			_play("iron")
+			_cast_hand(0.35)
+			Audio.play("reflect", self)
 		"rewind":
-			var pt := skills.rewind_point()
-			if not pt.is_empty():
-				var path: Array = pt.path
-				path.append(global_position)
-				SkillFx.rewind_trail(get_parent(), path)
+			# 몸은 받은 자리대로 움직인다 (상대 화면에서 실제로 되감긴다). 여기선 모습만.
+			var dest := global_position
+			var p = m.get("p", [])
+			if p is Array and p.size() == 3:
+				dest = Vector3(float(p[0]), float(p[1]), float(p[2]))
+			else:
+				var pt := skills.rewind_point()
+				if not pt.is_empty():
+					dest = pt.pos
 			skills.clear_history()
-			_play("blink")
+			_rewind_begin_fx(dest)
 		"mark":
 			if target and is_instance_valid(target):
 				target.skills.set_mark(float(CharacterBuild.SKILLS.mark.duration))
-			_play("blink", -4.0)
+			_mark_cast_fx()
 		"mark_end":
 			skills.marked_t = 0.0   # 내가 붙인 표식이 상대 쪽에서 쓰였다
 		"sprint":
 			skills.sprint_on = true
 			_announce("sprint")
-			_play("haste")
+			_sprint_on_fx()
 		"sprint_off":
+			if skills.sprint_on:
+				Audio.play("sprint_off", self)
 			skills.sprint_on = false
+		"blink":
+			# 자리는 다음 받은 위치로 바뀐다: 크게 옮겨지면 그때 잔상을 늘어놓는다
+			_blink_from = global_position
+			_blink_wait = 0.4
+			_play("blink")
+		"grapple":
+			var p = m.get("p", [])
+			if p is Array and p.size() == 3:
+				_grap_point = Vector3(float(p[0]), float(p[1]), float(p[2]))
+				_grap_on_target = false
+				_hooking = false
+				_rope.visible = true
+				_web_t = 0.0
+				_web_shot_fx(_grap_point)
+				_play("grapple")
+		"haste":
+			skills._haste_t = float(CharacterBuild.SKILLS.haste.duration)
+			_haste_fx()
+		"iron_guard":
+			SkillFx.body_ghost(get_parent(), rig, SkillFx.C_IRON, 0.45, 1.2, 0.0, 1.0, 0.0, 0.12)
+			SkillFx.ring(get_parent(), global_position + Vector3.UP * 0.1, SkillFx.C_IRON, 1.6, 0.4)
 		"cloak_off":
 			skills.cloak_t = 0.0
 

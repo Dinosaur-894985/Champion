@@ -23,7 +23,7 @@ var marked_t := 0.0             # 상대가 나에게 붙인 표식 남은 시�
 var slow_t := 0.0               # 느려진 남은 시간 (시간 감속, 질주 모드 끄기/맞기)
 var slow_amt := 0.0             # 얼마나 느린가 (0.4 = 40% 느림)
 var slow_kind := ""             # "time" 이면 시간 감속 (파란 빛)
-var _hist: Array = []           # 되감기: [[나이, 위치, 체력], ...] 오래된 것이 앞
+var _hist: Array = []           # 되감기: [[나이, 위치, 체력, 몸 방향], ...] 오래된 것이 앞
 var _hist_step := 0.0
 const HIST_EVERY := 0.05
 
@@ -166,6 +166,12 @@ func time_mult() -> float:
 	return 1.0 - slow_amt if slow_kind == "time" else 1.0
 
 
+## 막기 빠르기 배율 (작을수록 빠르다): 질주 모드면 튕겨내기 시간이 길고, 휘두른 뒤 더 일찍 막을 수 있고,
+## AI 는 더 빨리 반응한다
+func guard_mult() -> float:
+	return float(info("sprint").guard_mult) if sprint_on else 1.0
+
+
 func regen_mult() -> float:
 	return 1.6 if _haste_t > 0.0 else 1.0
 
@@ -270,17 +276,22 @@ func _record(delta: float) -> void:
 	_hist_step -= delta
 	if _hist_step <= 0.0 and _owner is Node3D and (_owner as Node3D).is_inside_tree():
 		_hist_step = HIST_EVERY
-		_hist.append([0.0, (_owner as Node3D).global_position, int(_owner.hp)])
+		var o := _owner as Node3D
+		_hist.append([0.0, o.global_position, int(_owner.hp), o.rotation.y])
 
 
-## 2초 전 기록 {pos, hp, path(지나온 점들, 오래된 것부터)}. 기록이 없으면 {}
+## 되감을 기록 {pos, hp, path(지나온 점들, 오래된 것부터), yaws(그때 몸 방향), hps}. 기록이 없으면 {}
 func rewind_point() -> Dictionary:
 	if _hist.is_empty():
 		return {}
 	var path: Array = []
+	var yaws: Array = []
+	var hps: Array = []
 	for h in _hist:
 		path.append(h[1])
-	return {"pos": _hist[0][1], "hp": int(_hist[0][2]), "path": path}
+		yaws.append(float(h[3]) if h.size() > 3 else 0.0)
+		hps.append(int(h[2]))
+	return {"pos": _hist[0][1], "hp": int(_hist[0][2]), "path": path, "yaws": yaws, "hps": hps}
 
 
 func clear_history() -> void:
