@@ -9,10 +9,11 @@ extends SceneTree
 ##  7) 질주 모드: 켜면 30% 빠르다. 스스로 끄면 1초 느려짐, 켠 채 맞으면 1.5배 피해 + 크게 느려짐 + 5초 쿨타임
 ##  8~11) AI 가 새 스킬을 스스로 쓴다 (표식·질주, 시간 감속·되감기, 분신, 반사)
 ##  12) 갈고리 그네: 머리 위 높은 곳에 걸면 줄 길이를 지키며 앞으로 휙 날아가고, 한 번 더 누르면 빠르기 그대로 놓는다
+##  13) 기둥 돌기: 달리다 옆 기둥에 걸면 끌려가지 않고 빠르기를 지킨 채 기둥을 휘어 돌고, 돌고 난 쪽으로 날아간다
 ## 실행: godot --headless --fixed-fps 60 -s res://tests/new_skills_test.gd
 
 const GAME := preload("res://scenes/main.tscn")
-const PARTS := 12
+const PARTS := 13
 
 var _game: Node
 var _f := 0
@@ -45,6 +46,7 @@ func _setup_for(part: int) -> Array:
 		10: return [["wall"], ["decoy"], "sword"]
 		11: return [["wall"], ["reflect"], "sword"]
 		12: return [["grapple"], ["wall"], "sword"]
+		13: return [["grapple"], ["wall"], "sword"]
 	return [[], [], "sword"]
 
 
@@ -130,6 +132,7 @@ func _process(_delta: float) -> bool:
 		7: _sprint(p, ai)
 		8, 9, 10, 11: _ai_uses(p, ai)
 		12: _swing(p, ai)
+		13: _orbit(p, ai)
 	return false
 
 
@@ -362,6 +365,59 @@ func _swing(p: Player, ai: Duelist) -> void:
 		_check("swing", _v.used and _v.swing and _v.still and _v.over < 0.6 and _v.fwd > 4.0 and _v.up > 0.5 and _v.freed and _v.speed > 5.0,
 				"used=%s swing=%s len=%.1f over=%.2f fwd=%.1f up=%.1f released=%s speed=%.1f" % [
 					_v.used, _v.swing, _v.len, _v.over, _v.fwd, _v.up, _v.freed, _v.speed])
+		_next()
+
+
+# 13) 기둥 돌기
+func _orbit(p: Player, ai: Duelist) -> void:
+	var c := Vector3(3.5, 62.0, 6.0)
+	if _f == 2:
+		_hold_ai(ai)
+		_place(p, ai, 20.0)
+		ai.global_position = Vector3(12, 0.1, 12)
+		var floor := CSGBox3D.new()
+		floor.size = Vector3(40.0, 1.0, 60.0)
+		floor.use_collision = true
+		floor.collision_layer = 1
+		_game.add_child(floor)
+		floor.global_position = Vector3(0, 59.5, -10.0)
+		var pillar := CSGBox3D.new()
+		pillar.size = Vector3(2.4, 8.0, 2.4)
+		pillar.use_collision = true
+		pillar.collision_layer = 1
+		_game.add_child(pillar)
+		pillar.global_position = c
+		p.global_position = Vector3(0, 60.1, 10.0)
+	if _f == 8:
+		# 앞(-z)으로 달리면서 오른쪽 앞 기둥 옆면을 본다
+		p.rotation.y = atan2(-c.x, -(c.z - 10.0))
+		p.head.rotation.x = 0.0
+		p.velocity = Vector3(0, 0, -9.0)
+		_v.used = p.use_skill("grapple")
+		_v.orbit = p._orbit
+		_v.near = 99.0
+		_v.min_spd = 99.0
+		_v.v0 = Vector3(0, 0, -1)
+	if _f > 8 and p.sm.state == "grapple" and p._orbit:
+		var d := Vector2(p.global_position.x - c.x, p.global_position.z - c.z).length()
+		_v.near = minf(_v.near, d)
+		_v.turn = p._orbit_turn
+		if _f > 12:
+			_v.min_spd = minf(_v.min_spd, Vector2(p.velocity.x, p.velocity.z).length())
+		if OS.get_environment("SWING_TRACE") != "":
+			print("f=%d pos=%s v=%s r=%.2f turn=%.0f" % [_f, p.global_position, p.velocity, d, rad_to_deg(p._orbit_turn)])
+	if _f > 8 and not _v.has("freed_f") and p.sm.state != "grapple":
+		_v.freed_f = _f
+		var fv := Vector3(p.velocity.x, 0, p.velocity.z)
+		_v.out_spd = fv.length()
+		_v.out_ang = rad_to_deg(fv.angle_to(_v.v0))
+		_v.flying = p._flying
+	if _f == 150:
+		var ok: bool = _v.used and _v.orbit and _v.near > 1.6 and float(_v.get("turn", 0.0)) > deg_to_rad(120.0) \
+				and _v.min_spd > 7.0 and _v.has("freed_f") and float(_v.get("out_spd", 0.0)) > 8.0 and float(_v.get("out_ang", 0.0)) > 90.0
+		_check("orbit", ok, "used=%s orbit=%s near=%.2f turn=%.0f min_spd=%.1f out_spd=%.1f out_ang=%.0f flying=%s" % [
+				_v.used, _v.orbit, _v.near, rad_to_deg(float(_v.get("turn", 0.0))), _v.min_spd,
+				float(_v.get("out_spd", 0.0)), float(_v.get("out_ang", 0.0)), _v.get("flying", false)])
 		_next()
 
 

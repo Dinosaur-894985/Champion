@@ -2274,6 +2274,9 @@ func use_skill_slot(slot: int) -> void:
 func use_skill(skill: String) -> bool:
 	if not _can_act() or not CharacterBuild.SKILLS[skill].active:
 		return false
+	if skill == "grapple" and sm.state == "grapple" and _orbit:
+		_orbit_release(true)   # 기둥을 도는 중에 한 번 더 누르면 지금 가는 쪽으로 놓고 날아간다
+		return true
 	if skill == "grapple" and sm.state == "grapple" and _swing:
 		_swing_release(true)   # 그네 타는 중에 한 번 더 누르면 줄을 놓고 날아간다
 		return true
@@ -2644,7 +2647,7 @@ func _grapple_aim(max_range := -1.0) -> Dictionary:
 	var body: Node3D = hit.collider if hit.collider is Duelist else null
 	if (hit.position as Vector3).distance_to(from) < 2.5:
 		return {}
-	return {"point": hit.position, "body": body, "normal": hit.normal}
+	return {"point": hit.position, "body": body, "normal": hit.normal, "rid": hit.rid}
 
 
 func _grapple_target() -> Vector3:
@@ -2664,6 +2667,21 @@ const SWING_MAX := 3.2           # 가장 오래 매달려 있는 시간
 const SWING_TOP_SPEED := 24.0
 var _swing := false
 var _swing_len := 0.0
+## 기둥 돌기: 달리다(빠르기 ORBIT_MIN_SPEED 넘게) 옆에 있는 기둥·벽 옆면에 걸면 끌려가지 않고
+## 빠르기를 지킨 채 기둥을 중심으로 휘어 돈다. 반 바퀴쯤(ORBIT_MAX_TURN) 돌면 그 방향으로 놓고 날아간다.
+const ORBIT_MIN_SPEED := 5.0
+const ORBIT_MIN_SIDE := deg_to_rad(28.0)   # 가는 방향과 줄 방향이 이만큼 벌어져야 (정면이면 예전처럼 끌려간다)
+const ORBIT_MAX_TURN := deg_to_rad(200.0)
+const ORBIT_MAX_T := 1.8
+const ORBIT_GAIN := 4.0                     # 도는 동안 조금씩 빨라진다 (초당)
+const ORBIT_TOP := 20.0
+var _orbit := false
+var _orbit_c := Vector3.ZERO     # 기둥 가운데 (걸린 높이)
+var _orbit_pr := 0.0             # 기둥 반지름 (어림)
+var _orbit_r := 0.0              # 도는 반지름
+var _orbit_spd := 0.0
+var _orbit_dir := 1.0            # 위에서 봐서 시계 반대(+1) / 시계(-1)
+var _orbit_turn := 0.0
 var grapple_aim_point := Vector3.ZERO
 
 
@@ -2680,6 +2698,7 @@ func _grapple_enter(d: Dictionary) -> void:
 	var n: Vector3 = d.get("normal", Vector3.UP)
 	_swing = not _hooking and _grap_body == null and _grap_point.y - global_position.y > SWING_MIN_UP \
 			and (n.y < -0.3 or (not is_on_floor() and _coyote <= 0.0 and n.y < 0.5 and head.rotation.x > deg_to_rad(30.0)))
+	_orbit = not _swing and _orbit_start(d)
 	if _swing:
 		var to := _grap_point - (global_position + Vector3.UP * 1.0)
 		_swing_len = clampf(to.length(), 3.0, float(CharacterBuild.SKILLS.grapple.range))
@@ -2692,6 +2711,97 @@ func _grapple_enter(d: Dictionary) -> void:
 	_pose_to(Weapons.fp_pose(weapon, "wallrun"), 0.1)
 	_play("grapple")
 	_update_rope()
+
+
+## 기둥 돌기를 시작할 수 있으면 준비하고 true
+func _orbit_start(d: Dictionary) -> bool:
+	if _hooking or _grap_body != null:
+		return false
+	var n: Vector3 = d.get("normal", Vector3.UP)
+	if absf(n.y) > 0.5:
+		return false   # 지붕 위·밑면은 기둥 옆면이 아니다
+	var v := Vector3(velocity.x, 0, velocity.z)
+	var spd := v.length()
+	var to := _grap_point - global_position
+	to.y = 0.0
+	if spd < ORBIT_MIN_SPEED or to.length() < 1.5 or v.angle_to(to) < ORBIT_MIN_SIDE:
+		return false
+	# 기둥 가운데 어림: 걸린 면 반대편(4m 안)에서 되쏘아 뒷면을 찾는다. 못 찾으면 넓은 벽이라 걸린 곳을 축으로 돈다
+	var nf := Vector3(n.x, 0, n.z).normalized()
+	_orbit_c = _grap_point
+	_orbit_pr = 0.0
+	var back := PhysicsRayQueryParameters3D.create(_grap_point - nf * 4.0, _grap_point - nf * 0.05, 1, [get_rid()])
+	var hit := get_world_3d().direct_space_state.intersect_ray(back)
+	if not hit.is_empty() and hit.rid == d.get("rid", hit.rid):
+		_orbit_c = (_grap_point + (hit.position as Vector3)) * 0.5
+		_orbit_c.y = _grap_point.y
+		# 옆으로도 양쪽에서 쏘아 가운데를 맞춘다 (모서리 가까이 걸었을 때)
+		var side := Vector3.UP.cross(nf)
+		var space := get_world_3d().direct_space_state
+		var h1 := space.intersect_ray(PhysicsRayQueryParameters3D.create(_orbit_c + side * 4.0, _orbit_c, 1, [get_rid()]))
+		var h2 := space.intersect_ray(PhysicsRayQueryParameters3D.create(_orbit_c - side * 4.0, _orbit_c, 1, [get_rid()]))
+		if not h1.is_empty() and not h2.is_empty() and h1.rid == hit.rid and h2.rid == hit.rid:
+			_orbit_c = ((h1.position as Vector3) + (h2.position as Vector3)) * 0.5
+			_orbit_c.y = _grap_point.y
+			_orbit_pr = maxf((h1.position as Vector3).distance_to(h2.position), _grap_point.distance_to(hit.position)) * 0.5
+		else:
+			_orbit_pr = _grap_point.distance_to(_orbit_c)
+	var rad := global_position - _orbit_c
+	rad.y = 0.0
+	_orbit_r = maxf(rad.length(), _orbit_pr * 1.42 + 0.7)
+	_orbit_dir = signf(rad.cross(v).y)
+	if _orbit_dir == 0.0:
+		_orbit_dir = 1.0
+	_orbit_spd = maxf(spd, 8.0)
+	_orbit_turn = 0.0
+	return true
+
+
+func _orbit_update(delta: float) -> void:
+	var body := global_position
+	var rad := body - _orbit_c
+	rad.y = 0.0
+	var r := rad.length()
+	if r < 0.01:
+		rad = -transform.basis.z
+		r = 1.0
+	var out := rad / r
+	_orbit_spd = minf(_orbit_spd + ORBIT_GAIN * delta, ORBIT_TOP)
+	# 줄은 저절로 감겨 늘 팽팽하다: 다가가는 동안은 가던 대로 가고, 가장 가까워진 뒤부터 줄이 몸을 붙잡아 휘어 돈다
+	_orbit_r = maxf(minf(_orbit_r - 1.2 * delta, r), _orbit_pr * 1.42 + 0.7)   # 네모 기둥 모서리에 닿지 않게
+	# 줄은 밧줄이라 느슨할 땐 가던 대로 곧장 가고, 팽팽해지면 바깥으로 나가는 빠르기만 없애 기둥을 휘어 돈다
+	var old := Vector3(velocity.x, 0, velocity.z)
+	var v := old.normalized() * _orbit_spd if old.length() > 0.1 else Vector3.UP.cross(out) * _orbit_dir * _orbit_spd
+	if r >= _orbit_r - 0.05:
+		var o := v.dot(out)
+		if o > 0.0:
+			v = (v - out * o).normalized() * _orbit_spd
+		v -= out * minf((r - _orbit_r) * 8.0, 12.0)
+	# 위아래: 걸린 높이 쪽으로 천천히 (땅에 끌리지 않게 살짝 떠 있는다)
+	var want_y := clampf((_orbit_c.y - (body.y + 1.0)) * 1.5, -2.0, 3.0) + 0.6
+	velocity = Vector3(v.x, move_toward(velocity.y, want_y, 30.0 * delta), v.z)
+	# 몸(보는 방향)도 가는 방향이 꺾인 만큼 같이 돈다
+	var step := old.signed_angle_to(Vector3(v.x, 0, v.z), Vector3.UP) if old.length() > 0.1 else 0.0
+	_orbit_turn += absf(step)
+	rotation.y += step
+	# 줄은 기둥을 감아 몸 쪽 옆면에 걸린 것처럼 보인다
+	_grap_point = _orbit_c + out * _orbit_pr
+	if (_can_act() and Input.is_action_just_pressed("jump")):
+		_orbit_release(true)
+	elif _orbit_turn > ORBIT_MAX_TURN or sm.time > ORBIT_MAX_T:
+		_orbit_release(false)
+	elif sm.time > 0.3 and get_real_velocity().length() < 2.0:
+		_orbit = false
+		sm.go("free")
+
+
+func _orbit_release(boost: bool) -> void:
+	var rad := global_position - _orbit_c
+	rad.y = 0.0
+	var tg := Vector3.UP.cross(rad.normalized()) * _orbit_dir
+	velocity = Vector3(tg.x * _orbit_spd, velocity.y, tg.z * _orbit_spd)
+	_orbit = false
+	_swing_release(boost)
 
 
 ## 그네를 놓는다: 빠르기는 그대로 (바람 발판처럼 땅에 닿을 때까지 궤적을 따른다)
@@ -2738,6 +2848,9 @@ func _swing_update(delta: float) -> void:
 
 
 func _grapple_update(_delta: float) -> void:
+	if _orbit:
+		_orbit_update(_delta)
+		return
 	if _swing:
 		_swing_update(_delta)
 		return
@@ -2764,6 +2877,7 @@ func _grapple_update(_delta: float) -> void:
 func _grapple_exit() -> void:
 	_rope.visible = false
 	_swing = false
+	_orbit = false
 	if _hooking and is_instance_valid(_chain_fx):
 		_chain_fx.release()
 	_hooking = false
