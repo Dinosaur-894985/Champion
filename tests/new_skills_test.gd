@@ -240,10 +240,20 @@ func _rewind(p: Player, ai: Duelist) -> void:
 		p.sm.go("free")
 	if _f == 175:
 		_v.used = p.use_skill("rewind")
+		_v.moving = p.rewind_run != null
+	if _f == 178:
+		_v.mid = p.global_position.distance_to(_v.pos0)   # 감기 시작: 아직 출발한 자리 근처
+	if _f == 195:
+		# 감는 중에는 맞지 않는다
+		var hp0 := p.hp
+		p.receive_attack(_hit_info(30), ai)
+		_v.immune = p.hp == hp0
+	if _f == 225:
 		_v.back = p.global_position.distance_to(_v.pos0)
-	if _f == 180:
-		_check("rewind", _v.used and _v.back < 0.8 and p.hp >= _v.hp_hit + 15 and p.hp <= 100,
-				"used=%s dist_to_2s_ago=%.2f hp %d -> %d" % [_v.used, _v.back, _v.hp_hit, p.hp])
+		_check("rewind", _v.used and _v.moving and _v.mid > 0.3 and _v.immune and p.rewind_run == null \
+				and _v.back < 0.8 and p.hp >= _v.hp_hit + 15 and p.hp <= 100,
+				"used=%s travel=%s mid=%.2f immune=%s dist_to_2.5s_ago=%.2f hp %d -> %d" % [
+					_v.used, _v.moving, _v.mid, _v.immune, _v.back, _v.hp_hit, p.hp])
 		_next()
 
 
@@ -281,6 +291,7 @@ func _sprint(p: Player, ai: Duelist) -> void:
 		_v.on = p.use_skill("sprint") and p.skills.sprint_on
 		_v.sp = p.skills.speed_mult()
 		_v.atk = p.skills.attack_mult()
+		_v.guard = p.skills.guard_mult()
 	if _f == 6:
 		p.use_skill("sprint")   # 스스로 끄기
 		_v.off_slow = p.skills.slow_amt
@@ -296,7 +307,7 @@ func _sprint(p: Player, ai: Duelist) -> void:
 		_v.hit_slow = p.skills.slow_amt
 		_v.hit_cd = p.skills.cooldown_left("sprint")
 	if _f == 142:
-		_check("sprint", _v.on and absf(_v.sp - 1.3) < 0.01 and _v.atk < 0.8 and absf(_v.off_slow - 0.3) < 0.01 and _v.off_cd > 1.5 \
+		_check("sprint", _v.on and absf(_v.sp - 1.4) < 0.01 and _v.guard < 0.8 and _v.atk < 0.8 and absf(_v.off_slow - 0.3) < 0.01 and _v.off_cd > 1.5 \
 				and _v.slow_gone and _v.on2 and _v.dmg == 30 and _v.forced_off and absf(_v.hit_slow - 0.5) < 0.01 and _v.hit_cd > 4.5,
 				"on=%s speed=%.2f atk=%.2f | off: slow=%.2f cd=%.1f | hit: dmg=%d off=%s slow=%.2f cd=%.1f" % [
 					_v.on, _v.sp, _v.atk, _v.off_slow, _v.off_cd, _v.dmg, _v.forced_off, _v.hit_slow, _v.hit_cd])

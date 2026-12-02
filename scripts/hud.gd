@@ -1474,17 +1474,18 @@ func _update_slots() -> void:
 	# 아래 끝은 그대로 두고 줄이 늘면 위로 자란다 (앵커 기준 거리)
 	_haste_label.offset_bottom = -166.0
 	_haste_label.offset_top = -190.0 - 22.0 * maxi(lines.size() - 1, 0)
+	# 내게 걸린 시간 감속·표식·질주·투명은 화면 효과(SkillFx.make_screen)도 같이 그리므로 테두리는 옅게
 	var c := Color(1, 1, 1, 0)
 	if kit.slowed() and kit.slow_kind == "time":
-		c = Color(SkillFx.C_SLOW, 0.85)
+		c = Color(SkillFx.C_SLOW, 0.5)
 	elif foe_kit != null and foe_kit.slowed() and foe_kit.slow_kind == "time":
 		c = Color(SkillFx.C_SLOW, 0.45)
 	elif kit.is_marked():
-		c = Color(1.0, 0.25, 0.55, 0.5 + 0.2 * sin(Time.get_ticks_msec() * 0.008))
+		c = Color(1.0, 0.25, 0.55, 0.3 + 0.12 * sin(Time.get_ticks_msec() * 0.008))
 	elif kit.sprint_on:
-		c = Color(SkillFx.C_SPRINT, 0.45)
+		c = Color(SkillFx.C_SPRINT, 0.25)
 	elif kit.cloaked():
-		c = Color(SkillFx.C_DECOY, 0.6)
+		c = Color(SkillFx.C_DECOY, 0.35)
 	elif kit.slowed():
 		c = Color(0.6, 0.65, 0.8, 0.5)
 	_skill_vignette.modulate = _skill_vignette.modulate.lerp(c, clampf(get_process_delta_time() * 8.0, 0.0, 1.0))

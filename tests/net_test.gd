@@ -36,6 +36,8 @@ var _shot_names := {}
 var _skill_used := false
 var _seen_mark := false   # 손님: 방장이 붙인 표식이 내 캐릭터에 걸렸다
 var _seen_slow := false   # 방장: 손님이 쓴 시간 감속에 내 캐릭터가 느려졌다
+var _rw_used := false
+var _seen_rewind := false # 방장: 손님 몸이 되감기는 모습(시계 문양, 잔상)이 내 화면에 보였다
 
 
 func _initialize() -> void:
@@ -57,7 +59,9 @@ func _initialize() -> void:
 	Game.rounds_override = 2    # 2선승: 라운드가 넘어가는지까지 본다
 	var b := CharacterBuild.preset("검객" if _role == "host" else "탱커")
 	b.name = "방장" if _role == "host" else "손님"
-	b.skills = ["mark", "wall"] if _role == "host" else ["time_slow"]
+	b.skills = ["mark", "wall"] if _role == "host" else ["time_slow", "rewind"]
+	if _role == "guest":
+		b.stats.vit = 6   # 스킬 두 개(6점)를 쓰려면 점수를 덜어 낸다 (30점 규칙)
 	Game.test_player_build = b
 	var net := Net.link()
 	net.connected.connect(func():
@@ -155,6 +159,10 @@ func _bot() -> void:
 		_seen_slow = true
 	if Game.match_round == 1 and not _skill_used and _frame % 10 == 0:
 		_skill_used = player.use_skill("mark" if _role == "host" else "time_slow")
+	elif _role == "guest" and _skill_used and not _rw_used and _frame % 10 == 0 and player.hp < player.max_hp:
+		_rw_used = player.use_skill("rewind")
+	if puppet._rw_vis_t > 0.0 and is_instance_valid(puppet._rw_dial):
+		_seen_rewind = true
 	var attacker := (Game.match_round != 2) == (_role == "host")
 	if puppet.state == "windup" and puppet._state_t > 0.12:
 		_shot("r%d_enemy_windup" % Game.match_round)
@@ -240,6 +248,10 @@ func _finish() -> void:
 		_fail.append("mark from host not received (used=%s)" % _skill_used)
 	if _role == "host" and not _seen_slow:
 		_fail.append("time slow from guest not received")
+	if _role == "host" and not _seen_rewind:
+		_fail.append("rewind from guest not shown")
+	if _role == "guest" and not _rw_used:
+		_fail.append("guest never rewound")
 	if _role == "host" and _lost_reason == "":
 		_fail.append("disconnect not noticed")
 	print("NET %s judged=%s ping=%.0fms lost='%s'" % [_role, _results, net.ping_ms, _lost_reason])

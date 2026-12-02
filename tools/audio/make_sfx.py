@@ -499,6 +499,49 @@ def build():
                                          at(np.sin(2 * np.pi * np.cumsum(np.geomspace(3000, 400, n_of(0.18))) / SR) * ad(0.18, 0.002, 14) * 0.3, 0.22)), 0.7, 0.3, r), 1, vol=-4.0)
     add("haste", lambda r, i: reverb(mix(whoosh(r, 0.6, 200, 3000, 2500, 0.8, 0.7), chime(r, [1568, 2093], 0.07, 0.6, 6, 0.0) * 0.25), 0.9, 0.25, r), 1, vol=-5.0)
     add("iron", lambda r, i: reverb(mix(modal(1.3, [196, 294.5, 392.4, 589], [2, 2.6, 3.5, 5], [1, .5, .5, .3], r), metal(r, 0.4, 900, [1, 2.4], [12, 18], [.4, .2], 0.6)), 1.4, 0.3, r), 1, vol=-4.0)
+    # 특수 스킬 연출 (2026-12-02): 되감기, 시간 감속, 질주 모드, 분신, 반사 방벽, 표식
+    def rewind(r, i):
+        # 테이프를 거꾸로 감는 소리: 거꾸로 부푸는 종소리 + 빨라지는 거꾸로 째깍 + 위아래로 떨리는 바람
+        d = 0.75
+        sw = chime(r, [1318.5, 1046.5, 784], 0.05, 0.6, 5.0, 0.4)[::-1]
+        sw = pad_to(sw, n_of(d))[:n_of(d)] * 0.45
+        tape = svf(noise(d, r), 900 + 2600 * np.abs(np.sin(np.linspace(0, 7.5 * np.pi, n_of(d)) ** 1.0)) * np.linspace(0.4, 1.0, n_of(d)), 2.2)
+        tape = tape * bell(d, 0.6, 1.2) * 0.8
+        ticks = np.zeros(n_of(d))
+        tt = 0.02
+        gap = 0.11
+        while tt < d - 0.05:
+            c = hp(noise(0.02, r), 2500) * expenv(0.02, 220) * 0.9
+            s0 = n_of(tt)
+            ticks[s0:s0 + len(c)] += c[:len(ticks) - s0]
+            tt += gap
+            gap = max(0.028, gap * 0.8)
+        warble = np.sin(2 * np.pi * np.cumsum(520 + 260 * np.sin(np.linspace(0, 9 * np.pi, n_of(d)))) / SR) * bell(d, 0.5, 2) * 0.12
+        return reverb(mix(sw, tape, ticks * 0.6, warble), 0.9, 0.3, r)
+    add("rewind", rewind, 1, vol=-3.0)
+    add("rewind_end", lambda r, i: reverb(mix(body_thump(r, 0.3, 160, 70, 24, 14) * 0.7,
+                                              chime(r, [1568, 2093], 0.04, 0.5, 7.0, 0.0) * 0.4,
+                                              whoosh(r, 0.3, 4000, 900, 600, 1.2, 0.15) * 0.5), 0.8, 0.3, r), 1, vol=-4.0)
+    add("time_slow", lambda r, i: reverb(mix(sweep_sine(0.9, 420, 55, 0.6) * bell(0.9, 0.12, 0.8) * 0.5,
+                                             whoosh(r, 0.6, 3000, 400, 200, 0.9, 0.2)[::-1] * 0.6,
+                                             modal(1.2, [196, 293.7, 392], [2.5, 3.5, 4.5], [1, .5, .3], r) * 0.35), 1.6, 0.4, r), 1, vol=-4.0)
+    add("sprint_on", lambda r, i: reverb(mix(lp(np.sin(2 * np.pi * np.cumsum(np.geomspace(70, 260, n_of(0.55))) / SR), 1200) * bell(0.55, 0.75, 1.5) * 0.4,
+                                             drive(lp(noise(0.55, r), 400) * bell(0.55, 0.7, 1.5) * 2.0, 1.5) * 0.4,
+                                             whoosh(r, 0.5, 300, 3500, 2000, 1.0, 0.8) * 0.6,
+                                             at(chime(r, [1760], 0.0, 0.4, 8.0, 0.0) * 0.25, 0.4)), 0.6, 0.2, r), 1, vol=-4.0)
+    add("sprint_off", lambda r, i: mix(lp(np.sin(2 * np.pi * np.cumsum(np.geomspace(240, 60, n_of(0.5))) / SR), 900) * ad(0.5, 0.01, 6) * 0.45,
+                                       whoosh(r, 0.4, 2500, 600, 300, 1.0, 0.2) * 0.5), 1, vol=-7.0)
+    add("decoy", lambda r, i: reverb(mix(chime(r, [2637, 3136, 3951], 0.025, 0.4, 9.0, 0.0) * 0.35,
+                                         crack(r, 0.04, 3000, 120) * 0.5,
+                                         whoosh(r, 0.3, 600, 5000, 3000, 1.5, 0.3) * 0.6), 0.9, 0.35, r), 1, vol=-5.0)
+    add("reflect", lambda r, i: reverb(mix(modal(0.8, [880, 1318.5, 1975], [5, 7, 9], [1, .6, .4], r, 0.006) * 0.5,
+                                           whoosh(r, 0.25, 1500, 6000, 4000, 2.0, 0.6) * 0.5), 0.9, 0.3, r), 1, vol=-5.0)
+    add("mark", lambda r, i: reverb(mix(np.sin(2 * np.pi * 1760 * T(0.12)) * ad(0.12, 0.002, 30) * 0.5,
+                                        at(np.sin(2 * np.pi * 2637 * T(0.2)) * ad(0.2, 0.002, 18) * 0.5, 0.08),
+                                        lp(drop_sine(0.2, 180, 80, 30), 500) * expenv(0.2, 20) * 0.5), 0.7, 0.3, r), 1, vol=-6.0)
+    add("mark_burst", lambda r, i: reverb(mix(drive(body_thump(r, 0.5, 140, 45, 18, 8) * 1.3, 1.8),
+                                              crack(r, 0.08, 1500, 60) * 0.8,
+                                              metal(r, 0.5, 1240, [1, 2.4, 3.9], [10, 14, 20], [.5, .3, .2], 0.3) * 0.4), 1.0, 0.25, r), 1, vol=-3.0)
     add("fall_void", lambda r, i: reverb(svf(noise(1.4, r), np.linspace(2500, 250, n_of(1.4)), 0.9) * bell(1.4, 0.2, 1), 1.5, 0.4, r), 1, vol=-4.0)
 
     # 경기장

@@ -76,8 +76,8 @@ const SKILLS := {
 	},
 	"rewind": {
 		"name": "되감기", "cost": 3, "active": true, "cooldown": 15.0, "stamina": 10.0,
-		"back": 2.0, "heal": 0.5,
-		"desc": "2초 전 자리로 돌아가고, 그동안 잃은 체력의 절반을 되찾는다",
+		"back": 2.5, "heal": 0.5, "travel": 0.7,
+		"desc": "시간을 거슬러 2.5초 전 자리로 돌아가고, 그동안 잃은 체력의 절반을 되찾는다. 되감는 동안은 맞지 않는다",
 	},
 	"mark": {
 		"name": "표식", "cost": 2, "active": true, "cooldown": 10.0, "stamina": 8.0,
@@ -86,9 +86,9 @@ const SKILLS := {
 	},
 	"sprint": {
 		"name": "질주 모드", "cost": 2, "active": true, "cooldown": 5.0, "stamina": 0.0,
-		"speed_mult": 1.3, "attack_mult": 0.77, "off_slow": 0.3, "off_time": 1.0, "off_cooldown": 2.0,
+		"speed_mult": 1.4, "attack_mult": 0.75, "guard_mult": 0.7, "off_slow": 0.3, "off_time": 1.0, "off_cooldown": 2.0,
 		"hit_mult": 1.5, "hit_slow": 0.5, "hit_time": 1.5,
-		"desc": "켜고 끄는 스킬. 켜면 이동·공격 30% 빨라짐. 끄면 1초 느려지고, 켠 채 맞으면 1.5배 피해에 크게 느려진다",
+		"desc": "켜고 끄는 스킬. 켜면 이동 40%·공격 빨라지고 막기(튕겨내기)도 빨라짐. 피해는 그대로. 끄면 1초 느려지고, 켠 채 맞으면 1.5배 피해에 크게 느려진다",
 	},
 }
 const SKILL_ORDER := ["wall", "double_jump", "blink", "grapple", "haste", "iron_guard",

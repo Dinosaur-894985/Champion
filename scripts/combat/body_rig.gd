@@ -77,6 +77,7 @@ var _kick := Vector3.ZERO        # 맞아서 젖혀진 각도 (라디안)
 var _kick_vel := Vector3.ZERO
 var tremble := 0.0               # 0~1, 힘 모을 때 떨림
 var reach := 0.0                 # 0~1, 잡으려고 손을 앞으로 뻗기
+var cast := 0.0                  # 0~1, 스킬을 쓰며 왼손을 앞으로 내민다 (시간 감속, 표식, 반사 방벽, 분신)
 var _flash := 0.0
 var tint := Color(0, 0, 0, 0)    # 스킬 빛 (a 가 0 이면 없음): 시간 감속에 걸리면 푸르게, 질주 모드면 금빛
 var xray := false                # 표식: 붉게 빛나고
@@ -90,6 +91,7 @@ var _walk_phase := 0.0
 var _dash_amt := 0.0
 var _dash_local := Vector3.ZERO
 var _reach_amt := 0.0
+var _cast_amt := 0.0
 var low := 0.0                   # 0~1, 낮게 미끄러지기 (다리 베기)
 var _low_amt := 0.0
 ## 발차기: 0 = 없음, 0.5 = 무릎을 접어 올림, 1 = 뻗음. 종류는 kick_style ("kick", "kick_round", "kick_low")
@@ -502,7 +504,8 @@ func celebrate() -> void:
 func _left_arm(delta: float) -> void:
 	var k := clampf(delta * _pose_speed, 0, 1)
 	_reach_amt = lerpf(_reach_amt, reach, clampf(delta * 14.0, 0, 1))
-	if _grip2 != null and _reach_amt < 0.5 \
+	_cast_amt = lerpf(_cast_amt, cast, clampf(delta * (18.0 if cast > _cast_amt else 9.0), 0, 1))
+	if _grip2 != null and _reach_amt < 0.5 and _cast_amt < 0.35 \
 			and _torso.to_local(_grip2.global_position).distance_to(_arm_l.position) < _upper + _fore + 0.14:
 		_aim_left_at(_grip2.global_position)
 		return
@@ -552,6 +555,10 @@ func _left_arm(delta: float) -> void:
 		target.x -= sin(_walk_phase) * 25.0 * clampf(_dash_amt + 0.5, 0, 1) * (1.0 - _run_amt)
 	target = target.lerp(Vector3(82, 0, 8), _reach_amt)
 	elbow = lerpf(elbow, 0.15, _reach_amt)
+	if _cast_amt > 0.01:
+		# 스킬 쓰는 손: 왼팔을 어깨 높이보다 조금 위로 곧게 내민다
+		target = target.lerp(Vector3(96, 0, -14), _cast_amt)
+		elbow = lerpf(elbow, 0.12, _cast_amt)
 	_l_shoulder = _l_shoulder.lerp(target, k)
 	_l_elbow = lerpf(_l_elbow, elbow, k)
 	_arm_l.transform.basis = Basis.from_euler(_l_shoulder * (PI / 180.0))
