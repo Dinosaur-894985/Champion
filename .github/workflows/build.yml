@@ -125,6 +125,12 @@ jobs:
       - name: "자동 점검 (온라인 대결: 방 코드로 게임 두 개를 이어 한 경기)"
         run: sh tools/net_test.sh
 
+      - name: "자동 점검 (지연 보정: 느린 인터넷 흉내, 부드럽게 그리기, 공정한 판정)"
+        run: |
+          godot --headless -s res://tests/net_lag_test.gd 2>&1 | tee lag.log
+          grep -q "LAGTEST => OK" lag.log
+          VIA=enet SIM="lag=200 jitter=50 loss=0.05" sh tools/net_test.sh
+
       - name: Windows 실행 파일 만들기
         run: |
           mkdir -p build/windows

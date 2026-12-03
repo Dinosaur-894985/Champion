@@ -3,6 +3,7 @@
 #   VIA=room (기본): 점검용 소개 서버(tests/signal_server.gd)를 띄우고 방 코드로 WebRTC 연결 — 실제 게임과 같은 길
 #                    (webrtc/ 부품이 있어야 한다: sh tools/get_webrtc.sh)
 #   VIA=enet       : 바로 연결 (부품 없이도 된다)
+#   SIM="lag=200 jitter=50 loss=0.05" : 손님 쪽에 느린 인터넷 흉내를 켠다 (scripts/net/net_sim.gd, 핑이 lag 만큼 늘어난다)
 # 둘 다 "=> OK" 이고 서로 본 점수가 맞아야 통과.
 GODOT=${GODOT:-godot}
 PORT=${PORT:-24690}
@@ -20,7 +21,7 @@ fi
 $GODOT --headless -s res://tests/net_test.gd -- role=host $ARGS 2>&1 | grep -vE "$FILTER" > net_host.log &
 HOST=$!
 sleep 2
-$GODOT --headless -s res://tests/net_test.gd -- role=guest $ARGS 2>&1 | grep -vE "$FILTER" > net_guest.log
+$GODOT --headless -s res://tests/net_test.gd -- role=guest $ARGS $SIM 2>&1 | grep -vE "$FILTER" > net_guest.log
 wait $HOST
 [ -n "$SIGPID" ] && kill $SIGPID 2>/dev/null
 rm -f "$CODEFILE"

@@ -10,6 +10,14 @@ extends Node
 ##    - 위의 것들을 상대 몸(NetDuelist)에 입힌다
 ##    - "맞았는지 봐 줘"를 받으면 내 캐릭터로 판정하고 결과를 돌려준다
 ##  라운드: 방장이 심판이다. 누가 먼저 쓰러졌는지 방장이 정해서 둘 다 같은 결과를 본다.
+##
+##  지연 보정 (인터넷이 느리거나 들쭉날쭉할 때)
+##    - 상대 몸: 받은 위치를 보낸 시각과 함께 모아 부드럽게 이어 그린다 (NetInterp)
+##    - 공정한 판정: "맞았는지 봐 줘"에 공격한 쪽 화면에서 내 몸이 있던 자리를 붙여 보낸다. 맞는 쪽은
+##      최근(핑 + 그리기 지연만큼) 자기 자리 기록과 견줘, 그동안 한 번도 그 근처에 없었으면(멀리 피했으면) 빗나감.
+##      그래서 느린 쪽이 이미 피한 공격에 억울하게 맞지 않는다.
+##    - 손맛: 상대가 막는 자세가 아니면 결과를 기다리지 않고 바로 "맞는 순간 멈춤"을 낸다 (예측).
+##      막혔다는 결과가 오면 그때 튕겨 나온다.
 
 const SEND_EVERY := 2           # 물리 프레임(초당 120번) 두 번에 한 번 = 초당 60번
 const INFO_KEYS := ["move", "react", "guard", "dir", "damage", "pressure", "push", "push_add", "lift",
@@ -25,6 +33,13 @@ var _tick := 0
 var _decided := false
 var _pending := {}              # 보낸 "맞았는지 봐 줘": id -> {kind, info}
 var _next_id := 1
+var _history := []              # 내 자리 기록 [[시각 ms, 위치]] (최근 1초)
+
+const HISTORY_MS := 1000.0
+const FAR_H := 1.6              # 공격한 쪽이 본 내 자리에서 이만큼(m) 넘게 떨어져 있었으면 빗나감
+const FAR_V := 2.2
+const WINDOW_MIN := 120.0       # 되돌아볼 시간 (밀리초): 핑 + 상대 그리기 지연 + 여유, 이 사이로
+const WINDOW_MAX := 450.0       # 아무리 느려도 이보다 오래 전 자리로는 맞지 않는다 (느린 쪽만 이득 보지 않게)
 
 
 func setup(g: Game, p: Player, d: NetDuelist) -> void:
@@ -83,8 +98,12 @@ func _physics_process(_delta: float) -> void:
 		return
 	var p := player.global_position
 	var v := player.velocity
+	var now := Net.now_ms()
+	_history.append([now, p])
+	while _history.size() > 2 and float(_history[0][0]) < now - HISTORY_MS:
+		_history.pop_front()
 	net.send_fast(["s", p.x, p.y, p.z, v.x, v.y, v.z, player.rotation.y, player.is_on_floor(),
-			player.sm.state, player.guard_dir, player.hp, player.stamina, player.gauge])
+			player.sm.state, player.guard_dir, player.hp, player.stamina, player.gauge, now])
 
 
 func _process(_delta: float) -> void:
@@ -131,8 +150,23 @@ func send_hit(kind: String, info: Dictionary, _dir: Vector3) -> void:
 	for k in INFO_KEYS:
 		if info.has(k):
 			clean[k] = info[k]
-	_pending[id] = {"kind": kind, "info": clean}
-	net.send({"t": "hit", "id": id, "k": kind, "i": clean})
+	var predicted: bool = kind == "hit" and looks_open(puppet) and not info.get("reflected", false)
+	_pending[id] = {"kind": kind, "info": clean, "predicted": predicted}
+	var at := puppet.global_position
+	net.send({"t": "hit", "id": id, "k": kind, "i": clean, "at": [at.x, at.y, at.z], "vd": puppet.view_delay()})
+	if predicted:
+		# 결과를 기다리지 않고 바로 맞는 순간 멈춤 (결과가 "맞음"으로 오면 다시 멈추지 않는다)
+		player._on_hit_landed(str(clean.get("react", "")) == "stagger" or str(clean.get("move", "")) in ["special", "plunge"])
+		player.hitstop_done = true
+
+
+## 내 화면의 상대가 막거나 피하는 중이 아닌가 (그러면 맞았다고 미리 본다)
+static func looks_open(d: NetDuelist) -> bool:
+	if d == null or d.dead:
+		return false
+	if d.state in ["block", "stagger"] or d._snap_state in ["block", "iron", "dash", "slide", "stagger"]:
+		return false
+	return not d.skills.barrier_up()
 
 
 ## 상대가 던진 수리검(내 화면에 그린 것)이 내 캐릭터에 닿은 결과
@@ -146,7 +180,8 @@ func _on_snap(s: Array) -> void:
 	if s.size() < 14 or not is_instance_valid(puppet):
 		return
 	puppet.apply_snapshot(Vector3(float(s[1]), float(s[2]), float(s[3])), Vector3(float(s[4]), float(s[5]), float(s[6])),
-			float(s[7]), bool(s[8]), str(s[9]), str(s[10]), int(s[11]), float(s[12]), float(s[13]))
+			float(s[7]), bool(s[8]), str(s[9]), str(s[10]), int(s[11]), float(s[12]), float(s[13]),
+			float(s[14]) if s.size() > 14 else -1.0)
 
 
 func _on_msg(m: Dictionary) -> void:
@@ -192,12 +227,35 @@ func _on_hit_request(m: Dictionary) -> void:
 	var r := "none"
 	var info := _sanitize(m.get("i", {}))
 	if started and not game.round_over and not player.dead and not puppet.dead and not info.is_empty():
+		if was_far(m.get("at"), float(m.get("vd", 0.0))):
+			net.send({"t": "res", "id": id, "r": "none", "far": true, "hp": player.hp})
+			return
 		if str(m.get("k", "")) == "grab":
 			r = player.take_grab(info, puppet)
 		else:
 			r = player.receive_attack(info, puppet)
 		puppet._hit_done = true
 	net.send({"t": "res", "id": id, "r": r, "hp": player.hp})
+
+
+## 공격한 쪽이 본 내 자리(at)와 내 최근 자리 기록을 견준다. 되돌아보는 동안 한 번도 근처에 없었으면 true (빗나감)
+func was_far(at, view_delay: float) -> bool:
+	if not (at is Array) or at.size() != 3:
+		return false
+	var window := clampf(net.ping_ms + clampf(view_delay, 0.0, 200.0) + 80.0, WINDOW_MIN, WINDOW_MAX)
+	return far_in_history(_history, Vector3(float(at[0]), float(at[1]), float(at[2])), Net.now_ms(), window)
+
+
+static func far_in_history(history: Array, at: Vector3, now: float, window: float) -> bool:
+	var seen := false
+	for h in history:
+		if float(h[0]) < now - window:
+			continue
+		seen = true
+		var p: Vector3 = h[1]
+		if Vector2(p.x - at.x, p.z - at.z).length() <= FAR_H and absf(p.y - at.y) <= FAR_V:
+			return false
+	return seen   # 기록이 없으면 판단하지 않는다
 
 
 ## 받은 공격 정보를 확인한다: 모르는 칸은 버리고, 숫자는 말이 되는 범위로 (잘못된 메시지로 게임이 멈추지 않게)
@@ -242,6 +300,13 @@ func _on_hit_result(m: Dictionary) -> void:
 	_pending.erase(id)
 	var r := str(m.get("r", "none"))
 	var dmg := _set_enemy_hp(int(m.get("hp", puppet.hp)))
+	if not (r in ["hit", "guard_broken", "wrong_guard", "thrown"]):
+		player.hitstop_done = false   # 미리 멈췄는데 안 맞았다
+	if m.get("far", false) and not player.dead:
+		player.combat_event.emit("빗나감", Color(0.85, 0.85, 0.85))
+		if p.kind == "grab":
+			player._grab_result("none", puppet)
+		return
 	if r == "none" or player.dead:
 		return
 	if p.kind == "grab":
@@ -262,6 +327,7 @@ func _on_hit_result(m: Dictionary) -> void:
 			player.on_special_result(r, puppet)   # 낚아채기: 사슬이 걸렸으면 바로 벤다
 	else:
 		player._hit_result(r, info, dir, player._blade_tip.global_position)
+	player.hitstop_done = false
 	puppet.net_hit_fx(r, dmg, dir, big)
 
 
