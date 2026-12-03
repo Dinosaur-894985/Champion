@@ -53,6 +53,18 @@ jobs:
           godot --headless --fixed-fps 60 -s res://tests/smoke_test.gd -- arena=garden 2>&1 | grep -vE 'Parameter "m" is null|mesh_get_surface_count' | tee smoke_garden.log
           grep -q "SMOKE => OK" smoke_garden.log
 
+      - name: 자동 점검 (설산 사원 경기장, 판 바꾸기)
+        run: |
+          godot --headless --fixed-fps 60 -s res://tests/smoke_test.gd -- arena=snow only=chase 2>&1 | grep -vE 'Parameter "m" is null|mesh_get_surface_count' | tee smoke_snow.log
+          grep -q "SMOKE => OK" smoke_snow.log
+          for M in "a 11" "b 23" "c 37"; do
+            set -- $M
+            godot --headless --fixed-fps 60 -s res://tests/smoke_test.gd -- layout=$1 mix=$2 only=chase 2>&1 | grep -vE 'Parameter "m" is null|mesh_get_surface_count' | tee smoke_mix_$1.log
+            grep -q "SMOKE => OK" smoke_mix_$1.log
+          done
+          godot --headless -s res://tests/mix_test.gd 2>&1 | grep -vE 'Parameter "m" is null|mesh_get_surface_count' | tee mix.log
+          grep -q "MIX => OK" mix.log
+
       - name: 자동 점검 (경기장 배치 B, C 에서 AI 길찾기)
         run: |
           for L in b c; do

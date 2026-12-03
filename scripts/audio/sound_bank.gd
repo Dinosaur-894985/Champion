@@ -154,4 +154,5 @@ const MUSIC := {
 const AMBIENCE := {
 	"garden": preload("res://audio/ambience/garden.ogg"),
 	"sky": preload("res://audio/ambience/sky.ogg"),
+	"snow": preload("res://audio/ambience/snow.ogg"),
 }

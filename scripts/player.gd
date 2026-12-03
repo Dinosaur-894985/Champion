@@ -777,6 +777,8 @@ func _physics_process(delta: float) -> void:
 			accel = 7.0                               # 휘두르면서도 조금은 미끄러지며 움직인다
 		if _thrown_t > 0.0:
 			accel = 1.5   # 던져지는 중에는 거의 멈추지 못하고 날아간다
+		if on_floor and arena:
+			accel *= arena.grip(global_position)   # 얼음 위에서는 잘 멈추지도, 잘 출발하지도 못한다
 		if _flying:
 			# 바람 발판: 궤적을 그대로 따르고, 방향키로는 아주 조금만 튼다 (정해진 곳에 내려앉게)
 			velocity += dir * FLY_STEER * delta

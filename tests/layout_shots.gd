@@ -1,6 +1,6 @@
 extends SceneTree
 ## 배치(A/B/C) 사진: 높은 곳에서 내려다본 모습 + 결투하는 눈높이 + 가까이.
-## 실행: godot --resolution 960x540 -s res://tests/layout_shots.gd -- shots=폴더 layout=b [arena=garden]
+## 실행: godot --resolution 960x540 -s res://tests/layout_shots.gd -- shots=폴더 layout=b [arena=garden] [mix=번호]
 ## 사진 이름: <배치>_<경기장>_<번호>.png
 const GAME := preload("res://scenes/main.tscn")
 ## [이름, 카메라 위치, 바라볼 곳] (하늘 경기장 기준, 정원은 돌린다)
@@ -11,6 +11,9 @@ const SPOTS := {
 		["3_close", Vector3(5, 2.2, 3), Vector3(0, 4.0, 10)], ["4_side", Vector3(6, 2.0, -4), Vector3(13.5, 2.0, -13.5)], ["1_over", Vector3(0, 21, 27), Vector3(0, 0, -2)]],
 	"c": [["0_warm", Vector3(0, 21, 27), Vector3(0, 0, -2)], ["2_eye", Vector3(0, 1.7, 7), Vector3(0, 3.0, -6)],
 		["3_close", Vector3(-3, 2.0, 5), Vector3(-7.5, 2.5, 0)], ["4_side", Vector3(4, 2.0, -4), Vector3(-12.5, 2.5, -12.5)], ["1_over", Vector3(0, 21, 27), Vector3(0, 0, -2)]],
+	"d": [["0_warm", Vector3(0, 21, 27), Vector3(0, 0, -2)], ["2_steps", Vector3(-5, 2.2, -6), Vector3(-6.5, 3.0, -14)],
+		["3_altar", Vector3(6, 7.5, -7), Vector3(-1, 4.5, -14)], ["4_ice", Vector3(1, 2.0, 1), Vector3(6.5, 0, 7.5)], ["1_over", Vector3(0, 21, 27), Vector3(0, 0, -2)],
+		["5_hall", Vector3(-6, 3.0, 9), Vector3(-15, 3.5, 3)]],
 }
 var _game: Node
 var _frame := 0
@@ -26,17 +29,21 @@ func _initialize() -> void:
 			Game.arena_choice = a.substr(6)
 		elif a.begins_with("layout="):
 			Game.layout_choice = a.substr(7)
+		elif a.begins_with("mix="):
+			Game.mix_override = int(a.substr(4))
 	if Game.arena_choice == "":
 		Game.arena_choice = "sky"
 	if Game.layout_choice == "":
 		Game.layout_choice = "a"
-	_tag = "%s_%s" % [Game.layout_choice, Game.arena_choice]
+	_tag = "%s_%s" % [str(Arena.THEMES[Game.arena_choice].get("layout", Game.layout_choice)), Game.arena_choice]
+	if Game.mix_override > 0:
+		_tag += "_mix%d" % Game.mix_override
 	Game.next_mode = "practice"
 	_game = GAME.instantiate()
 	root.add_child(_game)
 func _process(_delta: float) -> bool:
 	_frame += 1
-	var spots: Array = SPOTS[Game.layout_choice]
+	var spots: Array = SPOTS[_game.arena.layout]
 	if _frame == 3:
 		_game.hud.hide_menu()
 		_game.hud.visible = false

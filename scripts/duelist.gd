@@ -319,8 +319,9 @@ func _physics_process(delta: float) -> void:
 		_pull_tick(delta)
 	var mv := _move + _push
 	if not _flying:
-		velocity.x = lerpf(velocity.x, mv.x, clampf(delta * 12.0, 0, 1))
-		velocity.z = lerpf(velocity.z, mv.z, clampf(delta * 12.0, 0, 1))
+		var acc := 12.0 * (arena.grip(global_position) if arena and is_on_floor() else 1.0)   # 얼음 위는 미끄럽다
+		velocity.x = lerpf(velocity.x, mv.x, clampf(delta * acc, 0, 1))
+		velocity.z = lerpf(velocity.z, mv.z, clampf(delta * acc, 0, 1))
 	var pre_speed := Vector2(velocity.x, velocity.z).length()
 	_fall_v = velocity.y
 	move_and_slide()
@@ -2354,6 +2355,8 @@ func _want_pickup(pk: ArenaPickup) -> bool:
 	var d_t := target.global_position.distance_to(pk.global_position)
 	if _dist < 2.4 and absf(_dy) < 1.0:
 		return false   # 바로 앞에서 싸우는 중이면 싸움부터
+	if arena and arena.find_path(global_position, pk.global_position, traits.get("wall_climb", false)).is_empty():
+		return false   # 갈 수 없는 곳 (벽을 못 타는데 기둥 꼭대기 등): 쳐다보며 맴돌지 않는다
 	if pk.kind == "heal" and hp < max_hp * 0.75 and d_me < 24.0:
 		return true
 	return d_me < d_t + 2.5 and d_me < 18.0

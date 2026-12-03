@@ -32,7 +32,7 @@ static func _faces(size: Vector3) -> Array:
 
 
 static func _garden(M: Dictionary) -> bool:
-	return str(M.get("theme", "sky")) == "garden"
+	return str(M.get("theme", "sky")) in ["garden", "snow"]   # 사원 모양 (붉은 옻칠 나무, 석등)
 
 
 # ---------------- 손잡이 (벽 타기 표시) ----------------

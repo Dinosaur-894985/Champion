@@ -47,12 +47,17 @@ var _trace := false   # trace=1: 대결 중 AI 상태 변화와 결과를 한 �
 
 ## 경기장이 돌려져 있으면(노을 정원) 점검 자리와 바라보는 방향도 같이 돌린다
 func _P(v: Vector3) -> Vector3:
+	if Game.mix_override > 0 and Arena.mix_mirror(Game.mix_override):
+		v.x = -v.x
 	return Arena._rot3(v, int(Arena.THEMES[Game.arena_theme()].turn))
 
 
 ## 거꾸로: 이 경기장 자리 → 하늘 경기장 기준 자리 (거리를 잴 때)
 func _U(v: Vector3) -> Vector3:
-	return Arena._rot3(v, (4 - int(Arena.THEMES[Game.arena_theme()].turn)) % 4)
+	v = Arena._rot3(v, (4 - int(Arena.THEMES[Game.arena_theme()].turn)) % 4)
+	if Game.mix_override > 0 and Arena.mix_mirror(Game.mix_override):
+		v.x = -v.x
+	return v
 
 
 func _Y(yaw: float) -> float:
@@ -84,6 +89,8 @@ func _initialize() -> void:
 			Game.arena_choice = a.substr(6)
 		elif a.begins_with("layout="):
 			Game.layout_choice = a.substr(7)
+		elif a.begins_with("mix="):
+			Game.mix_override = int(a.substr(4))   # 판 바꾸기 번호 (0 = 그대로)
 		elif a.begins_with("linger="):
 			_linger = int(a.substr(7))
 		elif a.begins_with("mystats="):
@@ -322,6 +329,12 @@ const CHASE_SETS := {
 		[Vector3(0, 6.6, 10), 6.1, false, "tower_by_lift"],
 		[Vector3(-8, 1.3, 1), 1.15, false, "deck_jump"],
 	],
+	"d": [
+		[Vector3(0, D_TOP, -13), D_TOP - 0.3, false, "altar_by_floating_steps"],
+		[Vector3(-15, 3.1, 2), 2.95, false, "hall_by_stairs"],
+		[Vector3(-19, 6.1, -19), 5.8, true, "bell_tower_climb"],
+		[Vector3(15.5, 6.6, -6), 6.2, true, "pagoda_climb"],
+	],
 	"c": [
 		[Vector3(0, 3.1, -14), 2.95, false, "ruin_by_stairs"],
 		[Vector3(-6.5, 4.6, 0), 4.4, true, "rock_climb"],
@@ -329,13 +342,14 @@ const CHASE_SETS := {
 		[Vector3(-2, 4.6, 0), 4.4, false, "log_bridge"],
 	],
 }
+const D_TOP := Arena.D_SKY + 0.1
 var CHASE_GOALS: Array = []
 var _goal := 0
 var _goal_start := 0
 
 
 func _start_chase() -> void:
-	CHASE_GOALS = CHASE_SETS.get(Game.layout_choice, CHASE_SETS.a)
+	CHASE_GOALS = CHASE_SETS.get(str(Arena.THEMES[Game.arena_theme()].get("layout", Game.layout_choice)), CHASE_SETS.a)
 	_phase = "chase"
 	_frame = 0
 	_goal = 0
@@ -351,6 +365,7 @@ func _chase_step() -> void:
 		_game.hud.hide_menu()
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 		player.hp = 100000
+		_game.arena.director.items = false   # 길찾기만 본다 (아이템을 쫓느라 목표를 떠나지 않게)
 	if not ai.active:
 		return
 	if _goal_start == 0:
@@ -385,6 +400,8 @@ func _set_goal(player: Player, ai: Duelist) -> void:
 	var g: Array = CHASE_GOALS[_goal]
 	player.global_position = _P(g[0])
 	player.velocity = Vector3.ZERO
+	if Game.mix_override > 0:
+		player._zip_cd = 999.0   # 판을 바꾼 점검: 서 있는 플레이어가 옆 짚라인을 잡고 내려가 버리지 않게
 	ai.traits["wall_climb"] = g[2]
 	ai.skills._cd["grapple"] = 999.0   # 갈고리 지름길 없이 길찾기만 본다
 	ai.global_position = Vector3(0, 0.1, 0)
