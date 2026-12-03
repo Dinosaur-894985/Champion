@@ -719,7 +719,7 @@ func show_menu(kind: String) -> void:
 const DIFFICULTY_INFO := {
 	"easy": "쉬움 · 느리게 휘두르고 잘 안 막아요. 처음 연습할 때",
 	"normal": "보통 · 막고, 피하고, 버릇을 읽어요",
-	"hard": "어려움 · 빨리 읽고 잘 막고, 속임수도 자주 써요",
+	"hard": "어려움 · 연습용 강적: 끝까지 보고 막아야 해요 (이기기 어려워요)",
 }
 
 

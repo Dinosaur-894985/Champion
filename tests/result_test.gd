@@ -85,6 +85,7 @@ func _process(_delta: float) -> bool:
 	var d := _game.duelist
 	if _f == 200:
 		# 숫자 세기가 끝나고 몇 대 주고받은 셈 치기
+		# 어려움 상대는 받는 피해가 줄어든다 (Duelist.DIFFICULTY.hard.taken) → 30 을 때려도 21 쯤
 		d.take_hit({"damage": 30, "react": "flinch", "guard": "normal", "dir": "side"}, Vector3.FORWARD, p)
 		p._take_damage(12, Vector3.BACK)
 		if _part == 1:
@@ -107,7 +108,7 @@ func _process(_delta: float) -> bool:
 			_check("승리: 상대를 비추는 카메라", _v.cam)
 		_check("%s: 결과 화면" % ("승리" if won else "패배"), h._menu_kind == ("win" if won else "lose") and Engine.time_scale == 1.0, h._menu_kind)
 		var st: Dictionary = h.result.get("stats", {})
-		_check("%s: 이번 판 숫자" % ("승리" if won else "패배"), int(st.get("dealt", 0)) >= 30 and int(st.get("taken", 0)) >= 12
+		_check("%s: 이번 판 숫자" % ("승리" if won else "패배"), int(st.get("dealt", 0)) >= 20 and int(st.get("taken", 0)) >= 12
 			and float(h.result.get("time", 0.0)) > 0.5, str(st))
 		var r := Records.load_all()
 		if won:
