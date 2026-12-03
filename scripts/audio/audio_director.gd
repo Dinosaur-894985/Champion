@@ -39,6 +39,12 @@ var _stinger: AudioStreamPlayer
 var _after_stinger := 0
 var _loops := {}
 var _pending_music := ""
+var _pending_amb := ""
+var _amb: AudioStreamPlayer
+var _amb_name := ""
+var _amb_tween: Tween
+## 배경 소리는 효과음 음량을 따르고, 아주 작게 깔린다
+const AMBIENCE_DB := -9.0
 
 
 ## 소리 고르기·음높이 흔들기에만 쓰는 난수. 게임 판단(AI)에 쓰는 전역 난수를 건드리지 않게 따로 둔다
@@ -72,10 +78,16 @@ func _ready() -> void:
 	_stinger = AudioStreamPlayer.new()
 	_stinger.bus = "Music"
 	add_child(_stinger)
+	_amb = AudioStreamPlayer.new()
+	_amb.bus = "SFX"
+	_amb.volume_db = -80.0
+	add_child(_amb)
 	_prepare_streams()
 	get_tree().node_added.connect(_on_node_added)
 	if _pending_music != "":
 		music(_pending_music)
+	if _pending_amb != "":
+		ambience(_pending_amb)
 
 
 # ---------------- 효과음 ----------------
@@ -226,6 +238,34 @@ func stinger(track: String, then := "") -> void:
 			music(then, 2.5, true))
 
 
+## 경기장 배경 소리 (바람·새·물결). 같은 이름이면 그대로 두어서 다시 대결해도 끊기지 않는다.
+func ambience(name: String, fade := 1.5) -> void:
+	if not is_inside_tree():
+		_pending_amb = name
+		return
+	if not SoundBank.AMBIENCE.has(name):
+		name = ""
+	if name == _amb_name:
+		return
+	_amb_name = name
+	if _amb_tween and _amb_tween.is_valid():
+		_amb_tween.kill()
+	_amb_tween = create_tween()
+	if name == "":
+		_amb_tween.tween_property(_amb, "volume_db", -80.0, fade)
+		_amb_tween.tween_callback(_amb.stop)
+		return
+	_amb.stop()
+	_amb.stream = SoundBank.AMBIENCE[name]
+	_amb.volume_db = -40.0
+	_amb.play()
+	_amb_tween.tween_property(_amb, "volume_db", AMBIENCE_DB, fade).set_trans(Tween.TRANS_SINE)
+
+
+func current_ambience() -> String:
+	return _amb_name
+
+
 ## 일시정지 메뉴가 열리면 음악을 살짝 줄인다
 func duck(on: bool) -> void:
 	_duck = -7.0 if on else 0.0
@@ -322,6 +362,10 @@ func _prepare_streams() -> void:
 		var ogg := SoundBank.MUSIC[track] as AudioStreamOggVorbis
 		if ogg:
 			ogg.loop = track in ["menu", "arena"]
+	for a in SoundBank.AMBIENCE:
+		var amb := SoundBank.AMBIENCE[a] as AudioStreamOggVorbis
+		if amb:
+			amb.loop = true
 	if not OS.has_feature("web"):
 		return
 	for sound in SoundBank.SFX:
@@ -330,6 +374,10 @@ func _prepare_streams() -> void:
 				AudioServer.register_stream_as_sample(s)
 	for track in SoundBank.MUSIC:
 		var s: AudioStream = SoundBank.MUSIC[track]
+		if not AudioServer.is_stream_registered_as_sample(s):
+			AudioServer.register_stream_as_sample(s)
+	for a in SoundBank.AMBIENCE:
+		var s: AudioStream = SoundBank.AMBIENCE[a]
 		if not AudioServer.is_stream_registered_as_sample(s):
 			AudioServer.register_stream_as_sample(s)
 

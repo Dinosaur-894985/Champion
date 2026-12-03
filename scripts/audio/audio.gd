@@ -56,6 +56,11 @@ static func music(track: String, fade := 1.2) -> void:
 	director().music(track, fade)
 
 
+## 경기장 배경 소리: "sky", "garden", "" (끄기). 없는 이름이면 끈다.
+static func ambience(name: String, fade := 1.5) -> void:
+	director().ambience(name, fade)
+
+
 ## 승리/패배 짧은 음악. then: 끝난 뒤 이어서 틀 곡
 static func stinger(track: String, then := "") -> void:
 	director().stinger(track, then)
