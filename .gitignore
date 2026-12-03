@@ -10,3 +10,4 @@ net_guest.log
 webrtc/
 net_signal.log
 _mixamo_src/
+tools/audio/.cache/

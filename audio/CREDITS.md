@@ -1,19 +1,36 @@
 # 소리 출처와 라이선스
 
-이 폴더의 효과음(`sfx/`)과 배경음악(`music/`)은 **전부 이 프로젝트에서 코드로 직접 합성한 오리지널**입니다.
+효과음(`sfx/`), 경기장 배경 소리(`ambience/`), 배경음악(`music/`)은 이 프로젝트의 코드가
+**진짜 녹음 재료와 직접 합성한 소리를 섞어서** 만든 것입니다.
 
-- 녹음, 샘플 팩, 다른 게임/음악의 소리 파일은 하나도 쓰지 않았습니다.
-- 만든 방법: `tools/audio/synth.py` 의 수학 함수(사인파, 잡음, 필터, 울림)로 소리를 만들고,
-  `tools/audio/make_sfx.py`(효과음 76종), `tools/audio/make_music.py`(경기장/메뉴 음악, 승리/패배 음악)가
-  악기 소리와 악보까지 직접 계산해서 파일로 씁니다.
-- 라이선스: 이 프로젝트의 것이며, 다른 곳에 써도 되도록 CC0(퍼블릭 도메인)으로 둡니다.
+## 녹음 재료
+
+1. **"Oculus Audio Pack 01"** by Oculus VR, LLC
+   (https://developers.meta.com/vr/downloads/package/oculus-audio-pack-1/),
+   licensed under CC BY 4.0 (`LICENSE-CC-BY-4.0.txt`).
+   Files renamed to the UCS naming convention; OGG previews transcoded from the original WAVs
+   (via github.com/facebookincubator/meta-open-sound).
+   이 게임에서는 잘라 붙이고, 높낮이를 바꾸고, 합성 소리와 섞어서 씁니다 (칼 부딪힘, 주먹, 발소리,
+   옷 스침, 휙 소리, 사슬, 탄피, 마법, 나무·쇠 부딪힘, 화면 버튼, 바람·새·호수·풍경 소리).
+2. **Meta Piano, Meta Steel Guitar, Meta Nylon Guitar** — Meta, CC0 1.0 (퍼블릭 도메인).
+   배경음악의 피아노와 기타를 한 음씩 이 녹음으로 연주합니다.
+
+원본 녹음 파일은 저장소와 게임에 넣지 않고, 만들 때만 고정된 버전
+(meta-open-sound 커밋 514c926e)을 받아 씁니다 (`tools/audio/samples.py`).
+
+## 직접 만든 부분
+
+북, 바탕 화음, 베이스, 그리고 무기·스킬마다 다른 개성 소리(쇠 울림, 낮은 울림, 마법 반짝임 등)는
+`tools/audio/synth.py` 의 수학 함수로 직접 합성했습니다. 악보도 전부 이 프로젝트의 오리지널입니다.
 
 ## 다시 만들기
 
 ```
-pip install numpy scipy        # ffmpeg 도 필요 (음악 OGG 변환)
+pip install numpy scipy        # ffmpeg 도 필요
 python3 tools/audio/make_music.py
+python3 tools/audio/make_ambience.py
 python3 tools/audio/make_sfx.py   # 효과음 + scripts/audio/sound_bank.gd(소리 목록) 를 새로 씀
 ```
 
-같은 시드로 돌리므로 항상 같은 소리가 나옵니다. 소리를 바꾸려면 위 파일의 숫자를 고치고 다시 돌리면 됩니다.
+같은 시드로 돌리므로 항상 같은 소리가 나옵니다. 효과음을 다시 만들면 예전 소리와 같은 크기로 들리게
+음량이 자동으로 맞춰집니다.

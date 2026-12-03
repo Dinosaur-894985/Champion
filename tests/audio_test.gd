@@ -70,6 +70,10 @@ func _check_bank() -> void:
 	for t in ["menu", "arena", "victory", "defeat"]:
 		if not SoundBank.MUSIC.has(t):
 			missing.append("music:" + t)
+	# 경기장마다 배경 소리(바람·물결)가 있어야 한다
+	for t in Arena.THEME_ORDER:
+		if not SoundBank.AMBIENCE.has(t):
+			missing.append("ambience:" + t)
 	var nulls := 0
 	for n in SoundBank.SFX:
 		for s in SoundBank.SFX[n].streams:
@@ -135,6 +139,7 @@ func _process(_delta: float) -> bool:
 					"swing": c.keys().any(func(k): return str(k).begins_with("swing_") or k == "grab_whoosh"),
 					"impact": c.keys().any(func(k): return str(k).begins_with("hit_") or str(k).begins_with("clash_") or k == "hurt" or k == "grab"),
 					"arena_music": Audio.director().current_music() == "arena",
+					"ambience": Audio.director().current_ambience() == _game.arena.theme,
 				}
 				var bad := need.keys().filter(func(k): return not need[k])
 				if not bad.is_empty() and _f < 60 * 15:

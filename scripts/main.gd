@@ -102,6 +102,8 @@ func _ready() -> void:
 	# 배경음악: 처음 화면과 연습장은 차분한 곡, 대결은 숫자 세기와 함께 긴박한 곡
 	if first_launch or mode in ["practice", "tutorial"]:
 		Audio.music("menu")
+	# 경기장 배경 소리 (바람·새·물결). 처음 화면에선 끈다
+	Audio.ambience("" if first_launch else theme)
 	if first_launch:
 		hud.show_menu("start")
 		if reopen_menu != "":

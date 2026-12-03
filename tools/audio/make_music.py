@@ -4,7 +4,8 @@
     python3 tools/audio/make_music.py
 
 audio/music/ 에 경기장 음악(arena.ogg), 메뉴 음악(menu.ogg), 승리/패배 짧은 음악을 만든다.
-악기 소리부터 악보까지 전부 이 파일 안의 코드로 만든 오리지널이다 (샘플, 녹음 없음).
+악보는 전부 이 파일 안의 오리지널이다. 피아노·기타는 진짜로 녹음한 악기 소리(Meta Piano,
+Meta Steel/Nylon Guitar, CC0)를 한 음씩 이어서 연주하고, 북·바탕 화음·베이스는 합성 소리로 만든다.
 반복 음악은 끝의 울림을 처음에 겹쳐 놓아서 이어 틀어도 끊김이 없다.
 필요: numpy, scipy, ffmpeg(libvorbis)
 """
@@ -18,6 +19,7 @@ import scipy.signal as sg
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from synth import SR, T, ad, drop_sine, expenv, hp, lp, n_of, bp, write_wav  # noqa: E402
+import samples  # noqa: E402
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 OUT = os.path.join(ROOT, "audio", "music")
@@ -62,7 +64,7 @@ class Song:
         return (bar * 4 + beat) * self.beat
 
     def put(self, x, time, pan=0.0, gain=1.0, rev=0.2):
-        s = n_of(time)
+        s = n_of(max(0.0, time))
         if s >= self.dry.shape[1]:
             return
         x = x[: self.dry.shape[1] - s] * gain
@@ -248,6 +250,27 @@ def lead(f, d, rng, vib=0.006):
     return x * env_adsr(d, 0.05, 0.3, 0.8, 0.25, total) * 0.4
 
 
+# 진짜 악기 (녹음한 음을 골라 쓴다). 세기마다 소리 색이 달라서 합성보다 훨씬 자연스럽다.
+INSTRUMENTS = {"piano": "meta-piano", "steel": "meta-steel-guitar", "nylon": "meta-nylon-guitar"}
+_ref = {}
+
+
+def play(inst, m, d, rng, vel=3, release=0.15):
+    """inst: piano/steel/nylon, m: midi, d: 누르고 있는 길이(초), vel: 세기 단계.
+    사람이 친 것처럼 세기를 조금씩 흔든다. 크기는 악기마다 '가장 센 가운데 도' 가 0.5 가 되게 맞춘다."""
+    name = INSTRUMENTS[inst]
+    if name not in _ref:
+        top = max(samples._instrument(name))
+        _ref[name] = 0.5 / (np.abs(samples.note(name, 60, top)).max() + 1e-9)
+    x = samples.note(name, int(m), vel, d, release, variant=int(rng.integers(0, 4)))
+    return x * _ref[name] * rng.uniform(0.88, 1.06)
+
+
+def human(rng, amount=0.008):
+    """사람 손처럼 박자를 아주 조금 앞뒤로 (기계처럼 딱딱 맞지 않게)."""
+    return rng.uniform(-amount, amount)
+
+
 # ------------------------------------------------------------------
 # 곡
 # ------------------------------------------------------------------
@@ -297,12 +320,14 @@ def arena():
         notes = chord_notes(name)
         root = notes[0]
         tones = [notes[0] + 12, notes[1] + 12, notes[2] + 12, notes[0] + 24]
-        # 바이올린처럼 쉼 없이 도는 16분음표
+        # 쉼 없이 도는 16분음표: 진짜 쇠줄 기타를 빠르게 뜯는다 (센 박은 세게)
         if not (sec == 0 and bar < 2):
             for k in range(16):
                 m = tones[pattern[k]]
                 g = accent[k] * (0.55 if sec == 0 else 0.75 if sec == 2 else 0.85)
-                s.put(pluck(mtof(m), s.beat / 4 * 0.9, r), s.t(bar, k / 4), pan=-0.35 if k % 2 else 0.35, gain=g * 0.7, rev=0.25)
+                vel = 3 if accent[k] >= 0.85 else 2
+                s.put(play("steel", m, s.beat / 4 * 0.85, r, vel, 0.06), s.t(bar, k / 4) + human(r, 0.006),
+                      pan=-0.35 if k % 2 else 0.35, gain=g * 0.75, rev=0.22)
         # 베이스
         if sec == 0 and bar >= 4:
             s.put(bass(mtof(root - 12), s.beat * 4 * 0.95, r, 0.8), s.t(bar), gain=0.6, rev=0.05)
@@ -316,12 +341,15 @@ def arena():
         # 바탕 화음
         if sec >= 1 or bar >= 4:
             s.put(pad([mtof(m + 12) for m in notes], s.beat * 4, r, 1300 if sec != 2 else 1000), s.t(bar), gain=0.55, rev=0.5)
-        # 금관 찌르기
+        # 찌르는 화음: 피아노 낮은 화음을 세게 + 금관은 아주 옅게 겹쳐 두께만
         if sec in (1, 3):
             for b in (0, 1.5):
-                s.put(brass([mtof(m + 12) for m in notes] + [mtof(notes[0])], s.beat * 0.55, r), s.t(bar, b), gain=0.55, rev=0.35)
+                for j, m in enumerate([notes[0] - 12, notes[0], notes[1], notes[2]]):
+                    s.put(play("piano", m, s.beat * 0.5, r, 4, 0.2), s.t(bar, b) + j * 0.004 + human(r, 0.004), pan=-0.1, gain=0.42, rev=0.3)
+                s.put(brass([mtof(m + 12) for m in notes] + [mtof(notes[0])], s.beat * 0.55, r), s.t(bar, b), gain=0.18, rev=0.35)
             if bar % 2 == 1:
-                s.put(brass([mtof(m + 12) for m in notes], s.beat * 0.4, r), s.t(bar, 3.5), gain=0.3, rev=0.35)
+                for m in [notes[0], notes[1], notes[2]]:
+                    s.put(play("piano", m, s.beat * 0.35, r, 3, 0.15), s.t(bar, 3.5) + human(r, 0.005), gain=0.28, rev=0.3)
         # 북
         if sec == 0:
             s.put(TK, s.t(bar, 0), gain=0.65, rev=0.3)
@@ -359,14 +387,17 @@ def arena():
                 s.put(riser(r, s.beat * 4), s.t(bar), gain=0.45, rev=0.3)
         if bar == 31:
             s.put(riser(r, s.beat * 4), s.t(bar), gain=0.4, rev=0.3)
-    # 주제 선율: 9~16 마디는 낮게 한 번, 25~32 마디는 크게
+    # 주제 선율 (피아노 옥타브): 9~16 마디는 낮고 여리게, 25~32 마디는 높고 세게
     for (b, bt, ln, m) in motif:
-        s.put(lead(mtof(m - 12), ln * s.beat * 0.95, r), s.t(8 + b, bt), pan=0.1, gain=0.32, rev=0.35)
-        s.put(lead(mtof(m), ln * s.beat * 0.95, r), s.t(24 + b, bt), pan=-0.1, gain=0.55, rev=0.4)
-        s.put(brass([mtof(m - 12)], ln * s.beat * 0.9, r, 2600, 900), s.t(24 + b, bt), pan=0.15, gain=0.35, rev=0.4)
-    # 17~24: 낮은 현이 긴 음으로 긴장을 끈다
+        h = human(r, 0.006)
+        s.put(play("piano", m - 12, ln * s.beat * 0.95, r, 2, 0.25), s.t(8 + b, bt) + h, pan=0.1, gain=0.55, rev=0.35)
+        s.put(play("piano", m, ln * s.beat * 0.95, r, 4, 0.3), s.t(24 + b, bt) + h, pan=-0.1, gain=0.6, rev=0.4)
+        s.put(play("piano", m - 12, ln * s.beat * 0.95, r, 3, 0.3), s.t(24 + b, bt) + h + 0.003, pan=0.1, gain=0.45, rev=0.4)
+        s.put(brass([mtof(m - 12)], ln * s.beat * 0.9, r, 2600, 900), s.t(24 + b, bt), pan=0.15, gain=0.14, rev=0.4)
+    # 17~24: 낮은 피아노가 마디마다 길게 울려 긴장을 끈다 (현은 바탕 화음이 맡음)
     for i, m in enumerate([62, 64, 65, 65, 62, 64, 61, 61]):
-        s.put(lead(mtof(m), s.beat * 3.8, r, 0.004), s.t(16 + i), gain=0.28, rev=0.5)
+        s.put(play("piano", m - 12, s.beat * 3.8, r, 3, 0.5), s.t(16 + i), gain=0.45, rev=0.5)
+        s.put(play("piano", m - 24, s.beat * 3.8, r, 2, 0.5), s.t(16 + i) + 0.004, gain=0.35, rev=0.5)
     return s.render(rt60=1.9, wet=0.4, target_rms_db=-17.0)
 
 
@@ -393,8 +424,10 @@ def menu():
         s.put(pad([mtof(m) for m in notes] + [mtof(notes[0] + 12)], s.beat * 4, r, 1100, 0.8, 1.5), s.t(bar), gain=0.6, rev=0.6)
         s.put(bass(mtof(notes[0] - 24), s.beat * 3.9, r, 0.6), s.t(bar), gain=0.35, rev=0.1)
         tones = [notes[0] + 12, notes[1] + 12, notes[2] + 12, notes[0] + 24]
+        # 나일론 기타를 손가락으로 뜯는 아르페지오 (울림은 다음 음까지 이어 둔다)
         for k in range(8):
-            s.put(harp(mtof(tones[arp[k]]), s.beat / 2, r), s.t(bar, k / 2), pan=-0.4 + 0.1 * k, gain=0.5 if k else 0.6, rev=0.45)
+            s.put(play("nylon", tones[arp[k]], s.beat * 1.2, r, 1, 0.4), s.t(bar, k / 2) + human(r, 0.012),
+                  pan=-0.4 + 0.1 * k, gain=0.62 if k else 0.72, rev=0.45)
         if bar % 2 == 0:
             s.put(TK, s.t(bar), gain=0.38, rev=0.45)
         if bar >= 4:
@@ -402,8 +435,9 @@ def menu():
             for k in range(16):
                 s.put(shaker(r), s.t(bar, k / 4), pan=0.4, gain=0.3 if k % 2 else 0.4, rev=0.1)
     for (b, bt, ln, m) in melody:
-        s.put(brass([mtof(m - 12)], ln * s.beat * 0.95, r, 1800, 700), s.t(b, bt), pan=0.1, gain=0.45, rev=0.5)
-        s.put(lead(mtof(m), ln * s.beat * 0.95, r, 0.004), s.t(b, bt), pan=-0.1, gain=0.18, rev=0.55)
+        h = human(r, 0.01)
+        s.put(play("piano", m, ln * s.beat * 0.95, r, 2, 0.5), s.t(b, bt) + h, pan=-0.1, gain=0.85, rev=0.5)
+        s.put(brass([mtof(m - 12)], ln * s.beat * 0.95, r, 1800, 700), s.t(b, bt), pan=0.1, gain=0.18, rev=0.5)
     return s.render(rt60=2.4, wet=0.45, target_rms_db=-20.0)
 
 
@@ -412,15 +446,21 @@ def victory():
     r = s.rng
     seq = [(0, 58), (0.25, 62), (0.5, 65), (0.75, 70)]
     for bt, m in seq:
-        s.put(brass([mtof(m)], s.beat * 0.3, r), s.t(0, bt), gain=0.6, rev=0.4)
-    s.put(brass([mtof(m) for m in (58, 62, 65, 70, 74)], s.beat * 3.5, r, 3600, 1400), s.t(0, 1), gain=0.8, rev=0.5)
+        s.put(play("piano", m + 12, s.beat * 0.3, r, 3, 0.2), s.t(0, bt), gain=0.5, rev=0.4)
+        s.put(play("steel", m, s.beat * 0.3, r, 3, 0.1), s.t(0, bt) + 0.005, gain=0.4, rev=0.4)
+    # 큰 마지막 화음: 피아노 세게 + 기타를 위에서 아래로 쓸어 치기 + 금관은 옅게
+    for j, m in enumerate((46, 58, 62, 65, 70, 74)):
+        s.put(play("piano", m, s.beat * 3.5, r, 4, 1.0), s.t(0, 1) + j * 0.006, gain=0.45, rev=0.5)
+    for j, m in enumerate((58, 62, 65, 70, 74)):
+        s.put(play("steel", m, s.beat * 3.5, r, 3, 0.8), s.t(0, 1) + 0.01 + j * 0.018, gain=0.4, rev=0.5)
+    s.put(brass([mtof(m) for m in (58, 62, 65, 70, 74)], s.beat * 3.5, r, 3600, 1400), s.t(0, 1), gain=0.3, rev=0.5)
     s.put(pad([mtof(m) for m in (46, 58, 62, 65)], s.beat * 3.5, r, 1800, 0.05, 1.5), s.t(0, 1), gain=0.6, rev=0.5)
     for k in range(10):
         s.put(taiko(r, 70, 0.4), s.t(0, k * 0.1), gain=0.25 + k * 0.05, rev=0.3)
     s.put(taiko(r, 60), s.t(0, 1), gain=1.0, rev=0.4)
     s.put(crash(r, 3.0), s.t(0, 1), gain=0.6, rev=0.5)
     for i, m in enumerate((82, 86, 89, 94)):
-        s.put(harp(mtof(m), 0.2, r), s.t(0, 1.25 + i * 0.12), gain=0.25, rev=0.6)
+        s.put(play("piano", m, 0.3, r, 2, 0.6), s.t(0, 1.25 + i * 0.12), gain=0.3, rev=0.6)
     return s.render_oneshot(2.2, 0.45, -15.0)
 
 
@@ -428,7 +468,10 @@ def defeat():
     s = Song(80, 2, seed=8, tail=3.5)
     r = s.rng
     for i, m in enumerate((58, 57, 55)):
-        s.put(brass([mtof(m - 12)], s.beat * (0.9 if i < 2 else 3.0), r, 1500, 600), s.t(0, i), gain=0.7, rev=0.5)
+        ln = s.beat * (0.9 if i < 2 else 3.0)
+        s.put(play("piano", m - 12, ln, r, 2, 0.6), s.t(0, i) + human(r, 0.01), gain=0.6, rev=0.5)
+        s.put(play("piano", m - 24, ln, r, 2, 0.6), s.t(0, i) + 0.006, gain=0.4, rev=0.5)
+        s.put(brass([mtof(m - 12)], ln, r, 1500, 600), s.t(0, i), gain=0.2, rev=0.5)
     s.put(pad([mtof(m) for m in (43, 55, 58, 62)], s.beat * 3.5, r, 900, 0.4, 2.0), s.t(0, 1.5), gain=0.6, rev=0.6)
     s.put(taiko(r, 50, 1.5), s.t(0, 2), gain=1.0, rev=0.5)
     s.put(bass(mtof(31), s.beat * 3, r, 0.5), s.t(0, 2), gain=0.6, rev=0.2)
