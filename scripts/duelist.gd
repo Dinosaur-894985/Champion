@@ -48,6 +48,8 @@ var grab_chance := 0.35         # 막고 있는 상대에게 다가가 잡기
 ## 쉬움은 굼뜨고 덜 막고 덜 아프게, 어려움은 빨리 읽고 잘 막고 속임수도 자주.
 ## read: 공격 방향 읽기 더하기, windup: 휘두르는 준비·회복 시간 배율, damage: 주는 피해 배율,
 ## special: 필살기가 차면 쓰는 확률
+## 어려움 전용: late_read 늦게 방향 틀기, stun 휘청 시간 배율, taken 받는 피해 배율, kite 원거리 무기 거리 벌리기.
+## 어려움 목표: 사람처럼 반응하는 점검 봇(bot=good react=12)이 20%대만 이기기 (연습 상대)
 const DIFFICULTY := {
 	"easy": {"aggression": 0.48, "block_chance": 0.28, "parry_chance": 0.14, "dodge_chance": 0.08,
 		"reaction_time": 0.2, "counter_chance": 0.35, "combo_chance": 0.35, "charge_chance": 0.12,
@@ -55,13 +57,20 @@ const DIFFICULTY := {
 	"normal": {},
 	"hard": {"aggression": 0.62, "block_chance": 0.58, "parry_chance": 0.42, "dodge_chance": 0.24,
 		"reaction_time": 0.05, "counter_chance": 0.85, "combo_chance": 0.68, "charge_chance": 0.2,
-		"feint_chance": 0.42, "grab_chance": 0.45, "read": 0.15, "windup": 0.88, "damage": 1.1, "special": 0.8},
+		"feint_chance": 0.42, "grab_chance": 0.45, "read": 0.15, "windup": 0.84, "damage": 1.15, "special": 0.8,
+		"late_read": 0.75, "stun": 0.5, "taken": 0.7, "kite": 2.4},
 }
 const DIFFICULTY_NAMES := {"easy": "쉬움", "normal": "보통", "hard": "어려움"}
 var difficulty := "normal"
 var _windup_scale := 1.0
 var _damage_scale := 1.0
 var _special_chance := 0.55
+## 어려움 전용 (보통·쉬움은 0/1 그대로라 아무 변화 없음)
+var late_read := 0.0            # 내 공격에 맞춰 일찍 막으면, 휘두르기 직전에 방향을 틀거나 잡기로 바꾸는 확률
+var _stun_scale := 1.0          # 휘청·튕겨남에서 정신 차리는 시간 배율
+var _taken_scale := 1.0         # 받는 피해 배율 (몸이 단단하다)
+var _late_checked := false
+var _kite_scale := 1.0          # 활·지팡이·총·수리검: 붙으면 뒤로 빠져 거리를 벌리는 정도
 ## 튜토리얼 연습 상대: 혼자 판단하지 않고, 다가와 서서 천천히 한 방씩만 휘두른다.
 ## 막거나 피하지 않고, 속임수도 안 쓰고, 쓰러지지도 않는다 (scripts/tutorial.gd 가 조종).
 var tutor := false
@@ -368,6 +377,12 @@ func _apply_difficulty() -> void:
 				_damage_scale = float(d.damage)
 			"special":
 				_special_chance = float(d.special)
+			"stun":
+				_stun_scale = float(d.stun)
+			"taken":
+				_taken_scale = float(d.taken)
+			"kite":
+				_kite_scale = float(d.kite)
 			_:
 				set(k, d[k])
 
@@ -478,7 +493,8 @@ func _think() -> void:
 		return
 	var wai: Dictionary = Weapons.get_weapon(weapon).ai
 	# 활: 가까이 붙으면 뒤로 빠져 거리를 벌린다 (붙으면 약하다)
-	if wai.has("kite") and _dist < 4.2 and stamina > 45.0 and is_on_floor() and randf() < 0.3 * float(wai.kite):
+	var kite := float(wai.get("kite", 0.6 if wai.has("throw") and _kite_scale > 1.0 else 0.0)) * _kite_scale
+	if kite > 0.0 and _dist < 4.2 and stamina > 45.0 and is_on_floor() and randf() < 0.3 * kite:
 		_dash_dir(-1.0, 0.45)
 		return
 	# 사슬낫: 중간 거리면 사슬을 던져 끌어온다
@@ -769,6 +785,7 @@ func _start_attack(kind: String) -> void:
 		_chain_landed = 0
 	_grab_wait = 0.0
 	_feint_checked = false
+	_late_checked = false
 	stats["move_" + kind] = stats.get("move_" + kind, 0) + 1
 	sm.go("windup")
 
@@ -870,6 +887,8 @@ func _windup_update(_delta: float) -> void:
 		_feint_checked = true
 		if _try_feint():
 			return
+	if late_read > 0.0 and not _late_checked and not tutor and _state_t >= _windup_len * 0.55 and _try_late_read():
+		return
 	if _state_t >= _windup_len:
 		sm.go("strike")
 
@@ -923,6 +942,43 @@ func _try_feint() -> bool:
 		_dash_dir(0.3, 1.0)
 	else:
 		_back_to_neutral()
+	return true
+
+
+## 어려움: 상대가 내 공격을 보고 미리 막기를 올리면(튕겨내기를 노리면), 휘두르기 직전에
+## 막는 쪽을 피해 방향을 틀거나, 붙어 있으면 잡기로 바꾼다. 바꾼 뒤엔 짧게 다시 준비한다.
+## 그래서 '보자마자 막기'만으로는 못 이기고, 끝까지 보고 막거나 피해야 한다.
+func _try_late_read() -> bool:
+	if not target.blocking or _attack in ["counter", "grab", "special"] or float(_mv(_attack).get("pull", 0.0)) > 0.0 \
+			or _mv(_attack).has("projectile"):
+		return false
+	_late_checked = true
+	if randf() >= late_read:
+		return false
+	stats["late_read"] = stats.get("late_read", 0) + 1
+	if _dist < float(_mv("grab").reach) + 0.3 and randf() < 0.25:
+		stats["late_grab"] = stats.get("late_grab", 0) + 1
+		_start_attack("grab")
+		_late_checked = true
+		_feint_checked = true
+		_windup_len = 0.26
+		return true
+	var dir := AttackDir.SIDE
+	for i in 4:
+		dir = mind.choose_dir(target.guard_dir)
+		if not AttackDir.blocks(target.guard_dir, dir):
+			break
+	if AttackDir.blocks(target.guard_dir, dir):
+		return false
+	stats["late_switch"] = stats.get("late_switch", 0) + 1
+	_combo_left = 0
+	_attack = _move_for_dir_any(dir)
+	var data: Dictionary = _mv(_attack)
+	_windup_len = maxf(data.ai_windup * _atk_mult() * 0.5, 0.24)
+	sm.time = 0.0
+	rig.set_pose(data.body.windup, 3.0 / _windup_len, str(data.get("hand", "")))
+	_kick_pose(data, 0.5)
+	_play("feint")
 	return true
 
 
@@ -1083,7 +1139,7 @@ func _stagger_update(_delta: float) -> void:
 
 
 func _stagger(t: float, big: bool = true) -> void:
-	sm.go("stagger", {"time": t * build.stun_mult(), "big": big})
+	sm.go("stagger", {"time": t * build.stun_mult() * _stun_scale, "big": big})
 
 
 # ---------------- 길찾기와 벽 오르기 ----------------
@@ -1406,7 +1462,7 @@ func _take_hit(info: Dictionary, dir: Vector3) -> String:
 	if dead:
 		return "none"
 	# 표식이 붙었거나 질주 모드를 켠 채면 더 아프다
-	var damage: int = int(round(float(info.damage) * skills.damage_taken_mult() * (float(CharacterBuild.SKILLS.mark.bonus) if skills.is_marked() else 1.0)))
+	var damage: int = int(round(float(info.damage) * _taken_scale * skills.damage_taken_mult() * (float(CharacterBuild.SKILLS.mark.bonus) if skills.is_marked() else 1.0)))
 	var big: bool = info.react == "stagger"
 	if _iframes > 0.0:
 		# 옆으로 피했다 → 대시가 끝나면 반격

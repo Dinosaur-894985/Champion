@@ -8,6 +8,7 @@ extends SceneTree
 ##  5) 수싸움(only=rps): 가위바위보(공격>잡기>막기>공격), 방향 막기, 속임수, 던져서 벽꽝을 하나씩 확인한다.
 ## 자동 조종(bot=): good 방향을 읽고 막고 섞어 공격 / masher 옆 베기만 연타 / blocker 옆으로만 막고 버팀
 ##                  grabber 잡기만 / dodger 옆으로 피하고 반격 / kiter 수리검 들고 뒤로 달리며 Q 만 던지기
+##                  react=12: good 봇을 사람처럼 0.2초 늦게 보고, 타이밍이 조금 어긋나고, 가끔 방향을 헷갈리게 (난이도 측정용)
 ## 밸런스 측정: mystats=힘,체,민,기,지[,스킬+스킬] aistats=... (능력치 직접 정하기, 스킬 없으면 생략)
 ##              maxf=프레임 (대결 제한 시간, 기본 1500). 끝에 RESULT 한 줄이 나온다. 여러 판은 tools/balance_sim.sh
 ## 실행: godot --headless --fixed-fps 60 -s res://tests/smoke_test.gd
@@ -36,6 +37,11 @@ var _mystats := ""
 var _aistats := ""
 var _maxf := 1500
 var _kite_t := 0
+var _react := 0      # react=프레임: good 봇이 AI 동작을 이만큼 늦게 본다 (사람 반응 속도 흉내, 12 = 0.2초)
+var _seen := []      # 늦게 보기용 지난 프레임 기록 [준비 중?, 남은 시간, 방향]
+var _jit := 0.0      # 사람 흉내: 이번 공격에서 막기 누르는 때가 어긋나는 정도
+var _misread := false   # 사람 흉내: 이번 공격 방향을 잘못 봤다
+var _last_seen := ""
 var _trace := false   # trace=1: 대결 중 AI 상태 변화와 결과를 한 줄씩 출력
 
 
@@ -86,6 +92,8 @@ func _initialize() -> void:
 			_aistats = a.substr(8)
 		elif a.begins_with("maxf="):
 			_maxf = int(a.substr(5))
+		elif a.begins_with("react="):
+			_react = int(a.substr(6))
 		elif a == "trace=1":
 			_trace = true
 	seed(seed_value)
@@ -503,6 +511,17 @@ func _autopilot(player: Player, ai: Duelist) -> void:
 	if threat:
 		time_left = ai._windup_len - ai._state_t
 	var adir := ai.attack_dir()
+	if _react > 0:
+		# 사람처럼 늦게 본다: react 프레임 전의 모습으로 판단하고, 남은 시간도 그때 기준으로 어림한다
+		_seen.append([threat, time_left, adir])
+		if _seen.size() > _react:
+			var old: Array = _seen.pop_front()
+			threat = old[0]
+			time_left = float(old[1]) - _react / 60.0
+			adir = old[2]
+		else:
+			threat = false
+			adir = ""
 	if adir == "grab":
 		# 잡으려 한다: 막지 말고 먼저 벤다 (공격 > 잡기)
 		Input.action_release("block")
@@ -510,12 +529,22 @@ func _autopilot(player: Player, ai: Duelist) -> void:
 			player.attack_pressed("mid")
 			player.attack_released()
 		return
+	var gdir := adir
+	if _react > 0:
+		# 사람 흉내: 공격(또는 바뀐 방향)을 볼 때마다 타이밍이 조금 어긋나고, 가끔 방향을 잘못 본다
+		var key := adir if threat else ""
+		if key != _last_seen and key != "":
+			_jit = randf_range(-0.08, 0.1)
+			_misread = randf() < 0.2
+		_last_seen = key
+		if _misread and adir != "":
+			gdir = AttackDir.ALL[(AttackDir.ALL.find(adir) + 1) % AttackDir.ALL.size()]
 	# 막기: 상대 공격 방향을 보고, 칼이 닿기 직전에 눌러서 튕겨내기를 노린다
-	if threat and time_left < 0.14 and dist < 3.2:
-		player.set_guard(adir)
+	if threat and time_left < 0.14 + _jit and dist < 3.2:
+		player.set_guard(gdir)
 		Input.action_press("block")
-	elif player.blocking and adir != "" and adir != player.guard_dir:
-		player.set_guard(adir)   # 속임수로 방향이 바뀌면 다시 맞춘다
+	elif player.blocking and gdir != "" and gdir != player.guard_dir:
+		player.set_guard(gdir)   # 속임수로 방향이 바뀌면 다시 맞춘다
 	elif ai.state != "strike":
 		Input.action_release("block")
 	# 거리 조절
