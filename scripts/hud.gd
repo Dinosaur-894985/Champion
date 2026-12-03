@@ -869,6 +869,7 @@ func _add_arena_row() -> void:
 		lays.append([Arena.layout_name(l), "layout_" + l, l])
 	lays.append(["랜덤", "layout_random", "random"])
 	_choice_row("배치", lays, Game.get_layout_choice(), 128)
+	_choice_row("판 변화", [["라운드마다 새로", "mix_on", "on"], ["늘 같게", "mix_off", "off"]], Game.get_mix_choice(), 170)
 
 
 ## [글자, 고르면 보낼 것, 값] 버튼 줄. now 와 값이 같은 버튼이 밝다.

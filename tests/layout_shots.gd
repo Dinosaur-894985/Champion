@@ -1,6 +1,6 @@
 extends SceneTree
 ## 배치(A/B/C) 사진: 높은 곳에서 내려다본 모습 + 결투하는 눈높이 + 가까이.
-## 실행: godot --resolution 960x540 -s res://tests/layout_shots.gd -- shots=폴더 layout=b [arena=garden]
+## 실행: godot --resolution 960x540 -s res://tests/layout_shots.gd -- shots=폴더 layout=b [arena=garden] [mix=번호]
 ## 사진 이름: <배치>_<경기장>_<번호>.png
 const GAME := preload("res://scenes/main.tscn")
 ## [이름, 카메라 위치, 바라볼 곳] (하늘 경기장 기준, 정원은 돌린다)
@@ -26,11 +26,15 @@ func _initialize() -> void:
 			Game.arena_choice = a.substr(6)
 		elif a.begins_with("layout="):
 			Game.layout_choice = a.substr(7)
+		elif a.begins_with("mix="):
+			Game.mix_override = int(a.substr(4))
 	if Game.arena_choice == "":
 		Game.arena_choice = "sky"
 	if Game.layout_choice == "":
 		Game.layout_choice = "a"
 	_tag = "%s_%s" % [Game.layout_choice, Game.arena_choice]
+	if Game.mix_override > 0:
+		_tag += "_mix%d" % Game.mix_override
 	Game.next_mode = "practice"
 	_game = GAME.instantiate()
 	root.add_child(_game)

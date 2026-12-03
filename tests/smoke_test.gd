@@ -47,12 +47,17 @@ var _trace := false   # trace=1: 대결 중 AI 상태 변화와 결과를 한 �
 
 ## 경기장이 돌려져 있으면(노을 정원) 점검 자리와 바라보는 방향도 같이 돌린다
 func _P(v: Vector3) -> Vector3:
+	if Game.mix_override > 0 and Arena.mix_mirror(Game.mix_override):
+		v.x = -v.x
 	return Arena._rot3(v, int(Arena.THEMES[Game.arena_theme()].turn))
 
 
 ## 거꾸로: 이 경기장 자리 → 하늘 경기장 기준 자리 (거리를 잴 때)
 func _U(v: Vector3) -> Vector3:
-	return Arena._rot3(v, (4 - int(Arena.THEMES[Game.arena_theme()].turn)) % 4)
+	v = Arena._rot3(v, (4 - int(Arena.THEMES[Game.arena_theme()].turn)) % 4)
+	if Game.mix_override > 0 and Arena.mix_mirror(Game.mix_override):
+		v.x = -v.x
+	return v
 
 
 func _Y(yaw: float) -> float:
@@ -84,6 +89,8 @@ func _initialize() -> void:
 			Game.arena_choice = a.substr(6)
 		elif a.begins_with("layout="):
 			Game.layout_choice = a.substr(7)
+		elif a.begins_with("mix="):
+			Game.mix_override = int(a.substr(4))   # 판 바꾸기 번호 (0 = 그대로)
 		elif a.begins_with("linger="):
 			_linger = int(a.substr(7))
 		elif a.begins_with("mystats="):
@@ -385,6 +392,8 @@ func _set_goal(player: Player, ai: Duelist) -> void:
 	var g: Array = CHASE_GOALS[_goal]
 	player.global_position = _P(g[0])
 	player.velocity = Vector3.ZERO
+	if Game.mix_override > 0:
+		player._zip_cd = 999.0   # 판을 바꾼 점검: 서 있는 플레이어가 옆 짚라인을 잡고 내려가 버리지 않게
 	ai.traits["wall_climb"] = g[2]
 	ai.skills._cd["grapple"] = 999.0   # 갈고리 지름길 없이 길찾기만 본다
 	ai.global_position = Vector3(0, 0.1, 0)

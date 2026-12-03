@@ -14,9 +14,16 @@ static var opponent_preset := "검객"
 static var current_opponent: CharacterBuild = null
 ## AI 난이도 "easy" / "normal" / "hard". 비어 있으면 기록 파일에서 읽는다 (처음엔 보통)
 static var difficulty := ""
-## 경기장: "sky" / "garden" / "random". 비어 있으면 기록 파일에서 읽는다 (처음엔 하늘 경기장)
+## 경기장: "sky" / "garden" / "snow" / "random". 비어 있으면 기록 파일에서 읽는다 (처음엔 하늘 경기장)
 static var arena_choice := ""
 static var layout_choice := ""   # 경기장 배치와 모양 (Arena.LAYOUTS: a/b/c, 또는 random)
+## 판 바꾸기: "on" 라운드마다 기둥·담·바위를 새로 세우고 좌우도 가끔 뒤집는다, "off" 늘 같은 모양.
+## 비어 있으면 기록 파일에서 읽는다 (처음엔 켬)
+static var mix_choice := ""
+## 점검용: 0 이상이면 이 번호로 판을 바꾼다 (0 = 바꾸지 않음). 점검에서 띄운 게임은 정하지 않으면 바꾸지 않는다
+static var mix_override := -1
+## 이번 경기의 판 바꾸기 씨앗 (새 경기마다 새로, 라운드 번호를 더해 라운드마다 다른 모양)
+static var _mix_base := 0
 ## 대결 결과를 전적에 남기나 (점검에서 끌 수 있다)
 static var record_results := true
 ## 다시 불러온 뒤 처음 화면 대신 열 메뉴 (내 캐릭터를 바꿨을 때 보던 화면으로 돌아가려고)
@@ -67,6 +74,7 @@ func _ready() -> void:
 	arena = Arena.new()
 	arena.theme = theme
 	arena.layout = "a" if next_mode == "tutorial" else arena_layout()   # 튜토리얼은 늘 A 배치
+	arena.mix_seed = arena_mix_seed(next_mode, get_tree().current_scene == self)
 	add_child(arena)
 
 	var first_launch := next_mode == ""
@@ -349,6 +357,40 @@ static func arena_layout() -> String:
 	return _random_layout
 
 
+## 판 바꾸기 켜고 끄기 ("on" / "off")
+static func get_mix_choice() -> String:
+	if mix_choice == "":
+		mix_choice = str(Progress.get_value("arena", "mix", "on"))
+		if not mix_choice in ["on", "off"]:
+			mix_choice = "on"
+	return mix_choice
+
+
+static func set_mix_choice(c: String) -> void:
+	if c in ["on", "off"]:
+		mix_choice = c
+		Progress.set_value("arena", "mix", c)
+
+
+## 이번 라운드 판 바꾸기 번호 (0 = 바꾸지 않음). 온라인은 방장이 정한 씨앗에 라운드 번호를 더해
+## 두 화면이 똑같은 모양이 된다. 튜토리얼은 늘 그대로.
+static func arena_mix_seed(for_mode: String, real_game := true) -> int:
+	if mix_override >= 0:
+		return mix_override
+	if for_mode == "tutorial" or not real_game:
+		return 0
+	var base := 0
+	if Net.online:
+		base = int(Net.link().settings.get("mix", 0))
+	elif get_mix_choice() == "on":
+		if _mix_base == 0:
+			_mix_base = randi_range(1, 999999)
+		base = _mix_base
+	if base == 0:
+		return 0
+	return base * 97 + match_round
+
+
 ## 이겨야 하는 라운드 수 (처음엔 3판 2선승)
 static func wins_needed() -> int:
 	if rounds_override > 0:
@@ -366,6 +408,7 @@ static func set_wins_needed(n: int) -> void:
 
 
 static func reset_match() -> void:
+	_mix_base = 0   # 새 경기는 새 모양
 	match_wins = [0, 0]
 	match_round = 1
 	match_stats = {}
@@ -576,6 +619,10 @@ func _on_menu_choice(choice: String) -> void:
 		set_layout_choice(choice.substr(7))
 		hud.show_menu("online" if hud.menu_kind() == "online" else "opponent")
 		return
+	if choice.begins_with("mix_"):
+		set_mix_choice(choice.substr(4))
+		hud.show_menu("online" if hud.menu_kind() == "online" else "opponent")
+		return
 	if choice.begins_with("wins_"):
 		# 경기 길이 바꾸기 (상대 고르기 화면, 친구와 대결 화면)
 		set_wins_needed(int(choice.substr(5)))
@@ -695,7 +742,8 @@ func _online_choice(choice: String) -> void:
 		var layout_pick := get_layout_choice()
 		if layout_pick == "random":
 			layout_pick = Arena.LAYOUT_ORDER.pick_random()
-		net.host_room(player.build, {"arena": arena_pick, "layout": layout_pick, "wins": wins_needed()})
+		var mix := randi_range(1, 999999) if get_mix_choice() == "on" else 0
+		net.host_room(player.build, {"arena": arena_pick, "layout": layout_pick, "wins": wins_needed(), "mix": mix})
 		hud.show_menu("online_wait")
 	elif choice.begins_with("online_join:"):
 		var code := NetRoom.clean_code(choice.substr(12))

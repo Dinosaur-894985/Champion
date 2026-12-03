@@ -16,7 +16,7 @@ import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from synth import SR, hp, lp, n_of, write_wav  # noqa: E402
-from samples import oc  # noqa: E402
+from samples import oc, vs  # noqa: E402
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 OUT = os.path.join(ROOT, "audio", "ambience")
@@ -63,6 +63,20 @@ def garden():
     return seamless(x, length)
 
 
+def snow():
+    """설산 사원: 산꼭대기 바람(새소리는 걸러 낸 먹먹한 바람) + 아주 멀리 낮게 울리는 사원 풍경."""
+    wind = oc("WINDVege_LightWindTreesBirds_LOOP", 1, raw=True)
+    chimes = oc("MUSCChim_WindChimes_LOOP", 2, raw=True)
+    length = 52.0
+    n = n_of(length + XF)
+    # 늦춰 틀면 바람이 더 낮고 묵직해지고, 높은 새소리는 낮은 쪽 거르개로 거의 사라진다
+    x = lp(hp(tile(vs(wind, 0.8), n, 9.0), 90), 2600)
+    # 풍경을 한 옥타브 낮추면 멀리 산사의 큰 풍경처럼 들린다
+    c = lp(hp(tile(vs(chimes, 0.5), n, 3.0), 300), 3000)
+    x = x / (np.sqrt(np.mean(x ** 2)) + 1e-9) + c / (np.sqrt(np.mean(c ** 2)) + 1e-9) * 0.16
+    return seamless(x, length)
+
+
 def save(name, x, target_rms_db=-24.0):
     os.makedirs(OUT, exist_ok=True)
     x = x / (np.sqrt(np.mean(x ** 2)) + 1e-9) * 10 ** (target_rms_db / 20)
@@ -77,5 +91,5 @@ def save(name, x, target_rms_db=-24.0):
 
 
 if __name__ == "__main__":
-    for name in sys.argv[1:] or ["sky", "garden"]:
+    for name in sys.argv[1:] or ["sky", "garden", "snow"]:
         save(name, globals()[name]())
