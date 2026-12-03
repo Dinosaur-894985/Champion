@@ -329,6 +329,12 @@ const CHASE_SETS := {
 		[Vector3(0, 6.6, 10), 6.1, false, "tower_by_lift"],
 		[Vector3(-8, 1.3, 1), 1.15, false, "deck_jump"],
 	],
+	"d": [
+		[Vector3(0, D_TOP, -13), D_TOP - 0.3, false, "altar_by_floating_steps"],
+		[Vector3(-15, 3.1, 2), 2.95, false, "hall_by_stairs"],
+		[Vector3(-19, 6.1, -19), 5.8, true, "bell_tower_climb"],
+		[Vector3(15.5, 6.6, -6), 6.2, true, "pagoda_climb"],
+	],
 	"c": [
 		[Vector3(0, 3.1, -14), 2.95, false, "ruin_by_stairs"],
 		[Vector3(-6.5, 4.6, 0), 4.4, true, "rock_climb"],
@@ -336,13 +342,14 @@ const CHASE_SETS := {
 		[Vector3(-2, 4.6, 0), 4.4, false, "log_bridge"],
 	],
 }
+const D_TOP := Arena.D_SKY + 0.1
 var CHASE_GOALS: Array = []
 var _goal := 0
 var _goal_start := 0
 
 
 func _start_chase() -> void:
-	CHASE_GOALS = CHASE_SETS.get(Game.layout_choice, CHASE_SETS.a)
+	CHASE_GOALS = CHASE_SETS.get(str(Arena.THEMES[Game.arena_theme()].get("layout", Game.layout_choice)), CHASE_SETS.a)
 	_phase = "chase"
 	_frame = 0
 	_goal = 0
@@ -358,6 +365,7 @@ func _chase_step() -> void:
 		_game.hud.hide_menu()
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 		player.hp = 100000
+		_game.arena.director.items = false   # 길찾기만 본다 (아이템을 쫓느라 목표를 떠나지 않게)
 	if not ai.active:
 		return
 	if _goal_start == 0:

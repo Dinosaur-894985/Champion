@@ -217,7 +217,70 @@ const C_PADS := [
 	{"id": "pad_e", "c": Vector2(24.5, 3.0), "to": Vector3(2.4, 0.0, 3.0), "apex": 9.0, "area": "ground"},
 ]
 
-## 배치(= 모양) 세 가지. 경기장(하늘/정원)과 따로 고른다. 이름은 메뉴에 보인다.
+# ---------------- 배치 D: 설산 사원 (설산 사원 경기장 전용) ----------------
+## 남북 하늘에 하늘 제단(떠 있는 판)이 걸려 있고, 공중에 뜬 바위 디딤돌 다섯 개를 빙 돌며 밟고 오른다.
+## 제단에서 짚라인을 타면 동서의 사원 본전 지붕으로 간다. 본전 위에는 탑, 바깥 모서리에는 종탑.
+## 가운데 결투 원 양옆에는 얼음 연못이 있어 위에서는 미끄러진다 (밀리면 더 멀리 밀려난다).
+## 점대칭.
+const D_SKY := 5.25            # 하늘 제단 윗면
+const D_BLOCKS := [
+	{"id": "altar_n", "c": Vector2(0, -13), "s": Vector2(6, 3), "base": D_SKY - 0.5, "h": 0.5, "style": "bridge", "float": true, "pickup": "북쪽 하늘 제단"},
+	{"id": "altar_s", "c": Vector2(0, 13), "s": Vector2(6, 3), "base": D_SKY - 0.5, "h": 0.5, "style": "bridge", "float": true, "pickup": "남쪽 하늘 제단"},
+	# 떠 있는 디딤돌: 첫 돌만 땅에 박혀 있고, 나머지는 빙 돌며 0.85m 씩 높아진다
+	{"id": "fly_n0", "c": Vector2(-9.1, -13.0), "s": Vector2(1.6, 1.6), "base": 0.0, "h": 1.0, "style": "float_step"},
+	{"id": "fly_n1", "c": Vector2(-8.34, -14.84), "s": Vector2(1.6, 1.6), "base": 1.35, "h": 0.5, "style": "float_step", "float": true},
+	{"id": "fly_n2", "c": Vector2(-6.5, -15.6), "s": Vector2(1.6, 1.6), "base": 2.2, "h": 0.5, "style": "float_step", "float": true},
+	{"id": "fly_n3", "c": Vector2(-4.66, -14.84), "s": Vector2(1.6, 1.6), "base": 3.05, "h": 0.5, "style": "float_step", "float": true},
+	{"id": "fly_n4", "c": Vector2(-3.9, -13.0), "s": Vector2(1.6, 1.6), "base": 3.9, "h": 0.5, "style": "float_step", "float": true},
+	{"id": "fly_s0", "c": Vector2(9.1, 13.0), "s": Vector2(1.6, 1.6), "base": 0.0, "h": 1.0, "style": "float_step"},
+	{"id": "fly_s1", "c": Vector2(8.34, 14.84), "s": Vector2(1.6, 1.6), "base": 1.35, "h": 0.5, "style": "float_step", "float": true},
+	{"id": "fly_s2", "c": Vector2(6.5, 15.6), "s": Vector2(1.6, 1.6), "base": 2.2, "h": 0.5, "style": "float_step", "float": true},
+	{"id": "fly_s3", "c": Vector2(4.66, 14.84), "s": Vector2(1.6, 1.6), "base": 3.05, "h": 0.5, "style": "float_step", "float": true},
+	{"id": "fly_s4", "c": Vector2(3.9, 13.0), "s": Vector2(1.6, 1.6), "base": 3.9, "h": 0.5, "style": "float_step", "float": true},
+	# 사원 본전과 그 위 탑
+	{"id": "hall_w", "c": Vector2(-15, 4), "s": Vector2(5, 8), "base": 0.0, "h": 3.0, "style": "house", "pickup": "서쪽 본전 지붕"},
+	{"id": "hall_e", "c": Vector2(15, -4), "s": Vector2(5, 8), "base": 0.0, "h": 3.0, "style": "house", "pickup": "동쪽 본전 지붕"},
+	{"id": "pagoda_w", "c": Vector2(-15.5, 6.0), "s": Vector2(3, 3), "base": 3.0, "h": 3.5, "style": "tower", "on": "hall_w", "pickup": "서쪽 탑"},
+	{"id": "pagoda_e", "c": Vector2(15.5, -6.0), "s": Vector2(3, 3), "base": 3.0, "h": 3.5, "style": "tower", "on": "hall_e", "pickup": "동쪽 탑"},
+	# 바깥 모서리 종탑 (벽 타기로만 오른다)
+	{"id": "bell_nw", "c": Vector2(-19, -19), "s": Vector2(2.6, 2.6), "base": 0.0, "h": 6.0, "style": "pillar", "pickup": "종탑 위"},
+	{"id": "bell_se", "c": Vector2(19, 19), "s": Vector2(2.6, 2.6), "base": 0.0, "h": 6.0, "style": "pillar", "pickup": "종탑 위"},
+	# 석등과 눈 둔덕 (숨거나 뛰어넘는다), 부서지는 돌기둥, 벽 달리기 벽
+	{"id": "lamp_w", "c": Vector2(-10, -4), "s": Vector2(1.4, 1.4), "base": 0.0, "h": 1.1, "style": "plinth"},
+	{"id": "lamp_e", "c": Vector2(10, 4), "s": Vector2(1.4, 1.4), "base": 0.0, "h": 1.1, "style": "plinth"},
+	{"id": "drift_n", "c": Vector2(-4, -21), "s": Vector2(3.4, 1.4), "base": 0.0, "h": 1.1, "style": "drift"},
+	{"id": "drift_s", "c": Vector2(4, 21), "s": Vector2(3.4, 1.4), "base": 0.0, "h": 1.1, "style": "drift"},
+	{"id": "drift_w", "c": Vector2(-21, 10), "s": Vector2(1.4, 3.4), "base": 0.0, "h": 1.1, "style": "drift"},
+	{"id": "drift_e", "c": Vector2(21, -10), "s": Vector2(1.4, 3.4), "base": 0.0, "h": 1.1, "style": "drift"},
+	{"id": "obelisk_w", "c": Vector2(-20, 2), "s": Vector2(1.6, 1.6), "base": 0.0, "h": 4.6, "style": "obelisk", "pickup": "돌기둥 위"},
+	{"id": "obelisk_e", "c": Vector2(20, -2), "s": Vector2(1.6, 1.6), "base": 0.0, "h": 4.6, "style": "obelisk", "pickup": "돌기둥 위"},
+	{"id": "runwall_n", "c": Vector2(10, -20), "s": Vector2(6, 0.6), "base": 0.0, "h": 4.0, "style": "runwall", "no_climb": true},
+	{"id": "runwall_s", "c": Vector2(-10, 20), "s": Vector2(6, 0.6), "base": 0.0, "h": 4.0, "style": "runwall", "no_climb": true},
+]
+const D_RAMPS := [
+	{"from": Vector3(-15, 0, -4.6), "to": Vector3(-15, 3.0, 0.0), "w": 3.0, "top": "hall_w", "stairs": true},
+	{"from": Vector3(15, 0, 4.6), "to": Vector3(15, 3.0, 0.0), "w": 3.0, "top": "hall_e", "stairs": true},
+]
+const D_ZIPLINES := [
+	{"id": "zip_n", "a": Vector3(2.4, D_SKY + 2.45, -13.0), "b": Vector3(13.6, 3.0 + 2.3, -2.2), "from": "altar_n", "to": "hall_e"},
+	{"id": "zip_s", "a": Vector3(-2.4, D_SKY + 2.45, 13.0), "b": Vector3(-13.6, 3.0 + 2.3, 2.2), "from": "altar_s", "to": "hall_w"},
+]
+const D_JUMP_LINKS := [["fly_n0", "fly_n1"], ["fly_n1", "fly_n2"], ["fly_n2", "fly_n3"], ["fly_n3", "fly_n4"], ["fly_n4", "altar_n"],
+	["fly_s0", "fly_s1"], ["fly_s1", "fly_s2"], ["fly_s2", "fly_s3"], ["fly_s3", "fly_s4"], ["fly_s4", "altar_s"]]
+const D_PADS := [
+	{"id": "pad_w", "c": Vector2(-24.5, -2.0), "to": Vector3(-2.4, 0.0, -2.0), "apex": 9.0, "area": "ground"},
+	{"id": "pad_e", "c": Vector2(24.5, 2.0), "to": Vector3(2.4, 0.0, 2.0), "apex": 9.0, "area": "ground"},
+]
+## 얼음 연못: 가운데 (x, z), 크기 (x, z). 위에서는 잘 멈추지 못하고 미끄러진다
+const D_ICE := [
+	{"c": Vector2(6.5, 7.5), "s": Vector2(6, 5)},
+	{"c": Vector2(-6.5, -7.5), "s": Vector2(6, 5)},
+]
+## 얼음 위에서 발이 땅을 붙잡는 정도 (1 = 보통 바닥)
+const ICE_GRIP := 0.2
+
+
+## 배치(= 모양). a~c 는 경기장(하늘/정원)과 따로 고르고, d 는 설산 사원 전용. 이름은 메뉴에 보인다.
 const LAYOUTS := {
 	"a": {"name": "A 고대 유적", "blocks": BLOCKS, "ramps": RAMPS, "lifts": LIFTS, "ziplines": ZIPLINES,
 		"jump_links": JUMP_LINKS, "top_links": TOP_LINKS, "pads": LAUNCH_PADS, "safe_spots": SAFE_SPOTS},
@@ -225,8 +288,10 @@ const LAYOUTS := {
 		"jump_links": B_JUMP_LINKS, "top_links": [], "pads": B_PADS, "safe_spots": SAFE_SPOTS},
 	"c": {"name": "C 수정 숲", "blocks": C_BLOCKS, "ramps": C_RAMPS, "lifts": [], "ziplines": C_ZIPLINES,
 		"jump_links": C_JUMP_LINKS, "top_links": C_TOP_LINKS, "pads": C_PADS, "safe_spots": SAFE_SPOTS},
+	"d": {"name": "D 설산 사원", "blocks": D_BLOCKS, "ramps": D_RAMPS, "lifts": [], "ziplines": D_ZIPLINES,
+		"jump_links": D_JUMP_LINKS, "top_links": [], "pads": D_PADS, "safe_spots": SAFE_SPOTS, "ice": D_ICE},
 }
-const LAYOUT_ORDER := ["a", "b", "c"]
+const LAYOUT_ORDER := ["a", "b", "c"]   # 메뉴에서 고르는 배치. d 는 설산 사원 경기장 전용 (THEMES.snow.layout)
 
 # ---------------- 경기장 종류 ----------------
 ## "sky"    하늘 경기장: 한낮, 하늘 위에 뜬 돌 경기장 (처음 경기장)
@@ -246,7 +311,7 @@ const THEMES := {
 			"gold": Color(0.98, 0.80, 0.42), "stone": Color(0.95, 0.90, 0.85), "stone2": Color(0.82, 0.74, 0.70),
 			"rock": Color(0.55, 0.45, 0.50), "leaf": Color(0.95, 0.62, 0.70), "sand": Color(0.92, 0.82, 0.70),
 			"window": Color(0.30, 0.20, 0.30)}},
-	"snow": {"name": "설산 사원", "turn": 3,
+	"snow": {"name": "설산 사원", "turn": 3, "layout": "d",
 		"pal": {"floor_a": Color(0.80, 0.81, 0.85), "floor_b": Color(0.75, 0.76, 0.81), "grout": Color(0.56, 0.57, 0.64),
 			"teal": Color(0.22, 0.44, 0.64), "coral": Color(0.80, 0.22, 0.20), "navy": Color(0.16, 0.18, 0.28),
 			"gold": Color(0.95, 0.76, 0.34), "stone": Color(0.86, 0.86, 0.89), "stone2": Color(0.68, 0.69, 0.75),
@@ -334,6 +399,7 @@ func _ready() -> void:
 		pads.append(pad)
 		# 발판은 지나가는 바닥이 아니다: AI 는 탈 때만 밟는다
 		_obstacles.append(Rect2(c - Vector2.ONE * LaunchPad.RADIUS, Vector2.ONE * LaunchPad.RADIUS * 2.0))
+	_build_ice()
 	_build_backdrop()
 	_build_sky_life()
 	_build_nav()
@@ -403,8 +469,12 @@ func _setup_theme() -> void:
 	var safe := []
 	for sp in lay.safe_spots:
 		safe.append(place(sp))
+	var ice := []
+	for ic in lay.get("ice", []):
+		var sz: Vector2 = ic.s if turn % 2 == 0 else Vector2(ic.s.y, ic.s.x)
+		ice.append(Rect2(_xf2(ic.c) - sz * 0.5, sz))
 	_lay.merge({"blocks": blocks, "ramps": ramps, "lifts": lifts_t, "ziplines": zips, "pads": pads_t,
-		"safe_spots": safe, "jump_links": lay.jump_links, "top_links": lay.top_links})
+		"safe_spots": safe, "jump_links": lay.jump_links, "top_links": lay.top_links, "ice": ice})
 	if mix_seed != 0:
 		_add_mix(rng)
 
@@ -524,6 +594,9 @@ func _mix_free(c: Vector2, sz: Vector2) -> bool:
 			return false
 	for l in _lay.lifts:
 		if r.grow(1.6).has_point(l.c):
+			return false
+	for ic in _lay.get("ice", []):
+		if r.intersects(ic):
 			return false
 	# 바람 발판과 날아가는 길 (낮게 나는 처음과 끝)
 	for pd in _lay.pads:
@@ -885,7 +958,8 @@ func _part(mesh: Mesh, m: Material, pos: Vector3, rot := Vector3.ZERO, jitter :=
 func _build_block(b: Dictionary) -> void:
 	var size := Vector3(b.s.x, b.h, b.s.y)
 	var center := Vector3(b.c.x, b.base + b.h * 0.5, b.c.y)
-	if b.base == 0.0:
+	if b.base < 2.1 and not b.has("on"):
+		# 바닥에 놓였거나, 머리가 닿을 만큼 낮게 떠 있으면 바닥 길이 지나가지 못한다
 		_obstacles.append(Rect2(b.c - b.s * 0.5, b.s))
 	if b.style == "obelisk":
 		var bp := BreakablePillar.new()
@@ -903,7 +977,7 @@ func _build_block(b: Dictionary) -> void:
 		"pillar", "tower":
 			ArenaDeco.pillar(_cur, center, size, _mats)
 		"house", "gallery", "terrace":
-			if layout == "a":
+			if layout in ["a", "d"]:
 				match b.style:
 					"house": _style_house(center, size, b)
 					"gallery": _style_gallery(center, size)
@@ -921,8 +995,46 @@ func _build_block(b: Dictionary) -> void:
 			ArenaDeco.planter(_cur, center, size, _mats, int(absf(b.c.x * 7.0 + b.c.y * 13.0)))
 		"runwall":
 			ArenaDeco.runwall(_cur, center, size, _mats)
-	if theme == "snow":
+		"float_step":
+			_float_step(center, size, b)
+		"drift":
+			_snow_drift(center, size, b)
+	if theme == "snow" and b.style != "drift":
 		_snow_cap(center, size, b)
+
+
+## 공중에 뜬 바위 디딤돌: 윗면은 다듬은 돌판, 밑은 거꾸로 선 바위 뿌리, 둘레에 빛나는 얼음 조각이 맴돈다.
+## 땅에 박힌 첫 돌은 밑동이 땅에 묻혀 있다.
+func _float_step(center: Vector3, size: Vector3, b: Dictionary) -> void:
+	var top := center.y + size.y * 0.5
+	var seed_v := int(absf(center.x * 11.0 + center.z * 5.0))
+	_part(LowPoly.box(size + Vector3(0.1, 0, 0.1)), _mats.rock, center, Vector3(0, seed_v % 30, 0), 0.06, seed_v)
+	_part(LowPoly.box(Vector3(size.x + 0.12, 0.14, size.z + 0.12)), _mats.stone, Vector3(center.x, top - 0.07 + LIFT_TOP, center.z))
+	if b.get("float", false):
+		var root_h := 1.1
+		_part(LowPoly.cyl(size.x * 0.5, 0.12, root_h, 6), _mats.rock2, Vector3(center.x, center.y - size.y * 0.5 - root_h * 0.5 + 0.02, center.z),
+				Vector3(0, seed_v * 17 % 60, 0), 0.08, seed_v + 3)
+		for k in 3:
+			var a := TAU * k / 3.0 + seed_v
+			_part(LowPoly.prism(Vector3(0.16, 0.42, 0.16)), _mats.crystal,
+					Vector3(center.x + cos(a) * (size.x * 0.5 + 0.35), center.y - 0.2 - k * 0.15, center.z + sin(a) * (size.z * 0.5 + 0.35)), Vector3(180, 0, 0))
+	else:
+		_part(LowPoly.box(Vector3(size.x + 0.4, 0.3, size.z + 0.4)), _mats.rock2, Vector3(center.x, 0.15, center.z), Vector3(0, 20, 0), 0.08, seed_v + 5)
+
+
+## 눈 둔덕: 둥글게 쌓인 눈 더미 (낮은 엄폐물)
+func _snow_drift(center: Vector3, size: Vector3, b: Dictionary) -> void:
+	var seed_v := int(absf(center.x * 7.0 + center.z * 3.0))
+	var long_x := size.x >= size.z
+	var n := 3
+	for k in n:
+		var t := (k + 0.5) / n - 0.5
+		var off := Vector3(t * size.x * 0.75, 0, 0) if long_x else Vector3(0, 0, t * size.z * 0.75)
+		var r := minf(size.x, size.z) * (0.62 if k == 1 else 0.52)
+		var lump := _part(LowPoly.sphere(r, 9, 6), _mats.snow, Vector3(center.x, 0.0, center.z) + off + Vector3.UP * (size.y * (0.55 if k == 1 else 0.4)),
+				Vector3(0, seed_v + k * 40, 0), 0.06, seed_v + k)
+		lump.scale = Vector3(1.0, 0.85, 1.0)
+	_part(LowPoly.box(Vector3(size.x - 0.3, size.y - 0.1, size.z - 0.3)), _mats.snow, Vector3(center.x, (size.y - 0.1) * 0.5, center.z), Vector3.ZERO, 0.04, seed_v + 9)
 
 
 ## 설산 사원: 구조물 윗면에 소복이 쌓인 눈. 밟는 높이(충돌)는 그대로, 눈은 발목까지만 덮는다.
@@ -1142,7 +1254,8 @@ func _build_ramp(r: Dictionary) -> void:
 	# 배치 모양에 따른 재질: [칸1, 칸2, 맨 위 칸, 옆면, 가장자리]
 	var rm: Array = {"a": [_mats.stone, _mats.stone2, _mats.teal, _mats.stone2, _mats.teal],
 		"b": [_mats.white, _mats.white2, _mats.tech_glow, _mats.metal, _mats.tech_glow],
-		"c": [_mats.stone2, _mats.rock, _mats.moss, _mats.rock2, _mats.moss]}[layout]
+		"c": [_mats.stone2, _mats.rock, _mats.moss, _mats.rock2, _mats.moss],
+		"d": [_mats.stone, _mats.stone2, _mats.coral, _mats.wood_dark, _mats.coral]}[layout]
 	var d := run / steps
 	var h := rise / steps
 	if r.stairs:
@@ -1689,6 +1802,12 @@ func pickup_spots() -> Array:
 		var pos := Vector3(b.c.x, b.base + b.h, b.c.y)
 		if b.id == "west_house":
 			pos += _rot3(Vector3(0, 0, -2.5), _lay.turn)
+		else:
+			# 위에 다른 것(탑)이 얹혀 있으면 그것과 먼 빈 지붕 쪽에 둔다
+			for o in _lay.blocks:
+				if o.get("on", "") == b.id:
+					var away: Vector2 = (b.c - o.c).normalized() * minf(b.s.x, b.s.y) * 0.5
+					pos += Vector3(away.x, 0, away.y)
 		out.append({"id": b.id, "pos": pos, "ring": ring, "name": b.pickup})
 	return out
 
@@ -1706,6 +1825,39 @@ func safe_spawn(me: Node3D) -> Vector3:
 			best_d = d
 			best = s
 	return best
+
+
+## 발밑이 얼마나 미끄럽지 않은가 (1 보통, 얼음 연못 위는 ICE_GRIP). 무너진 고리의 얼음은 없다.
+func grip(p: Vector3) -> float:
+	if p.y > 0.4 or _lay.get("ice", []).is_empty():
+		return 1.0
+	var q := Vector2(p.x, p.z)
+	for r in _lay.ice:
+		if (r as Rect2).has_point(q) and ring_of(p) <= alive_ring:
+			return ICE_GRIP
+	return 1.0
+
+
+## 얼음 연못: 바닥 위 얇은 푸른 얼음판 + 하얀 가장자리 + 금 간 줄무늬 (충돌 없음, 미끄러움은 grip)
+func _build_ice() -> void:
+	var ice_m := LowPoly.mat(Color(0.70, 0.86, 0.98), 0.06, 0.1)
+	var crack := LowPoly.mat(Color(0.92, 0.97, 1.0), 0.4)
+	for r in _lay.get("ice", []):
+		var rect: Rect2 = r
+		var c := rect.get_center()
+		_cur = _rings[ring_of(Vector3(c.x, 0, c.y))]
+		var slab := _part(LowPoly.box(Vector3(rect.size.x, 0.04, rect.size.y)), ice_m, Vector3(c.x, 0.03, c.y))
+		slab.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		for sx in [-1.0, 1.0]:
+			_part(LowPoly.box(Vector3(0.3, 0.1, rect.size.y + 0.3)), _mats.snow, Vector3(c.x + sx * rect.size.x * 0.5, 0.05, c.y))
+			_part(LowPoly.box(Vector3(rect.size.x, 0.1, 0.3)), _mats.snow, Vector3(c.x, 0.05, c.y + sx * rect.size.y * 0.5))
+		var rng := RandomNumberGenerator.new()
+		rng.seed = int(absf(c.x * 13 + c.y * 7))
+		for k in 5:
+			var a := rng.randf() * PI
+			var ln := rng.randf_range(1.2, 2.6)
+			var off := Vector3(rng.randf_range(-1.6, 1.6), 0, rng.randf_range(-1.2, 1.2))
+			_part(LowPoly.box(Vector3(ln, 0.012, 0.05)), crack, Vector3(c.x, 0.056, c.y) + off, Vector3(0, rad_to_deg(a), 0))
 
 
 ## 이 위치가 곧 무너지거나 이미 무너진 바닥인가
@@ -1881,9 +2033,15 @@ func _build_nav() -> void:
 
 	# 5) 발판끼리 점프
 	for pair in _lay.jump_links:
-		var ia: int = tops[pair[0]][0]
-		var ib: int = tops[pair[1]][0]
-		_link(ia, ib, "jump")
+		var best_j := [tops[pair[0]][0], tops[pair[1]][0]]
+		var best_jd := INF
+		for ia in tops[pair[0]]:
+			for ib in tops[pair[1]]:
+				var d := _node_pos[ia].distance_to(_node_pos[ib])
+				if d < best_jd:
+					best_jd = d
+					best_j = [ia, ib]
+		_link(best_j[0], best_j[1], "jump")
 
 	# 6) 다리와 기둥 꼭대기를 잇는다 (가장 가까운 점끼리)
 	for pair in _lay.top_links:

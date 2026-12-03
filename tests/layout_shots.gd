@@ -11,6 +11,9 @@ const SPOTS := {
 		["3_close", Vector3(5, 2.2, 3), Vector3(0, 4.0, 10)], ["4_side", Vector3(6, 2.0, -4), Vector3(13.5, 2.0, -13.5)], ["1_over", Vector3(0, 21, 27), Vector3(0, 0, -2)]],
 	"c": [["0_warm", Vector3(0, 21, 27), Vector3(0, 0, -2)], ["2_eye", Vector3(0, 1.7, 7), Vector3(0, 3.0, -6)],
 		["3_close", Vector3(-3, 2.0, 5), Vector3(-7.5, 2.5, 0)], ["4_side", Vector3(4, 2.0, -4), Vector3(-12.5, 2.5, -12.5)], ["1_over", Vector3(0, 21, 27), Vector3(0, 0, -2)]],
+	"d": [["0_warm", Vector3(0, 21, 27), Vector3(0, 0, -2)], ["2_steps", Vector3(-5, 2.2, -6), Vector3(-6.5, 3.0, -14)],
+		["3_altar", Vector3(6, 7.5, -7), Vector3(-1, 4.5, -14)], ["4_ice", Vector3(1, 2.0, 1), Vector3(6.5, 0, 7.5)], ["1_over", Vector3(0, 21, 27), Vector3(0, 0, -2)],
+		["5_hall", Vector3(-6, 3.0, 9), Vector3(-15, 3.5, 3)]],
 }
 var _game: Node
 var _frame := 0
@@ -32,7 +35,7 @@ func _initialize() -> void:
 		Game.arena_choice = "sky"
 	if Game.layout_choice == "":
 		Game.layout_choice = "a"
-	_tag = "%s_%s" % [Game.layout_choice, Game.arena_choice]
+	_tag = "%s_%s" % [str(Arena.THEMES[Game.arena_choice].get("layout", Game.layout_choice)), Game.arena_choice]
 	if Game.mix_override > 0:
 		_tag += "_mix%d" % Game.mix_override
 	Game.next_mode = "practice"
@@ -40,7 +43,7 @@ func _initialize() -> void:
 	root.add_child(_game)
 func _process(_delta: float) -> bool:
 	_frame += 1
-	var spots: Array = SPOTS[Game.layout_choice]
+	var spots: Array = SPOTS[_game.arena.layout]
 	if _frame == 3:
 		_game.hud.hide_menu()
 		_game.hud.visible = false

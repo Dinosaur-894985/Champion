@@ -864,11 +864,15 @@ func _add_arena_row() -> void:
 		items.append([Arena.theme_name(t), "arena_" + t, t])
 	items.append(["랜덤", "arena_random", "random"])
 	_choice_row("경기장", items, Game.get_arena_choice(), 128)
-	var lays := []
-	for l in Arena.LAYOUT_ORDER:
-		lays.append([Arena.layout_name(l), "layout_" + l, l])
-	lays.append(["랜덤", "layout_random", "random"])
-	_choice_row("배치", lays, Game.get_layout_choice(), 128)
+	var own := str(Arena.THEMES.get(Game.get_arena_choice(), {}).get("layout", ""))
+	if own != "":
+		_add_note("%s 경기장은 전용 배치(%s)로 싸워요" % [Arena.theme_name(Game.get_arena_choice()), Arena.layout_name(own)])
+	else:
+		var lays := []
+		for l in Arena.LAYOUT_ORDER:
+			lays.append([Arena.layout_name(l), "layout_" + l, l])
+		lays.append(["랜덤", "layout_random", "random"])
+		_choice_row("배치", lays, Game.get_layout_choice(), 128)
 	_choice_row("판 변화", [["라운드마다 새로", "mix_on", "on"], ["늘 같게", "mix_off", "off"]], Game.get_mix_choice(), 170)
 
 

@@ -73,7 +73,8 @@ func _ready() -> void:
 	_build_environment(theme)
 	arena = Arena.new()
 	arena.theme = theme
-	arena.layout = "a" if next_mode == "tutorial" else arena_layout()   # 튜토리얼은 늘 A 배치
+	# 튜토리얼은 늘 A 배치. 전용 배치가 있는 경기장(설산 사원)은 그 배치
+	arena.layout = "a" if next_mode == "tutorial" else str(Arena.THEMES[theme].get("layout", arena_layout()))
 	arena.mix_seed = arena_mix_seed(next_mode, get_tree().current_scene == self)
 	add_child(arena)
 

@@ -28,7 +28,8 @@ func _run() -> void:
 	var mirrors := 0
 	var built := 0
 	for theme in Arena.THEME_ORDER:
-		for layout in Arena.LAYOUT_ORDER:
+		var lays: Array = [Arena.THEMES[theme].layout] if Arena.THEMES[theme].has("layout") else Arena.LAYOUT_ORDER
+		for layout in lays:
 			for k in seeds + 1:
 				var seed_v: int = 0 if k == 0 else 1000 + k * 7919 + layout.unicode_at(0) * 31
 				var ar := Arena.new()
@@ -43,6 +44,7 @@ func _run() -> void:
 					if ar.mirrored:
 						mirrors += 1
 				_check_nav(ar, tag)
+				_check_ice(ar, tag, layout)
 				_check_meshes(ar, tag)
 				ar.free()
 	print("MIX built=%d mirrored=%d kinds=%s" % [built, mirrors, kinds])
@@ -129,3 +131,16 @@ func _check_meshes(ar: Arena, tag: String) -> void:
 	# 경기장만으로 이만큼 넘으면 사람·무기·효과까지 더해 웹 한도(smoke_test 750)를 넘는다
 	if meshes > 420:
 		_fail.append("%s: %d meshes" % [tag, meshes])
+
+
+## 얼음 연못 위만 미끄럽다 (전용 배치 d)
+func _check_ice(ar: Arena, tag: String, layout: String) -> void:
+	var raw: Array = Arena.LAYOUTS[layout].get("ice", [])
+	for ic in raw:
+		var c: Vector2 = ic.c
+		var on := ar.place(Vector3(c.x, 0.05, c.y))
+		if not is_equal_approx(ar.grip(on), Arena.ICE_GRIP):
+			_fail.append("%s: no ice at %s" % [tag, on])
+		var off := ar.place(Vector3(c.x + ic.s.x, 0.05, c.y))
+		if not is_equal_approx(ar.grip(off), 1.0):
+			_fail.append("%s: ice outside pond" % tag)
