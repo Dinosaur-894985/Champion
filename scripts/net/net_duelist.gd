@@ -4,6 +4,7 @@ extends Duelist
 ## 상대 컴퓨터가 보낸 대로 움직이고 휘두른다 (scripts/net/net_match.gd 가 메시지를 넣어 준다).
 ##
 ##  - 위치, 바라보는 방향, 막기 방향, 경직 같은 상태: 빠른 메시지(초당 60번)를 따라간다.
+##    위치는 들쭉날쭉 와도 부드럽게 이어 그린다 (scripts/net/net_interp.gd).
 ##  - 공격: "공격 시작" 메시지를 받으면 상대가 고른 동작을 상대의 준비 시간 그대로 휘두른다.
 ##    휘두른 칼이 내 캐릭터에 닿았는지, 막았는지는 내 컴퓨터가 정한다 (맞는 쪽 화면 기준).
 ##  - 내가 이 캐릭터를 때린 결과는 상대 컴퓨터가 정해서 보내 준다. 그래서 여기서 맞는 처리는 하지 않는다.
@@ -24,13 +25,14 @@ var _snap_floor := true
 var _snap_state := "free"
 var _snap_at := 0.0           # 받은 때 (초)
 var _has_snap := false
+var _interp := NetInterp.new()
 
 ## 지금 휘두르는 공격 (상대가 보낸 것)
 var _net_info := {}
 var _net_wind := 0.5
 
-const SNAP_LIMIT := 3.0        # 이만큼 넘게 어긋나면 바로 옮긴다
-const EXTRAPOLATE_MAX := 0.15  # 메시지가 늦을 때 이만큼까지만 앞질러 그린다
+const SNAP_LIMIT := 3.0        # 이만큼 넘게 어긋나면 바로 옮긴다 (점멸, 되감기)
+const SMOOTH := 22.0           # 그릴 자리가 갑자기 바뀌면 이 빠르기로 따라간다 (튀지 않게)
 
 
 func _ready() -> void:
@@ -41,12 +43,14 @@ func _ready() -> void:
 
 ## 받은 위치·상태 (NetMatch 가 넣는다)
 func apply_snapshot(pos: Vector3, vel: Vector3, yaw: float, on_floor: bool, st: String, guard: String,
-		new_hp: int, new_stamina: float, new_gauge: float) -> void:
+		new_hp: int, new_stamina: float, new_gauge: float, sent_ms := -1.0) -> void:
 	_snap_pos = pos
 	_snap_vel = vel
 	_snap_yaw = yaw
 	_snap_floor = on_floor
 	_snap_at = _now()
+	var now := Net.now_ms()
+	_interp.push(sent_ms if sent_ms >= 0.0 else now, now, pos, vel, yaw)
 	if not _has_snap:
 		_has_snap = true
 		global_position = pos
@@ -185,20 +189,28 @@ func _physics_process(delta: float) -> void:
 	_footsteps(delta)
 
 
-## 받은 자리를 부드럽게 따라간다. 메시지가 조금 늦으면 받은 속도로 살짝 앞질러 그린다.
+## 받은 자리를 부드럽게 따라간다 (NetInterp: 모아 둔 위치 사이를 이어 그리고, 늦으면 살짝 앞질러 그린다)
 func _follow(delta: float) -> void:
 	if not _has_snap:
 		return
-	var age := clampf(_now() - _snap_at, 0.0, EXTRAPOLATE_MAX)
-	var want := _snap_pos + _snap_vel * age
-	var err := want - global_position
-	if err.length() > SNAP_LIMIT:
+	var s := _interp.sample(Net.now_ms())
+	var want: Vector3 = s.pos
+	var v: Vector3 = s.vel
+	if want.distance_to(global_position) > SNAP_LIMIT:
 		global_position = want
 	else:
-		global_position += err * clampf(delta * 18.0, 0.0, 1.0)
-	velocity = _snap_vel
+		# 속도만큼 먼저 움직이고 남은 차이를 부드럽게 줄인다 (따라가느라 뒤처지지 않게)
+		var real_dt := delta / maxf(Engine.time_scale, 0.05)
+		global_position += v * real_dt
+		global_position = global_position.lerp(want, 1.0 - exp(-SMOOTH * real_dt))
+	velocity = v
 	if not dead:
-		rotation.y = lerp_angle(rotation.y, _snap_yaw, clampf(delta * 20.0, 0.0, 1.0))
+		rotation.y = lerp_angle(rotation.y, float(s.yaw), 1.0 - exp(-30.0 * delta))
+
+
+## 내 화면의 이 몸이 상대 실제 모습보다 일부러 늦게 그려지는 시간 (밀리초)
+func view_delay() -> float:
+	return _interp.view_delay()
 
 
 func _process(delta: float) -> void:

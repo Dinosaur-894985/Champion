@@ -2087,8 +2087,15 @@ func _count_chain_hit() -> void:
 		_chain_landed += 1
 
 
+## 온라인: 결과를 기다리지 않고 이미 맞는 순간 멈춤을 냈다 (scripts/net/net_match.gd 의 예측). 한 번만 건너뛴다
+var hitstop_done := false
+
+
 func _on_hit_landed(big: bool) -> void:
 	_shake = 0.6 if big else 0.3
+	if hitstop_done:
+		hitstop_done = false
+		return
 	# 타격감: 맞는 순간 아주 잠깐 멈춘다 (히트스톱). 무거운 무기일수록 길다
 	Fx.hitstop(self, Weapons.hitstop_time(weapon, big))
 

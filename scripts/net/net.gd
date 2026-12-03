@@ -22,7 +22,7 @@ signal message(msg: Dictionary)     # 믿을 수 있는 메시지
 signal snapshot(s: Array)           # 위치·상태
 signal status_changed(text: String) # 방 만들기·들어가기 진행 상황 (화면에 보여 준다)
 
-const PROTO := 1                    # 서로 다른 버전끼리는 이어지지 않게
+const PROTO := 2                    # 서로 다른 버전끼리는 이어지지 않게 (2: 위치에 보낸 시각을 붙인다)
 const DEFAULT_PORT := 24680
 const PING_EVERY := 1.0
 
@@ -51,6 +51,11 @@ var remote_ready := ""
 var _want_rematch := false
 var _their_rematch := false
 
+## 느린 인터넷 흉내 (점검용, scripts/net/net_sim.gd). 켜지 않으면 null
+var sim: NetSim
+## 상대에게서 마지막으로 무언가 받은 때 (밀리초). 연결 상태 표시에 쓴다
+var last_heard := 0.0
+
 var _hello_sent := false
 var _hello_got := false
 var _ping_t := 0.0
@@ -77,7 +82,26 @@ var mp: MultiplayerAPI:
 
 
 func _init() -> void:
+	sim = NetSim.from_launch()
+	if sim:
+		print("Net: 느린 인터넷 흉내 켬 (%s)" % sim.describe())
 	multiplayer_ready()
+
+
+## 지금 시각 (밀리초, 소수점까지)
+static func now_ms() -> float:
+	return Time.get_ticks_usec() * 0.001
+
+
+## 연결 상태: "good" / "slow"(핑이 높음) / "unstable"(0.4초 넘게 아무것도 안 옴)
+func quality() -> String:
+	if remote_id == 0:
+		return "good"
+	if now_ms() - last_heard > 400.0:
+		return "unstable"
+	if ping_ms > 160.0:
+		return "slow"
+	return "good"
 
 
 func multiplayer_ready() -> void:
@@ -192,6 +216,8 @@ func _close_peer() -> void:
 			send({"t": "bye"})
 		mp.multiplayer_peer.close()
 	mp.multiplayer_peer = OfflineMultiplayerPeer.new()
+	if sim:
+		sim.clear()
 	online = false
 	remote_id = 0
 	_hello_sent = false
@@ -241,12 +267,18 @@ func _lost(reason: String) -> void:
 func send(msg: Dictionary) -> void:
 	if not _can_send():
 		return
+	if sim:
+		sim.hold("out", var_to_bytes(msg), true, now_ms())
+		return
 	mp.send_bytes(var_to_bytes(msg), remote_id, MultiplayerPeer.TRANSFER_MODE_RELIABLE, 0)
 
 
 ## 빠른 메시지 (늦거나 잃어버린 것은 버린다)
 func send_fast(data: Array) -> void:
 	if not _can_send():
+		return
+	if sim:
+		sim.hold("out", var_to_bytes(data), false, now_ms())
 		return
 	mp.send_bytes(var_to_bytes(data), remote_id, MultiplayerPeer.TRANSFER_MODE_UNRELIABLE_ORDERED, 0)
 
@@ -260,6 +292,30 @@ func _on_packet(id: int, bytes: PackedByteArray) -> void:
 		return
 	# 물건(Object)은 받지 않는다: 숫자, 글자, 배열, 사전만
 	var v = bytes_to_var(bytes)
+	if sim:
+		sim.hold("in", v, not (v is Array), now_ms())
+		return
+	_deliver(v)
+
+
+## 늦춰 둔 메시지를 때가 되면 보내고 받는다 (느린 인터넷 흉내)
+func _pump_sim() -> void:
+	if sim == null:
+		return
+	for e in sim.due(now_ms()):
+		if e.way == "in":
+			_deliver(e.data)
+		elif _can_send():
+			mp.send_bytes(e.data, remote_id, MultiplayerPeer.TRANSFER_MODE_RELIABLE if e.reliable
+					else MultiplayerPeer.TRANSFER_MODE_UNRELIABLE_ORDERED, 0)
+
+
+func _physics_process(_delta: float) -> void:
+	_pump_sim()
+
+
+func _deliver(v) -> void:
+	last_heard = now_ms()
 	if v is Array:
 		if online and v.size() > 0 and v[0] == "s":
 			snapshot.emit(v)
@@ -308,6 +364,7 @@ func _on_packet(id: int, bytes: PackedByteArray) -> void:
 
 
 func _process(delta: float) -> void:
+	_pump_sim()
 	if remote_id == 0:
 		return
 	_ping_t -= delta

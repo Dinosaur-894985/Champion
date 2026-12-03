@@ -19,6 +19,7 @@ var _enemy_stamina: HudBar
 var _editor: Control
 var _settings: Control
 var _fps: Label
+var _net_label: Label   # 온라인: 핑과 연결 상태 (왼쪽 아래)
 
 var _root: Control
 var _crosshair: Control
@@ -458,6 +459,14 @@ func _ready() -> void:
 	_fps.add_theme_font_size_override("font_size", 15)
 	_fps.visible = false
 	_root.add_child(_fps)
+	_net_label = Label.new()
+	_net_label.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+	_net_label.position = Vector2(24, -52)
+	_net_label.add_theme_font_size_override("font_size", 15)
+	_net_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.8))
+	_net_label.add_theme_constant_override("outline_size", 4)
+	_net_label.visible = false
+	_root.add_child(_net_label)
 
 	_overlay = _make_overlay()
 	_root.add_child(_overlay)
@@ -1550,6 +1559,7 @@ func _process(delta: float) -> void:
 	_fps.visible = GameSettings.show_fps
 	if _fps.visible:
 		_fps.text = "FPS %d" % Engine.get_frames_per_second()
+	_update_net_label()
 	# 필살기가 준비되면 게이지가 깜빡인다
 	_ult.charged = _gauge_ready
 	_ult.queue_redraw()
@@ -1570,6 +1580,27 @@ func _process(delta: float) -> void:
 	if _counter > 0.0:
 		target_a = 0.75 + sin(Time.get_ticks_msec() / 1000.0 * 18.0) * 0.25
 	_counter_vignette.modulate.a = move_toward(_counter_vignette.modulate.a, target_a, delta * 6.0)
+
+
+## 온라인 대결 중: 핑과 연결 상태. 느리거나 끊길 듯하면 색으로 알려 준다
+func _update_net_label() -> void:
+	_net_label.visible = Net.online and _fight.visible
+	if not _net_label.visible:
+		return
+	var net := Net.link()
+	var t := "핑 %dms" % int(net.ping_ms)
+	var c := Color(1, 1, 1, 0.6)
+	match net.quality():
+		"slow":
+			t = "인터넷이 느려요 · " + t
+			c = Color(1.0, 0.75, 0.35)
+		"unstable":
+			t = "연결이 불안정해요…"
+			c = Color(1.0, 0.45, 0.4)
+	if net.sim:
+		t += "  (느린 인터넷 흉내 %s)" % net.sim.describe()
+	_net_label.text = t
+	_net_label.modulate = c
 
 
 # ---------------- 경기장 소식, 높이 조작법 ----------------
