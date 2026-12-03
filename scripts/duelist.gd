@@ -63,6 +63,8 @@ const DIFFICULTY := {
 const DIFFICULTY_NAMES := {"easy": "쉬움", "normal": "보통", "hard": "어려움"}
 var difficulty := "normal"
 var _windup_scale := 1.0
+## AI 공격 준비 동작의 최소 길이(초). 사람 반응(약 0.2초) + 막기 누를 틈
+const MIN_WINDUP := 0.25
 var _damage_scale := 1.0
 var _special_chance := 0.55
 ## 어려움 전용 (보통·쉬움은 0/1 그대로라 아무 변화 없음)
@@ -359,7 +361,12 @@ func _style(key: String) -> float:
 
 
 func _atk_mult() -> float:
-	return build.attack_time_mult() * skills.attack_mult() * _windup_scale
+	return build.attack_time_mult() * skills.attack_mult() * _windup_scale * _weapon_tempo()
+
+
+## 무기 표 ai 칸의 AI 전용 빠르기 배율 windup (플레이어 손맛은 그대로)
+func _weapon_tempo() -> float:
+	return 1.0 if tutor else _style("windup")
 
 
 ## 난이도 표(DIFFICULTY)대로 성격 수치를 바꾼다
@@ -385,6 +392,12 @@ func _apply_difficulty() -> void:
 				_kite_scale = float(d.kite)
 			_:
 				set(k, d[k])
+	# 무기 표 ai 칸의 어려움 전용 보정 (빠른 무기는 어려움 특성과 겹쳐 유난히 세짐)
+	if difficulty == "hard":
+		late_read *= _style("hard_late_read")
+		_damage_scale *= _style("hard_damage")
+		_taken_scale *= _style("hard_taken")
+		combo_chance *= _style("hard_combo")
 
 
 func _process(delta: float) -> void:
@@ -838,6 +851,10 @@ func _windup_enter(_d: Dictionary) -> void:
 	spend_stamina(float(data.cost))
 	# 자꾸 피하면 일부러 한 박자 늦게 휘두르기도 한다
 	_windup_len = data.ai_windup * _atk_mult() + randf() * 0.12 * mini(_dodged_by_target, 3)
+	# 사람이 보고 막을 수 있게 준비 동작은 최소 MIN_WINDUP 초 (빠른 무기 + 어려움 + 빨라지는 스킬이 겹쳐도)
+	# (반격처럼 원래 아주 빠르게 만든 동작은 빼고)
+	if float(MoveSet.MOVES.get(_attack, {}).get("ai_windup", 1.0)) >= MIN_WINDUP:
+		_windup_len = maxf(_windup_len, MIN_WINDUP)
 	if tutor:
 		_windup_len = data.ai_windup * _atk_mult() * TUTOR_SLOW
 	rig.set_pose(data.body.windup, 2.5 / (data.ai_windup * _atk_mult()), str(data.get("hand", "")))
