@@ -392,6 +392,12 @@ func _apply_difficulty() -> void:
 				_kite_scale = float(d.kite)
 			_:
 				set(k, d[k])
+	# 무기 표 ai 칸의 어려움 전용 보정 (빠른 무기는 어려움 특성과 겹쳐 유난히 세짐)
+	if difficulty == "hard":
+		late_read *= _style("hard_late_read")
+		_damage_scale *= _style("hard_damage")
+		_taken_scale *= _style("hard_taken")
+		combo_chance *= _style("hard_combo")
 
 
 func _process(delta: float) -> void:

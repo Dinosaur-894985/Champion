@@ -107,7 +107,9 @@ const WEAPONS := {
 		},
 		"ai": {"range": 1.15, "heavy": 2.0, "grab": 0.4, "thrust": 0.6, "overhead": 1.4,
 				# AI 전용: 대검 AI 가 다른 무기보다 눈에 띄게 세서 준비 동작을 조금 길게 (2026-12 밸런스)
-				"windup": 1.08},
+				"windup": 1.08,
+				# 어려움 전용: 검 AI 와 비슷한 세기로 (2026-12 측정)
+				"hard_damage": 0.85, "hard_taken": 1.2, "hard_late_read": 0.6},
 	},
 	"daggers": {
 		"name": "쌍단검", "desc": "아주 빠르고 짧다. 계속 몰아치며 붙어서 잡기에 강하다. 막기는 약하다",
@@ -130,7 +132,9 @@ const WEAPONS := {
 			"body": {"windup": [Vector3(40, -60, 0), Vector3(0, 0, 0), -0.5, 0.0],
 					"strike": [Vector3(90, 0, 0), Vector3(0, 0, 0), 0.3, 0.35]},
 		},
-		"ai": {"range": 0.75, "heavy": 0.4, "grab": 2.2, "thrust": 1.0, "overhead": 0.8},
+		"ai": {"range": 0.75, "heavy": 0.4, "grab": 2.2, "thrust": 1.0, "overhead": 0.8,
+				# 어려움 전용: 끝없는 연속 베기가 너무 세서 연속기를 덜 이어 감 (검 AI 와 비슷한 세기로)
+				"hard_damage": 0.85, "hard_taken": 1.2, "hard_late_read": 0.6, "hard_combo": 0.3},
 	},
 	"spear": {
 		"name": "창", "desc": "멀리서 찌른다. 찌르기가 빠르고 강하지만, 가까이 붙으면 옆 베기가 굼뜨다",
@@ -271,7 +275,9 @@ const WEAPONS := {
 			"body": {"windup": [Vector3(40, 0, 20), Vector3(0, 0, 0), -0.2, 0.35, 0.9],
 					"strike": [Vector3(88, 0, -12), Vector3(0, 0, 0), 0.0, 0.5, 0.2]},
 		},
-		"ai": {"range": 0.7, "heavy": 0.8, "grab": 2.0, "thrust": 1.1, "overhead": 0.9},
+		"ai": {"range": 0.7, "heavy": 0.8, "grab": 2.0, "thrust": 1.1, "overhead": 0.9,
+				# 어려움 전용: 검 AI 와 비슷한 세기로 (2026-12 측정)
+				"hard_damage": 0.85, "hard_taken": 1.2, "hard_late_read": 0.6},
 	},
 	"kusarigama": {
 		"name": "사슬낫", "desc": "낫과 사슬 끝 쇠뭉치. 중간 거리에서 사슬로 치고, {heavy_attack} 로 사슬을 던져 상대를 끌어온다. 공중에서 {heavy_attack} (또는 위를 보고 {heavy_attack}) 는 지붕·발판에 사슬을 걸어 날아간다",
