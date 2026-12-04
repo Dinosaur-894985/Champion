@@ -27,9 +27,9 @@ func _run() -> void:
 	var kinds := {}
 	var mirrors := 0
 	var built := 0
-	for theme in Arena.THEME_ORDER:
-		var lays: Array = [Arena.THEMES[theme].layout] if Arena.THEMES[theme].has("layout") else Arena.LAYOUT_ORDER
-		for layout in lays:
+	for map_id in Arena.MAP_ORDER:
+		var theme: String = Arena.MAPS[map_id].theme
+		for layout in [Arena.MAPS[map_id].layout]:
 			for k in seeds + 1:
 				var seed_v: int = 0 if k == 0 else 1000 + k * 7919 + layout.unicode_at(0) * 31
 				var ar := Arena.new()

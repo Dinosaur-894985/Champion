@@ -32,7 +32,7 @@ func _initialize() -> void:
 	var b := CharacterBuild.preset("검객")
 	b.weapon = _weapon
 	Game.test_player_build = b
-	Game.arena_choice = "sky"
+	Game.map_choice = "d"   # 다른 맵을 골라 둬도 튜토리얼은 늘 A 맵
 	Game.next_mode = "tutorial"
 	_game = GAME.instantiate()
 	root.add_child(_game)
@@ -56,6 +56,11 @@ func _process(_delta: float) -> bool:
 		_check("튜토리얼 시작", _tut != null and _tut.index == 0 and _game.duelist.tutor and not _game.duelist.active)
 		_check("허수아비 3개", _dummies() == 3)
 		_check("조작법 글 숨김", not _game.hud._help.visible)
+		_check("튜토리얼은 늘 A 맵", _game.arena.layout == "a" and _game.arena.theme == "sky")
+		# 예전 저장값(경기장 + 배치)을 맵으로 옮기기
+		_check("예전 저장값 → 맵", Game.old_choice_to_map("snow", "b") == "d" and Game.old_choice_to_map("garden", "a") == "c"
+				and Game.old_choice_to_map("sky", "b") == "b" and Game.old_choice_to_map("sky", "random") == "random"
+				and Game.old_choice_to_map("random", "a") == "random" and Game.old_choice_to_map("sky", "x") == "a")
 	if _tut == null or _f < 40:
 		return false
 	if _done:

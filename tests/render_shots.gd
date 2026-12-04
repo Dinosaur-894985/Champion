@@ -9,7 +9,7 @@ var _game: Game
 var _f := 0
 var _dir := ""
 var _tag := ""
-var _themes := ["sky", "garden"]
+var _themes := ["a", "b", "c", "d"]   # 맵
 var _i := -1
 
 
@@ -37,7 +37,7 @@ func _next() -> void:
 	if _i >= _themes.size():
 		quit(0)
 		return
-	Game.arena_choice = _themes[_i]
+	Game.map_choice = _themes[_i]
 	Game.next_mode = "duel"
 	Game.current_opponent = null
 	_game = GAME.instantiate()

@@ -280,7 +280,7 @@ const D_ICE := [
 const ICE_GRIP := 0.2
 
 
-## 배치(= 모양). a~c 는 경기장(하늘/정원)과 따로 고르고, d 는 설산 사원 전용. 이름은 메뉴에 보인다.
+## 배치(= 지형과 구조물 모양). 맵(MAPS)마다 하나씩 쓴다.
 const LAYOUTS := {
 	"a": {"name": "A 고대 유적", "blocks": BLOCKS, "ramps": RAMPS, "lifts": LIFTS, "ziplines": ZIPLINES,
 		"jump_links": JUMP_LINKS, "top_links": TOP_LINKS, "pads": LAUNCH_PADS, "safe_spots": SAFE_SPOTS},
@@ -291,12 +291,24 @@ const LAYOUTS := {
 	"d": {"name": "D 설산 사원", "blocks": D_BLOCKS, "ramps": D_RAMPS, "lifts": [], "ziplines": D_ZIPLINES,
 		"jump_links": D_JUMP_LINKS, "top_links": [], "pads": D_PADS, "safe_spots": SAFE_SPOTS, "ice": D_ICE},
 }
-const LAYOUT_ORDER := ["a", "b", "c"]   # 메뉴에서 고르는 배치. d 는 설산 사원 경기장 전용 (THEMES.snow.layout)
+
+# ---------------- 맵 ----------------
+## 맵 = 지형(배치) + 테마(색·빛·풍경·소리) 한 벌. 메뉴에서는 맵 하나만 고른다.
+## 맵마다 지형지물(구조물 배치·장치)도 테마도 다르다.
+const MAPS := {
+	"a": {"name": "A 하늘 유적", "theme": "sky", "layout": "a"},
+	"b": {"name": "B 미래 항구", "theme": "city", "layout": "b"},
+	"c": {"name": "C 노을 숲", "theme": "garden", "layout": "c"},
+	"d": {"name": "D 설산 사원", "theme": "snow", "layout": "d"},
+}
+const MAP_ORDER := ["a", "b", "c", "d"]
 
 # ---------------- 경기장 종류 ----------------
 ## "sky"    하늘 경기장: 한낮, 하늘 위에 뜬 돌 경기장 (처음 경기장)
 ## "garden" 노을 정원: 해 질 녘 호수 위 절벽 정원. 같은 뼈대를 90도 돌려 놓아 길이 다르고,
 ##          색·빛·풍경(호수, 꽃나무, 떠다니는 등불)이 다르다.
+## "city"   미래 항구: 맑은 오후, 바다 위에 뜬 하얀 미래 도시 착륙장. 멀리 바다 위 하얀 고층 건물,
+##          경기장 둘레를 도는 하늘 열차와 날아다니는 비행정 (B 맵).
 ## "snow"   설산 사원: 맑은 아침, 구름바다 위로 솟은 눈 덮인 봉우리 꼭대기의 사원. 눈이 내리고,
 ##          구조물 윗면에 눈이 쌓여 있다. 붉은 옻칠 나무와 석등 (노을 정원과 같은 사원 모양).
 ## 색 이름은 역할 이름이다 (teal = 첫째 강조색, coral = 둘째, navy = 짙은 색, gold = 반짝이 장식).
@@ -311,14 +323,20 @@ const THEMES := {
 			"gold": Color(0.98, 0.80, 0.42), "stone": Color(0.95, 0.90, 0.85), "stone2": Color(0.82, 0.74, 0.70),
 			"rock": Color(0.55, 0.45, 0.50), "leaf": Color(0.95, 0.62, 0.70), "sand": Color(0.92, 0.82, 0.70),
 			"window": Color(0.30, 0.20, 0.30)}},
-	"snow": {"name": "설산 사원", "turn": 3, "layout": "d",
+	"snow": {"name": "설산 사원", "turn": 3,
 		"pal": {"floor_a": Color(0.80, 0.81, 0.85), "floor_b": Color(0.75, 0.76, 0.81), "grout": Color(0.56, 0.57, 0.64),
 			"teal": Color(0.22, 0.44, 0.64), "coral": Color(0.80, 0.22, 0.20), "navy": Color(0.16, 0.18, 0.28),
 			"gold": Color(0.95, 0.76, 0.34), "stone": Color(0.86, 0.86, 0.89), "stone2": Color(0.68, 0.69, 0.75),
 			"rock": Color(0.42, 0.42, 0.49), "leaf": Color(0.20, 0.38, 0.30), "sand": Color(0.92, 0.94, 0.97),
 			"window": Color(0.18, 0.20, 0.30)}},
+	"city": {"name": "미래 항구", "turn": 0,
+		"pal": {"floor_a": Color(0.86, 0.88, 0.91), "floor_b": Color(0.80, 0.83, 0.87), "grout": Color(0.50, 0.58, 0.67),
+			"teal": Color(0.08, 0.56, 0.72), "coral": Color(0.98, 0.50, 0.22), "navy": Color(0.13, 0.19, 0.31),
+			"gold": Color(0.98, 0.80, 0.34), "stone": Color(0.93, 0.94, 0.96), "stone2": Color(0.73, 0.78, 0.84),
+			"rock": Color(0.44, 0.49, 0.58), "leaf": Color(0.30, 0.62, 0.48), "sand": Color(0.90, 0.89, 0.86),
+			"window": Color(0.12, 0.22, 0.34)}},
 }
-const THEME_ORDER := ["sky", "garden", "snow"]
+const THEME_ORDER := ["sky", "city", "garden", "snow"]
 ## 하늘과 빛 (Game._build_environment 가 쓴다). 웹은 거기서 따로 조금 눌러 준다.
 const ENV := {
 	"sky": {"top": Color(0.30, 0.58, 0.90), "horizon": Color(0.86, 0.90, 0.93), "ground_h": Color(0.80, 0.82, 0.78),
@@ -333,6 +351,10 @@ const ENV := {
 		"ground_b": Color(0.56, 0.63, 0.74), "ambient": Color(0.84, 0.88, 0.97), "fog": Color(0.88, 0.92, 0.99),
 		"fog_density": 0.0035, "sun_rot": Vector3(-38, 160, 0), "sun": Color(1.0, 0.95, 0.88), "sun_energy": 1.0,
 		"saturation": 1.06, "exposure": 0.76, "exposure_web": 0.5, "clouds": 0.3, "fill": Color(0.58, 0.72, 1.0)},
+	"city": {"top": Color(0.16, 0.48, 0.92), "horizon": Color(0.80, 0.92, 0.98), "ground_h": Color(0.70, 0.86, 0.93),
+		"ground_b": Color(0.18, 0.40, 0.56), "ambient": Color(0.84, 0.89, 0.95), "fog": Color(0.82, 0.92, 0.98),
+		"fog_density": 0.003, "sun_rot": Vector3(-50, 62, 0), "sun": Color(1.0, 0.96, 0.90), "sun_energy": 1.0,
+		"saturation": 1.1, "exposure": 0.8, "exposure_web": 0.56, "clouds": 0.35, "fill": Color(0.55, 0.80, 1.0)},
 }
 
 var theme := "sky"              # Game 이 add_child 전에 정한다
@@ -630,9 +652,14 @@ static func theme_name(t: String) -> String:
 	return str(THEMES.get(t, THEMES.sky).name)
 
 
-## 배치 이름 (메뉴)
+## 배치 이름 (점검용)
 static func layout_name(l: String) -> String:
 	return str(LAYOUTS.get(l, LAYOUTS.a).name)
+
+
+## 맵 이름 (메뉴)
+static func map_name(m: String) -> String:
+	return str(MAPS.get(m, MAPS.a).name)
 
 
 func _make_materials() -> void:
@@ -817,6 +844,10 @@ func _build_floor() -> void:
 				var drift := (ix * 37 + iz * 61 + ix * iz * 3) % 11
 				if drift < r * 2 + 1 or (r == 0 and drift == 0):
 					c = c.lerp(Color(0.93, 0.95, 0.99), 0.75 if drift % 2 == 0 else 0.55)
+			elif theme == "city":
+				# 미래 항구: 하얀 판 사이사이 푸른 회색 판 (착륙장 바닥 무늬)
+				if (ix * 5 + iz * 3) % 9 == 0 or (ix % 6 == 0 and iz % 6 == 0):
+					c = c.lerp(_pal.stone2, 0.55)
 			# 줄눈과 타일은 같은 높이에 겹치지 않게 나란히 깐다 (겹쳐 깔면 멀리서 깜빡인다)
 			var g := 0.05
 			_quad(st, Vector3(x0 + g, 0, z0 + g), Vector3(x0 + tile - g, 0, z0 + tile - g), c)
@@ -869,7 +900,7 @@ func _build_floor() -> void:
 			var sz: Vector2 = s[1]
 			var body := _static_box_in(_rings[r], Vector3(c.x, -0.5, c.y), Vector3(sz.x, 1.0, sz.y))
 			_ring_bodies[r].append(body)
-			var rock := LowPoly.part(_rings[r], LowPoly.box(Vector3(sz.x - 0.1, 2.4, sz.y - 0.1), ), _mats.rock,
+			var rock := LowPoly.part(_rings[r], LowPoly.box(Vector3(sz.x - 0.1, 2.4, sz.y - 0.1), ), _mats.white2 if theme == "city" else _mats.rock,
 					Vector3(c.x, -1.22, c.y), Vector3.ZERO, 0.12, r * 10 + int(c.x + c.y))
 			rock.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		if r > 0:
@@ -889,8 +920,18 @@ func _build_floor() -> void:
 			_rings[r].add_child(wm)
 			_ring_warn[r] = wm
 	# 가운데 밑의 큰 바위 기둥 (바깥이 다 무너진 뒤에 보인다)
-	var mesa := LowPoly.part(_rings[0], LowPoly.cyl(14.5, 4.0, 22.0, 9, 3), _mats.rock2, Vector3(0, -13.4, 0), Vector3.ZERO, 0.9, 5)
-	mesa.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	if theme == "city":
+		# 미래 항구: 바위 대신 매끈한 하얀 받침 기둥과 빛나는 띠, 맨 밑 뜨게 하는 푸른 빛
+		var pylon := LowPoly.part(_rings[0], LowPoly.cyl(14.5, 3.2, 20.0, 16, 2), _mats.white2, Vector3(0, -12.4, 0))
+		pylon.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		for k in 3:
+			var ry := -4.0 - k * 5.0
+			var rr := lerpf(14.5, 3.2, (-ry - 2.4) / 20.0) + 0.12
+			LowPoly.part(_rings[0], LowPoly.cyl(rr, rr, 0.35, 24), _mats.tech_glow, Vector3(0, ry, 0)).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		LowPoly.part(_rings[0], LowPoly.cyl(2.6, 1.6, 0.8, 16), _mats.tech_glow, Vector3(0, -22.6, 0)).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	else:
+		var mesa := LowPoly.part(_rings[0], LowPoly.cyl(14.5, 4.0, 22.0, 9, 3), _mats.rock2, Vector3(0, -13.4, 0), Vector3.ZERO, 0.9, 5)
+		mesa.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	# 가장자리 깃대 (충돌 없음, 장식)
 	for side in 4:
 		for k in range(-3, 4):
@@ -906,6 +947,16 @@ func _build_floor() -> void:
 				LowPoly.part(lamp, LowPoly.box(Vector3(0.22, 1.1, 0.22)), _mats.stone, Vector3(0, 0.8, 0))
 				LowPoly.part(lamp, LowPoly.box(Vector3(0.46, 0.4, 0.46)), _mats.glow, Vector3(0, 1.55, 0))
 				LowPoly.part(lamp, LowPoly.prism(Vector3(0.8, 0.35, 0.8)), _mats.navy, Vector3(0, 1.93, 0))
+				continue
+			if theme == "city":
+				# 미래 항구: 깃대 대신 가느다란 빛 기둥 (푸른 빛 막대, 번갈아 주황 꼭지)
+				var post := Node3D.new()
+				post.position = p
+				_rings[3].add_child(post)
+				LowPoly.part(post, LowPoly.cyl(0.22, 0.28, 0.2, 10), _mats.metal, Vector3(0, 0.1, 0))
+				LowPoly.part(post, LowPoly.cyl(0.07, 0.09, 2.4, 8), _mats.white, Vector3(0, 1.3, 0))
+				LowPoly.part(post, LowPoly.box(Vector3(0.14, 0.9, 0.14)), _mats.tech_glow, Vector3(0, 2.9, 0))
+				LowPoly.part(post, LowPoly.cyl(0.1, 0.12, 0.12, 8), _mats.coral if (k + side) % 2 == 0 else _mats.white, Vector3(0, 3.42, 0))
 				continue
 			var color: Material = _mats.coral if (k + side) % 2 == 0 else _mats.teal
 			var flag := Node3D.new()
@@ -1385,6 +1436,9 @@ const VALLEY_Y := -34.0
 
 
 func _build_backdrop() -> void:
+	if theme == "city":
+		_build_harbor()
+		return
 	if theme == "garden":
 		_build_lake()
 		return
@@ -1437,6 +1491,9 @@ func _build_backdrop() -> void:
 ## 하늘 풍경: 경기장 둘레를 천천히 도는 열기구와 둥실 떠 있는 바위섬.
 ## 싸우다 고개를 들거나 높이 날아오를 때 '하늘 위 경기장'이라는 느낌이 나게 한다. 충돌은 없다.
 func _build_sky_life() -> void:
+	if theme == "city":
+		_build_skyway()
+		return
 	if theme == "garden":
 		_build_lanterns()
 		return
@@ -1496,6 +1553,183 @@ func _build_sky_life() -> void:
 		var bob := create_tween().set_loops().set_trans(Tween.TRANS_SINE)
 		bob.tween_property(isl, "position:y", isl.position.y + 1.2, 4.0 + i * 0.7)
 		bob.tween_property(isl, "position:y", isl.position.y, 4.0 + i * 0.7)
+
+
+# ---------------- 미래 항구 풍경 ----------------
+
+const SEA_Y := -30.0
+
+
+## 바다 위 고층 건물 한 채. kind 0 = 층층이 좁아지는 네모 탑, 1 = 둥근 탑 + 돔, 2 = 쌍둥이 탑과 이음 다리.
+## 하얀 벽, 짙은 유리 띠, 꼭대기 푸른 빛. parent 에 붙이고 합치는 건 부르는 쪽이 한다.
+func _tower(parent: Node3D, p: Vector3, h: float, w: float, kind: int, seed_v: int) -> void:
+	var t := Node3D.new()
+	t.position = p
+	t.rotation.y = seed_v * 0.9
+	parent.add_child(t)
+	# 바다 위 받침 섬
+	LowPoly.part(t, LowPoly.cyl(w * 1.5, w * 1.7, 2.0, 12), _mats.white2, Vector3(0, 0.6, 0))
+	match kind:
+		0:
+			var y := 1.6
+			var ww := w
+			for k in 3:
+				var hh := h * (0.5 if k == 0 else 0.28 if k == 1 else 0.22)
+				LowPoly.part(t, LowPoly.box(Vector3(ww, hh, ww)), _mats.white, Vector3(0, y + hh * 0.5, 0))
+				for b in int(hh / 4.0):
+					LowPoly.part(t, LowPoly.box(Vector3(ww + 0.08, 0.9, ww + 0.08)), _mats.glass, Vector3(0, y + 2.0 + b * 4.0, 0))
+				y += hh
+				ww *= 0.72
+			LowPoly.part(t, LowPoly.box(Vector3(ww * 1.1, 0.4, ww * 1.1)), _mats.tech_glow, Vector3(0, y + 0.2, 0))
+			LowPoly.part(t, LowPoly.cyl(0.08, 0.14, 5.0, 6), _mats.white2, Vector3(0, y + 2.9, 0))
+		1:
+			LowPoly.part(t, LowPoly.cyl(w * 0.55, w * 0.62, h, 14), _mats.white, Vector3(0, 1.6 + h * 0.5, 0))
+			for b in int(h / 5.0):
+				LowPoly.part(t, LowPoly.cyl(w * 0.6, w * 0.6, 1.1, 14), _mats.glass, Vector3(0, 4.0 + b * 5.0, 0))
+			LowPoly.part(t, LowPoly.cyl(w * 0.72, w * 0.72, 0.5, 16), _mats.tech_glow, Vector3(0, 1.6 + h, 0))
+			LowPoly.part(t, LowPoly.sphere(w * 0.55, 14, 7), _mats.white2, Vector3(0, 1.85 + h, 0))
+		_:
+			for sx in [-1.0, 1.0]:
+				var hh := h * (1.0 if sx > 0 else 0.82)
+				LowPoly.part(t, LowPoly.box(Vector3(w * 0.6, hh, w * 0.8)), _mats.white, Vector3(sx * w * 0.55, 1.6 + hh * 0.5, 0))
+				LowPoly.part(t, LowPoly.box(Vector3(w * 0.64, hh * 0.8, w * 0.3)), _mats.glass, Vector3(sx * w * 0.55, 1.6 + hh * 0.5, w * 0.3))
+				LowPoly.part(t, LowPoly.box(Vector3(w * 0.66, 0.35, w * 0.86)), _mats.tech_glow, Vector3(sx * w * 0.55, 1.6 + hh, 0))
+			LowPoly.part(t, LowPoly.box(Vector3(w * 0.6, 1.4, w * 0.5)), _mats.glass, Vector3(0, 1.6 + h * 0.62, 0))
+
+
+## 풍경은 그림자를 드리우지 않는다 (먼 건물·하늘 열차 그림자가 경기장 바닥을 덮지 않게, 그리기도 가볍게)
+func _no_shadow(n: Node) -> void:
+	if n is GeometryInstance3D:
+		(n as GeometryInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	for c in n.get_children():
+		_no_shadow(c)
+
+
+## 미래 항구: 맑은 오후의 넓은 바다 한가운데 하얀 받침 기둥 위 착륙장.
+## 둘레 바다에 하얀 고층 건물이 겹겹이 서 있고, 가까이엔 등대와 떠 있는 작은 착륙장들. 충돌 없음.
+func _build_harbor() -> void:
+	var sea := LowPoly.mat(Color(0.16, 0.50, 0.66), 0.06, 0.2)
+	var sea_near := LowPoly.mat(Color(0.30, 0.68, 0.76), 0.08, 0.15)   # 건물 섬 둘레 얕은 물
+	var ocean := LowPoly.part(self, LowPoly.cyl(320, 320, 0.2, 32), sea, Vector3(0, SEA_Y, 0))
+	ocean.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 17
+	var scenery := Node3D.new()
+	add_child(scenery)
+	# 겹겹이 선 고층 건물 (가까운 줄은 낮고 먼 줄은 높게 → 경기장을 둘러싼 도시)
+	for i in 34:
+		var a := TAU * i / 34.0 + rng.randf_range(-0.06, 0.06)
+		var far := i % 2 == 0
+		var r := rng.randf_range(130.0, 170.0) if far else rng.randf_range(82.0, 110.0)
+		var h := rng.randf_range(48.0, 88.0) if far else rng.randf_range(26.0, 50.0)
+		var w := rng.randf_range(6.0, 10.0)
+		var p := Vector3(cos(a) * r, SEA_Y, sin(a) * r)
+		_tower(scenery, p, h, w, rng.randi() % 3, i)
+		LowPoly.part(scenery, LowPoly.cyl(w * 2.3, w * 2.3, 0.1, 14), sea_near, p + Vector3.UP * 0.06)
+	# 가까운 등대 둘 (하얀 탑 + 주황 띠 + 빛나는 꼭대기)
+	for k in 2:
+		var a := 0.7 + k * PI
+		var p := Vector3(cos(a) * 58.0, SEA_Y, sin(a) * 58.0)
+		LowPoly.part(scenery, LowPoly.cyl(5.0, 6.0, 2.0, 12), _mats.white2, p + Vector3.UP * 0.6)
+		LowPoly.part(scenery, LowPoly.cyl(1.5, 2.4, 34.0, 12), _mats.white, p + Vector3.UP * 18.0)
+		for b in 3:
+			LowPoly.part(scenery, LowPoly.cyl(1.9 - b * 0.2, 2.0 - b * 0.2, 2.2, 12), _mats.coral, p + Vector3.UP * (8.0 + b * 9.0))
+		LowPoly.part(scenery, LowPoly.cyl(1.7, 1.7, 2.4, 12), _mats.tech_glow, p + Vector3.UP * 36.2)
+		LowPoly.part(scenery, LowPoly.cyl(0.3, 2.0, 1.6, 12), _mats.navy, p + Vector3.UP * 38.2)
+	LowPoly.merge_children(scenery, true)
+	_no_shadow(scenery)
+
+
+## 둥근 상자(LowPoly.rounded_box)는 이미 다 만든 모양이라 LowPoly.part 를 거치지 않고 바로 붙인다
+func _round_part(parent: Node3D, mesh: Mesh, m: Material, pos: Vector3, rot := Vector3.ZERO) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	mi.mesh = mesh
+	mi.material_override = m
+	mi.position = pos
+	mi.rotation_degrees = rot
+	parent.add_child(mi)
+	return mi
+
+
+## 미래 항구 하늘: 경기장 둘레를 도는 하늘 열차(고리 선로 위), 날아다니는 작은 비행정,
+## 둥실 떠 있는 작은 착륙장. 싸우다 고개를 들면 도시가 움직이는 느낌. 충돌 없음.
+func _build_skyway() -> void:
+	# 고리 선로: 경기장 둘레 반지름 64m, 조금 기울어져 있다 (한쪽은 높고 한쪽은 낮게 보인다)
+	const TRACK_R := 64.0
+	var track := Node3D.new()
+	track.position = Vector3(0, 4.0, 0)
+	track.rotation_degrees = Vector3(4.0, 0, 0)
+	add_child(track)
+	var rail := Node3D.new()
+	track.add_child(rail)
+	var seg := 56
+	for k in seg:
+		var a := TAU * k / seg
+		var pos := Vector3(cos(a) * TRACK_R, 0, sin(a) * TRACK_R)
+		var len_s := TAU * TRACK_R / seg + 0.15
+		LowPoly.part(rail, LowPoly.box(Vector3(1.6, 0.5, len_s)), _mats.white, pos, Vector3(0, -rad_to_deg(a), 0))
+		LowPoly.part(rail, LowPoly.box(Vector3(1.7, 0.12, len_s)), _mats.tech_glow, pos + Vector3.DOWN * 0.3, Vector3(0, -rad_to_deg(a), 0))
+	LowPoly.merge_children(rail, false)
+	# 열차: 네 칸, 둥근 앞머리, 창 띠. 선로를 따라 한 바퀴 70초
+	var orbit := Node3D.new()
+	track.add_child(orbit)
+	for c in 4:
+		var a := -c * 0.085
+		var car := Node3D.new()
+		car.position = Vector3(cos(a) * TRACK_R, 1.2, sin(a) * TRACK_R)
+		car.rotation.y = -a
+		orbit.add_child(car)
+		_round_part(car, LowPoly.rounded_box(Vector3(2.0, 1.8, 5.0), 0.7), _mats.white, Vector3.ZERO)
+		LowPoly.part(car, LowPoly.box(Vector3(2.06, 0.5, 4.2)), _mats.glass, Vector3(0, 0.25, 0))
+		LowPoly.part(car, LowPoly.box(Vector3(2.08, 0.12, 4.6)), _mats.coral, Vector3(0, -0.45, 0))
+		LowPoly.merge_children(car, false)
+	_no_shadow(track)
+	var spin := create_tween().set_loops()
+	spin.tween_property(orbit, "rotation:y", -TAU, 70.0).from(0.0)
+	# 날아다니는 비행정: 납작한 몸통 + 짧은 날개 + 뒤쪽 푸른 불빛. 서로 다른 높이와 빠르기로 돈다
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 41
+	for i in 7:
+		var o := Node3D.new()
+		o.rotation.y = rng.randf() * TAU
+		add_child(o)
+		var ship := Node3D.new()
+		var r := rng.randf_range(34.0, 56.0)
+		var y := rng.randf_range(8.0, 26.0)
+		ship.position = Vector3(r, y, 0)
+		var dir := 1.0 if i % 2 == 0 else -1.0
+		ship.rotation.y = PI if dir > 0 else 0.0   # 앞머리(-z)가 도는 쪽을 바라본다
+		o.add_child(ship)
+		var body_m: Material = _mats.white if i % 3 != 0 else _mats.coral
+		_round_part(ship, LowPoly.rounded_box(Vector3(1.1, 0.6, 3.0), 0.28), body_m, Vector3.ZERO)
+		LowPoly.part(ship, LowPoly.box(Vector3(3.2, 0.1, 0.9)), _mats.white2, Vector3(0, -0.05, 0.4))
+		LowPoly.part(ship, LowPoly.box(Vector3(0.8, 0.3, 0.9)), _mats.glass, Vector3(0, 0.3, -0.6))
+		var jet := LowPoly.part(ship, LowPoly.cyl(0.26, 0.2, 0.3, 10), _mats.tech_glow, Vector3(0, 0, 1.6), Vector3(90, 0, 0))
+		jet.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		LowPoly.merge_children(ship, false)
+		_no_shadow(ship)
+		var period := rng.randf_range(26.0, 44.0)
+		var turn := create_tween().set_loops()
+		turn.tween_property(o, "rotation:y", o.rotation.y - TAU * dir, period).from(o.rotation.y)
+		var bob := create_tween().set_loops().set_trans(Tween.TRANS_SINE)
+		bob.tween_property(ship, "position:y", y + 1.5, 3.0 + i * 0.4)
+		bob.tween_property(ship, "position:y", y, 3.0 + i * 0.4)
+	# 떠 있는 작은 착륙장 셋 (밑에 빛나는 뜨는 장치, 위에 서 있는 비행정)
+	for i in 3:
+		var a := TAU * i / 3.0 + 0.5
+		var pad := Node3D.new()
+		pad.position = Vector3(cos(a) * 44.0, -3.0 + i * 4.0, sin(a) * 44.0)
+		add_child(pad)
+		LowPoly.part(pad, LowPoly.cyl(4.2, 3.2, 0.8, 16), _mats.white, Vector3.ZERO)
+		LowPoly.part(pad, LowPoly.cyl(4.3, 4.3, 0.12, 16), _mats.tech_glow, Vector3(0, 0.36, 0))
+		LowPoly.part(pad, LowPoly.cyl(1.4, 0.6, 1.4, 12), _mats.metal, Vector3(0, -1.1, 0))
+		LowPoly.part(pad, LowPoly.cyl(0.7, 0.7, 0.2, 12), _mats.tech_glow, Vector3(0, -1.85, 0))
+		_round_part(pad, LowPoly.rounded_box(Vector3(1.4, 0.8, 3.4), 0.34), _mats.coral if i == 1 else _mats.white2, Vector3(0.6, 0.85, 0), Vector3(0, 30 * i, 0))
+		LowPoly.merge_children(pad, false)
+		_no_shadow(pad)
+		var bob := create_tween().set_loops().set_trans(Tween.TRANS_SINE)
+		bob.tween_property(pad, "position:y", pad.position.y + 1.0, 4.5 + i * 0.6)
+		bob.tween_property(pad, "position:y", pad.position.y, 4.5 + i * 0.6)
 
 
 # ---------------- 설산 사원 풍경 ----------------

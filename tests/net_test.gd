@@ -79,12 +79,12 @@ func _initialize() -> void:
 				if t == "친구를 기다리는 중":
 					var f := FileAccess.open(_codefile, FileAccess.WRITE)
 					f.store_string(net.room_code))
-			net.host_room(b, {"arena": "sky", "layout": "b", "wins": 2})
+			net.host_room(b, {"map": "b", "wins": 2})
 		else:
 			net.status_changed.connect(func(t: String): print("NET guest status: %s" % t))
 		_my_build = b
 	elif _role == "host":
-		err = net.host_enet(b, {"arena": "sky", "layout": "b", "wins": 2}, _port)
+		err = net.host_enet(b, {"map": "b", "wins": 2}, _port)
 	else:
 		err = net.join_enet(b, "127.0.0.1", _port)
 	if err != OK:

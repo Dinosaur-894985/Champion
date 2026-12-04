@@ -77,6 +77,23 @@ def snow():
     return seamless(x, length)
 
 
+def city():
+    """미래 항구: 바닷바람 + 멀리 부서지는 파도(늦춰 틀어 큰 바다처럼) + 아주 작은 도시의 낮은 웅웅거림."""
+    wind = oc("WINDVege_LightWindTreesBirds_LOOP", 1, raw=True)
+    lake = oc("AMBLake_LakeShore_LOOP", 1, raw=True)
+    length = 48.0
+    n = n_of(length + XF)
+    # 호숫가 물결을 늦추면 파도가 더 크고 느리게 들린다
+    w = lp(hp(tile(vs(lake, 0.72), n, 4.0), 80), 5000)
+    a = lp(hp(tile(wind, n, 17.0), 200), 7000)
+    t = np.arange(n) / SR
+    # 도시: 두 낮은 음이 천천히 숨쉬듯 커졌다 작아진다 (반복 길이에 딱 맞는 주기라 이음매가 없다)
+    hum = (np.sin(2 * np.pi * 110 * t) + 0.6 * np.sin(2 * np.pi * 164.8 * t)) * (0.6 + 0.4 * np.sin(2 * np.pi * t / (length / 4)))
+    x = w / (np.sqrt(np.mean(w ** 2)) + 1e-9) + a / (np.sqrt(np.mean(a ** 2)) + 1e-9) * 0.45 \
+        + hum / (np.sqrt(np.mean(hum ** 2)) + 1e-9) * 0.05
+    return seamless(x, length)
+
+
 def save(name, x, target_rms_db=-24.0):
     os.makedirs(OUT, exist_ok=True)
     x = x / (np.sqrt(np.mean(x ** 2)) + 1e-9) * 10 ** (target_rms_db / 20)
@@ -91,5 +108,5 @@ def save(name, x, target_rms_db=-24.0):
 
 
 if __name__ == "__main__":
-    for name in sys.argv[1:] or ["sky", "garden", "snow"]:
+    for name in sys.argv[1:] or ["sky", "garden", "snow", "city"]:
         save(name, globals()[name]())
