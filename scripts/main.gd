@@ -12,6 +12,11 @@ static var opponent_mode := "random"
 static var opponent_preset := "검객"
 ## 지금 대결 중인 상대. '다시 대결' 하면 같은 상대가 나온다.
 static var current_opponent: CharacterBuild = null
+## AI 몇 명과 싸우나: 1 (1대1), 2 (1대2), 3 (1대3). 0 이면 기록 파일에서 읽는다 (처음엔 1대1)
+static var squad_size := 0
+## 1대2·1대3 에서 더 나오는 상대들 (첫 상대는 current_opponent). '다시 대결'·다음 라운드도 같은 얼굴
+static var current_squad: Array = []
+const SQUAD_NAMES := {1: "1대1", 2: "1대2", 3: "1대3"}
 ## AI 난이도 "easy" / "normal" / "hard". 비어 있으면 기록 파일에서 읽는다 (처음엔 보통)
 static var difficulty := ""
 ## 맵: "a" / "b" / "c" / "d" / "random" (Arena.MAPS: 지형+테마 한 벌). 비어 있으면 기록 파일에서 읽는다 (처음엔 A)
@@ -46,6 +51,9 @@ var mode := "practice"
 var arena: Arena
 var player: Player
 var duelist: Duelist
+## 대결 상대 모두 (1대1 이면 duelist 하나). 1대2·1대3 이면 squad 가 공격 차례를 나눈다
+var duelists: Array = []
+var squad: SquadDirector
 var tutorial: Tutorial
 var hud: CanvasLayer
 var hits := 0
@@ -177,34 +185,86 @@ func _setup_duel() -> void:
 	player.position = arena.place(Vector3(0, 0.1, 6.0))
 	player.rotation.y = arena.yaw(0.0)
 	hud.set_mode("duel")
-	duelist = Duelist.new()
 	if current_opponent == null:
 		current_opponent = make_opponent(opponent_mode, player.build)
-	# 같은 색끼리 맞붙으면(거울 모드 등) 상대 옷 색을 바꿔 알아보기 쉽게 한다
-	var ob: CharacterBuild = current_opponent.duplicate_build()
-	ob.contrast_with(player.build)
-	duelist.build = ob
-	duelist.difficulty = ai_difficulty()
-	duelist.position = arena.place(Vector3(0, 0.1, -6.0))
-	duelist.rotation.y = arena.yaw(PI)
-	duelist.arena = arena
-	add_child(duelist)
-	duelist.target = player
-	player.attack_started.connect(duelist.on_target_attack)
-	player.charge_started.connect(duelist.on_target_charge)
-	player.feinted.connect(duelist.on_target_feint)
+	var n := squad_count()
+	if current_squad.size() != n - 1:
+		current_squad = []
+		# 한 주사위로 이어서 굴린다 (따로 굴리면 같은 순간의 씨앗이라 똑같은 상대가 나온다). 무기는 되도록 서로 다르게
+		var rng := RandomNumberGenerator.new()
+		rng.randomize()
+		var taken := [current_opponent.weapon]
+		for i in n - 1:
+			var b: CharacterBuild = make_opponent("mirror", player.build) if opponent_mode == "mirror" else CharacterBuild.random_build(rng)
+			for _try in 6:
+				if opponent_mode == "mirror" or not taken.has(b.weapon):
+					break
+				b = CharacterBuild.random_build(rng)
+			taken.append(b.weapon)
+			current_squad.append(b)
+	var builds: Array = [current_opponent] + current_squad
+	# 처음 자리: 혼자면 정면, 여럿이면 정면과 양옆 앞쪽에 벌려 선다
+	var spots := [Vector3(0, 0.1, -6.0), Vector3(-5.0, 0.1, -4.5), Vector3(5.0, 0.1, -4.5)]
+	var used_colors := [player.build.color]
+	for i in n:
+		var d := Duelist.new()
+		# 같은 색끼리 맞붙으면(거울 모드 등) 상대 옷 색을 바꿔 알아보기 쉽게 한다. 여럿이면 서로도 다른 색
+		var ob: CharacterBuild = (builds[i] as CharacterBuild).duplicate_build()
+		ob.contrast_with(player.build)
+		var guard := 0
+		while n > 1 and used_colors.has(ob.color) and guard < CharacterBuild.COLORS.size():
+			ob.color = (ob.color + 3) % CharacterBuild.COLORS.size()
+			guard += 1
+		used_colors.append(ob.color)
+		d.build = ob
+		d.difficulty = ai_difficulty()
+		var spot: Vector3 = spots[i]
+		d.position = arena.place(spot)
+		var look := Vector3(0, 0, 6.0) - spot
+		d.rotation.y = arena.yaw(atan2(-look.x, -look.z))
+		d.arena = arena
+		add_child(d)
+		d.target = player
+		if n > 1:
+			# 여럿이면 한 명은 조금 약하게 (SquadDirector.HP_SCALE)
+			d.max_hp = maxi(1, roundi(d.max_hp * SquadDirector.hp_scale(n)))
+			d.hp = d.max_hp
+		player.attack_started.connect(d.on_target_attack)
+		player.charge_started.connect(d.on_target_charge)
+		player.feinted.connect(d.on_target_feint)
+		d.combat_event.connect(hud.show_event)
+		# 결과 화면에 쓸 준 피해 (상대마다 따로 센다)
+		var hp_seen := [d.hp]
+		d.hp_changed.connect(func(v: int, _m: int):
+			if v < hp_seen[0]:
+				stats.dealt += hp_seen[0] - v
+				stats.hits += 1
+			hp_seen[0] = v)
+		duelists.append(d)
+	duelist = duelists[0]
 	player.opponent = duelist
 	hud.set_opponent(duelist)
-	duelist.hp_changed.connect(hud.set_enemy_hp)
-	duelist.stamina_changed.connect(hud.set_enemy_stamina)
 	hud.set_enemy(duelist.build)
 	hud.set_match(match_wins, wins_needed(), match_round)
-	duelist.combat_event.connect(hud.show_event)
-	duelist.died.connect(_on_round_end.bind(true))
+	if n == 1:
+		duelist.hp_changed.connect(hud.set_enemy_hp)
+		duelist.stamina_changed.connect(hud.set_enemy_stamina)
+		duelist.died.connect(_on_round_end.bind(true))
+	else:
+		squad = SquadDirector.new()
+		squad.name = "Squad"
+		add_child(squad)
+		squad.setup(duelists, player, ai_difficulty())
+		hud.set_squad(duelists, squad)
+		for d in duelists:
+			d.hp_changed.connect(func(v: int, m: int):
+				if hud.focus == d:
+					hud.set_enemy_hp(v, m))
+			d.stamina_changed.connect(func(v: float, m: float):
+				if hud.focus == d:
+					hud.set_enemy_stamina(v, m))
+			d.died.connect(_on_squad_down.bind(d))
 	player.died.connect(_on_round_end.bind(false))
-	# 결과 화면에 쓸 이번 판 기록
-	_enemy_hp_seen = duelist.hp
-	duelist.hp_changed.connect(_on_enemy_hp)
 	var seen := [player.hp]
 	player.hp_changed.connect(func(v: int, _m: int):
 		if v < seen[0]:
@@ -221,6 +281,49 @@ func _setup_duel() -> void:
 		else:
 			stats.combo = maxi(stats.combo, player._combo_step))
 	player.controls_enabled = false
+
+
+## 1대2·1대3: 한 명 쓰러뜨렸다. 모두 쓰러지면 라운드 승리, 아니면 숨을 조금 돌리고 계속
+func _on_squad_down(d: Duelist) -> void:
+	if round_over:
+		return
+	var left := squad.alive()
+	if left.is_empty():
+		duelist = d   # 끝내기 연출은 마지막에 쓰러진 상대를 비춘다
+		_on_round_end(true)
+		return
+	var heal := roundi(player.max_hp * SquadDirector.HEAL_ON_DOWN)
+	player.hp = mini(player.max_hp, player.hp + heal)
+	player.hp_changed.emit(player.hp, player.max_hp)
+	hud.show_big("%d명 남음" % left.size(), Color(1.0, 0.85, 0.4), 0.6)
+	hud.show_event("한 명 쓰러뜨렸다! 체력 +%d" % heal, Color(0.55, 1.0, 0.7))
+	Audio.ui("fight")
+	_update_focus(true)
+
+
+## 1대2·1대3: 화면 위 큰 체력 막대와 자동 조준이 따라갈 상대 = 조준점 가까이 있는 살아 있는 상대
+func _update_focus(force := false) -> void:
+	var live := squad.alive()
+	if live.is_empty():
+		return
+	var cam := player.camera
+	var fwd := -cam.global_transform.basis.z
+	var best: Duelist = null
+	var best_s := -INF
+	for d in live:
+		var to: Vector3 = d.global_position + Vector3.UP * 1.1 - cam.global_position
+		var s := fwd.dot(to.normalized()) * 3.0 - to.length() * 0.06
+		if d == player.opponent:
+			s += 0.25   # 조금 더 나은 정도로는 바꾸지 않는다 (막대가 깜빡이지 않게)
+		if s > best_s:
+			best_s = s
+			best = d
+	if best != player.opponent or force or hud.focus != best:
+		player.opponent = best
+		duelist = best
+		hud.set_focus(best)
+	# 방향 표시(조준점 둘레)는 지금 공격해 오는 상대의 공격·막기를 보여 준다
+	hud.set_dir_source(squad.holder if squad.holder != null else best)
 
 
 ## 온라인 대결: 상대는 AI 대신 상대 컴퓨터가 움직인다 (scripts/net). 방장은 앞쪽, 들어온 쪽은 뒤쪽에서 시작
@@ -422,6 +525,23 @@ static func set_ai_difficulty(d: String) -> void:
 		Progress.set_value("ai", "difficulty", d)
 
 
+## AI 몇 명과 싸우나 (1~3). 온라인은 늘 1대1
+static func squad_count() -> int:
+	if Net.online:
+		return 1
+	if squad_size <= 0:
+		squad_size = int(Progress.get_value("ai", "squad", 1))
+	squad_size = clampi(squad_size, 1, 3)
+	return squad_size
+
+
+static func set_squad_count(n: int) -> void:
+	if SQUAD_NAMES.has(n):
+		squad_size = n
+		current_squad = []
+		Progress.set_value("ai", "squad", n)
+
+
 ## 모드에 맞는 AI 상대 캐릭터를 만든다
 static func make_opponent(how: String, mine: CharacterBuild) -> CharacterBuild:
 	match how:
@@ -467,7 +587,10 @@ func _countdown() -> void:
 	hud.show_big("싸워라!", Color(1.0, 0.8, 0.35))
 	Audio.ui("fight")
 	player.controls_enabled = true
-	duelist.active = true
+	for d in (duelists if not duelists.is_empty() else [duelist]):
+		d.active = true
+	if squad:
+		squad.running = true
 	arena.director.running = true
 
 
@@ -481,6 +604,8 @@ func _on_enemy_hp(v: int, _m: int) -> void:
 func _process(delta: float) -> void:
 	if mode == "duel" and not round_over and duelist and duelist.active:
 		round_time += delta
+	if squad and not round_over:
+		_update_focus()
 	if _cine_t >= 0.0:
 		_cine_t += delta / maxf(Engine.time_scale, 0.01)   # 실제 흐른 시간
 		_cine_update()
@@ -497,6 +622,11 @@ func _on_round_end(player_won: bool) -> void:
 	round_over = true
 	arena.director.running = false
 	duelist.active = false
+	for d in duelists:
+		if is_instance_valid(d):
+			d.active = false
+	if squad:
+		squad.running = false
 	player.controls_enabled = false
 	match_wins[0 if player_won else 1] += 1
 	match_time += round_time
@@ -512,7 +642,7 @@ func _on_round_end(player_won: bool) -> void:
 		var rec := {}
 		if record_results and not Net.online:
 			rec = Records.add_result(player.weapon, ai_difficulty(), player_won, match_time,
-					-1 if test_player_build else CharacterBuild.active_slot(), player.build.skills)
+					-1 if test_player_build else CharacterBuild.active_slot(), player.build.skills, duelists.size())
 		hud.result = {"stats": match_stats.duplicate(), "time": match_time, "record": rec}
 		Audio.music("", 0.8)
 	Audio.ui("ko")
@@ -522,8 +652,10 @@ func _on_round_end(player_won: bool) -> void:
 	hud.flash(Color(1, 1, 1, 0.5) if player_won else Color(0.55, 0.0, 0.0, 0.45), 0.25)
 	if player_won:
 		_start_kill_cam()
-	elif is_instance_valid(duelist) and not duelist.dead:
-		duelist.rig.celebrate()   # 상대가 이기면 승리 동작 (세 가지 중 하나)
+	else:
+		for d in (duelists if not duelists.is_empty() else [duelist]):
+			if is_instance_valid(d) and not d.dead:
+				d.rig.celebrate()   # 상대가 이기면 승리 동작 (세 가지 중 하나). 여럿이면 다 같이
 	_cine_t = 0.0
 	_cine_step = 0
 
@@ -619,6 +751,11 @@ func _on_menu_choice(choice: String) -> void:
 	if choice.begins_with("online"):
 		_online_choice(choice)
 		return
+	if choice.begins_with("squad_"):
+		# 인원 바꾸기 (상대 고르기 화면): 1대1 / 1대2 / 1대3
+		set_squad_count(int(choice.substr(6)))
+		hud.show_menu("opponent")
+		return
 	if choice.begins_with("diff_"):
 		# 난이도 바꾸기 (상대 고르기 화면): 저장하고 화면을 새로 그린다
 		set_ai_difficulty(choice.substr(5))
@@ -648,6 +785,7 @@ func _on_menu_choice(choice: String) -> void:
 		else:
 			opponent_mode = choice.substr(3)
 		current_opponent = null
+		current_squad = []
 		_random_pick = ""   # 새 상대: 랜덤 맵도 새로 고른다
 		restart("duel")
 		return
@@ -767,7 +905,10 @@ func restart(new_mode: String) -> void:
 
 ## 경기장 소식(바닥 붕괴, 아이템)을 화면에 띄운다
 func _setup_arena_events() -> void:
-	arena.set_fighters([player, duelist] if duelist else [player])
+	if duelists.size() > 1:
+		arena.set_fighters([player] + duelists)
+	else:
+		arena.set_fighters([player, duelist] if duelist else [player])
 	if Net.online:
 		arena.director.items = false   # 온라인: 아이템은 아직 두 화면을 맞추지 않아 끈다
 	arena.director.announce.connect(func(text: String, color: Color, big: bool):
