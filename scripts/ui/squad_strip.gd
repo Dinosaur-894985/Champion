@@ -8,7 +8,7 @@ extends Control
 
 const CARD := Vector2(176, 40)
 const GAP := 10.0
-const TOP := 128.0
+const TOP := 152.0   # 경기장 소식(다음 붕괴 몇 초) 줄 아래
 
 var members: Array = []
 var squad: SquadDirector

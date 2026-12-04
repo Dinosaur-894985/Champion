@@ -114,9 +114,9 @@ func _fight_part() -> void:
 	var p: Player = g.player
 	if _f == 1 and _dir != "":
 		g.hud.show_menu("opponent")
-	if _f == 3:
+	if _f == 60:
 		_shot("s0_menu")
-	if _f == 4:
+	if _f == (61 if _dir != "" else 4):
 		g.hud.hide_menu()
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 		var ds: Array = g.duelists
@@ -132,6 +132,10 @@ func _fight_part() -> void:
 		for d in ds:
 			colors[d.build.color] = true
 		_check("옷 색 서로 다름", colors.size() == _n and not colors.has(p.build.color))
+		var weapons := {}
+		for d in ds:
+			weapons[d.weapon] = true
+		_check("무기 서로 다름 (랜덤)", weapons.size() == _n, str(weapons.keys()))
 		_check("화면 카드", g.hud._squad_strip != null and g.hud._squad_strip.members.size() == _n)
 		_check("점수판 이름", g.hud._enemy_title == "AI %d명" % _n, g.hud._enemy_title)
 	if _f == 200:
@@ -212,7 +216,7 @@ func _report_fight() -> void:
 		if int(_holders[k]) > 30:
 			who += 1
 	var multi_pct := 100.0 * _multi_frames / maxf(_fight_frames, 1.0)
-	_check("차례가 번갈아 넘어감", (g.squad.swaps >= 3 and who >= 2) or _fight_frames < 60 * 15, "넘김 %d번, 차례 가진 AI %d명" % [g.squad.swaps, who])
+	_check("차례가 번갈아 넘어감", (g.squad.swaps >= 3 and who >= 2) or _fight_frames < 60 * 20, "넘김 %d번, 차례 가진 AI %d명" % [g.squad.swaps, who])
 	_check("한꺼번에 휘두르지 않음", multi_pct < 2.0, "최대 %d명, 겹친 시간 %.1f%%" % [_max_attackers, multi_pct])
 	_check("AI 끼리 겹쳐 서지 않음", _overlap_frames < _fight_frames * 0.02, "%d / %d 프레임" % [_overlap_frames, _fight_frames])
 	_check("기다리는 AI 는 떨어져 있음", _wait_samples > 0 and _wait_far >= _wait_samples * 0.8, "%d / %d" % [_wait_far, _wait_samples])

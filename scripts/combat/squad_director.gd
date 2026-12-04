@@ -12,7 +12,7 @@ extends Node3D
 ## 한 명이 공격하는 시간 (초)
 const TURN := {"easy": 5.5, "normal": 4.5, "hard": 3.4}
 ## 차례가 넘어가는 사이 아무도 공격하지 않는 틈 (초)
-const GAP := {"easy": 1.0, "normal": 0.65, "hard": 0.4}
+const GAP := {"easy": 1.2, "normal": 0.9, "hard": 0.5}
 ## 기다리는 AI 가 서는 거리, 내 앞쪽에서 벌어진 각도
 const WAIT_RADIUS := 6.2
 const WAIT_ANGLES := {1: [60.0], 2: [-55.0, 55.0]}
@@ -21,9 +21,9 @@ const POKE_DIST := 2.4
 ## AI 끼리 이보다 가까우면 서로 밀어낸다
 const SEPARATION := 1.7
 ## 사람 수에 따른 AI 한 명의 체력 배율 (여럿이라 한 명은 조금 약하게)
-const HP_SCALE := {1: 1.0, 2: 0.72, 3: 0.58}
+const HP_SCALE := {1: 1.0, 2: 0.62, 3: 0.5}
 ## 한 명 쓰러뜨릴 때마다 내 체력을 이만큼(최대 체력 대비) 되찾는다
-const HEAL_ON_DOWN := 0.2
+const HEAL_ON_DOWN := 0.25
 
 signal holder_changed(d: Duelist)
 
@@ -52,7 +52,7 @@ func setup(list: Array, player: Player, diff: String) -> void:
 
 
 static func hp_scale(n: int) -> float:
-	return float(HP_SCALE.get(n, 0.58))
+	return float(HP_SCALE.get(n, 0.5))
 
 
 func alive() -> Array:
@@ -81,7 +81,7 @@ func _physics_process(delta: float) -> void:
 		return
 	# 기다리던 AI 에게 내가 바짝 붙었다: 그 AI 가 맞서 싸운다
 	for d in live:
-		if d != holder and _flat_dist(d) < POKE_DIST and (holder == null or _flat_dist(holder) > POKE_DIST + 1.5):
+		if d != holder and _flat_dist(d) < POKE_DIST and (holder == null or (_flat_dist(holder) > POKE_DIST + 1.5 and _hold_t > 1.2)):
 			_give(d)
 			return
 	if holder == null:

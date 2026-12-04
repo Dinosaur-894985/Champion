@@ -192,8 +192,18 @@ func _setup_duel() -> void:
 	var n := squad_count()
 	if current_squad.size() != n - 1:
 		current_squad = []
+		# 한 주사위로 이어서 굴린다 (따로 굴리면 같은 순간의 씨앗이라 똑같은 상대가 나온다). 무기는 되도록 서로 다르게
+		var rng := RandomNumberGenerator.new()
+		rng.randomize()
+		var taken := [current_opponent.weapon]
 		for i in n - 1:
-			current_squad.append(make_opponent(opponent_mode if opponent_mode == "mirror" else "random", player.build))
+			var b: CharacterBuild = make_opponent("mirror", player.build) if opponent_mode == "mirror" else CharacterBuild.random_build(rng)
+			for _try in 6:
+				if opponent_mode == "mirror" or not taken.has(b.weapon):
+					break
+				b = CharacterBuild.random_build(rng)
+			taken.append(b.weapon)
+			current_squad.append(b)
 	var builds: Array = [current_opponent] + current_squad
 	# 처음 자리: 혼자면 정면, 여럿이면 정면과 양옆 앞쪽에 벌려 선다
 	var spots := [Vector3(0, 0.1, -6.0), Vector3(-5.0, 0.1, -4.5), Vector3(5.0, 0.1, -4.5)]
