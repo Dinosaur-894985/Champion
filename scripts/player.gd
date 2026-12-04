@@ -367,7 +367,7 @@ func _build_sword() -> void:
 	_blade_tip = model.tip
 	if weapon == "spear":
 		# 창은 자루가 길어 손을 조금 더 뒤로, 날이 화면 가운데로
-		sword.position = Vector3(0, -0.35, 0.1)
+		sword.position = Vector3(0, -0.24, 0.06)   # 뒷손(오른손)도 화면 아래에 보이게
 	elif weapon == "bow":
 		# 활: 화면 가운데 조금 왼쪽에 세워 들고, 시위를 당기는 오른손이 화살 끝(오늬)을 잡는다
 		# 활 면이 화면 쪽으로 조금 돌아 보이게 비스듬히, 위쪽은 오른쪽으로 기울인다 (화살은 늘 화면 가운데를 겨눈다)
@@ -1056,7 +1056,7 @@ func _rest_pos() -> Vector3:
 		"bow":
 			return WEAPON_REST + Vector3(0.02, -0.02, 0.02)
 		"hammer":
-			return WEAPON_REST + Vector3(0.05, -0.1, 0.1)
+			return WEAPON_REST + Vector3(0.06, 0.03, -0.02)   # 자루를 쥔 두 손이 화면 아래에 보이게
 		"pistol":
 			return WEAPON_REST + Vector3(-0.06, 0.04, -0.02)
 		"magic":
