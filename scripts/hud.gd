@@ -857,22 +857,13 @@ func _score_text() -> String:
 	return "\n경기 결과  %d : %d" % [Game.match_wins[0], Game.match_wins[1]]
 
 
-## 상대 고르기 화면: 경기장 고르기 (고른 것이 밝게)
+## 상대 고르기 화면: 맵 고르기 (고른 것이 밝게). 맵마다 지형과 테마가 한 벌로 정해져 있다
 func _add_arena_row() -> void:
 	var items := []
-	for t in Arena.THEME_ORDER:
-		items.append([Arena.theme_name(t), "arena_" + t, t])
-	items.append(["랜덤", "arena_random", "random"])
-	_choice_row("경기장", items, Game.get_arena_choice(), 128)
-	var own := str(Arena.THEMES.get(Game.get_arena_choice(), {}).get("layout", ""))
-	if own != "":
-		_add_note("%s 경기장은 전용 배치(%s)로 싸워요" % [Arena.theme_name(Game.get_arena_choice()), Arena.layout_name(own)])
-	else:
-		var lays := []
-		for l in Arena.LAYOUT_ORDER:
-			lays.append([Arena.layout_name(l), "layout_" + l, l])
-		lays.append(["랜덤", "layout_random", "random"])
-		_choice_row("배치", lays, Game.get_layout_choice(), 128)
+	for m in Arena.MAP_ORDER:
+		items.append([Arena.map_name(m), "map_" + m, m])
+	items.append(["랜덤", "map_random", "random"])
+	_choice_row("맵", items, Game.get_map_choice(), 128)
 	_choice_row("판 변화", [["라운드마다 새로", "mix_on", "on"], ["늘 같게", "mix_off", "off"]], Game.get_mix_choice(), 170)
 
 

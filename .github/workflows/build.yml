@@ -48,31 +48,22 @@ jobs:
           godot --headless --fixed-fps 60 -s res://tests/smoke_test.gd 2>&1 | grep -vE 'Parameter "m" is null|mesh_get_surface_count' | tee smoke.log
           grep -q "SMOKE => OK" smoke.log
 
-      - name: 자동 점검 (노을 정원 경기장)
+      - name: 자동 점검 (판 바꾸기)
         run: |
-          godot --headless --fixed-fps 60 -s res://tests/smoke_test.gd -- arena=garden 2>&1 | grep -vE 'Parameter "m" is null|mesh_get_surface_count' | tee smoke_garden.log
-          grep -q "SMOKE => OK" smoke_garden.log
-
-      - name: 자동 점검 (설산 사원 경기장, 판 바꾸기)
-        run: |
-          godot --headless --fixed-fps 60 -s res://tests/smoke_test.gd -- arena=snow only=chase 2>&1 | grep -vE 'Parameter "m" is null|mesh_get_surface_count' | tee smoke_snow.log
-          grep -q "SMOKE => OK" smoke_snow.log
-          for M in "a 11" "b 23" "c 37"; do
+          for M in "a 11" "b 23" "c 37" "d 41"; do
             set -- $M
-            godot --headless --fixed-fps 60 -s res://tests/smoke_test.gd -- layout=$1 mix=$2 only=chase 2>&1 | grep -vE 'Parameter "m" is null|mesh_get_surface_count' | tee smoke_mix_$1.log
+            godot --headless --fixed-fps 60 -s res://tests/smoke_test.gd -- map=$1 mix=$2 only=chase 2>&1 | grep -vE 'Parameter "m" is null|mesh_get_surface_count' | tee smoke_mix_$1.log
             grep -q "SMOKE => OK" smoke_mix_$1.log
           done
           godot --headless -s res://tests/mix_test.gd 2>&1 | grep -vE 'Parameter "m" is null|mesh_get_surface_count' | tee mix.log
           grep -q "MIX => OK" mix.log
 
-      - name: 자동 점검 (경기장 배치 B, C 에서 AI 길찾기)
+      - name: 자동 점검 (B, C, D 맵에서 AI 길찾기)
         run: |
-          for L in b c; do
-            godot --headless --fixed-fps 60 -s res://tests/smoke_test.gd -- layout=$L only=chase 2>&1 | grep -vE 'Parameter "m" is null|mesh_get_surface_count' | tee smoke_$L.log
+          for L in b c d; do
+            godot --headless --fixed-fps 60 -s res://tests/smoke_test.gd -- map=$L only=chase 2>&1 | grep -vE 'Parameter "m" is null|mesh_get_surface_count' | tee smoke_$L.log
             grep -q "SMOKE => OK" smoke_$L.log
           done
-          godot --headless --fixed-fps 60 -s res://tests/smoke_test.gd -- layout=c arena=garden only=chase 2>&1 | grep -vE 'Parameter "m" is null|mesh_get_surface_count' | tee smoke_cg.log
-          grep -q "SMOKE => OK" smoke_cg.log
 
       - name: 자동 점검 (높이, 낙하 찍기, 난간, 짚라인, 아이템, 바닥 붕괴)
         run: |
