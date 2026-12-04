@@ -29,8 +29,8 @@ func _initialize() -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("shots="):
 			_dir = a.substr(6)
-		elif a.begins_with("arena="):
-			Game.arena_choice = a.substr(6)
+		elif a.begins_with("map="):
+			Game.map_choice = a.substr(4)
 	Game.next_mode = "practice"
 	_game = GAME.instantiate()
 	root.add_child(_game)

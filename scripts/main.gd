@@ -19,9 +19,8 @@ static var current_squad: Array = []
 const SQUAD_NAMES := {1: "1대1", 2: "1대2", 3: "1대3"}
 ## AI 난이도 "easy" / "normal" / "hard". 비어 있으면 기록 파일에서 읽는다 (처음엔 보통)
 static var difficulty := ""
-## 경기장: "sky" / "garden" / "snow" / "random". 비어 있으면 기록 파일에서 읽는다 (처음엔 하늘 경기장)
-static var arena_choice := ""
-static var layout_choice := ""   # 경기장 배치와 모양 (Arena.LAYOUTS: a/b/c, 또는 random)
+## 맵: "a" / "b" / "c" / "d" / "random" (Arena.MAPS: 지형+테마 한 벌). 비어 있으면 기록 파일에서 읽는다 (처음엔 A)
+static var map_choice := ""
 ## 판 바꾸기: "on" 라운드마다 기둥·담·바위를 새로 세우고 좌우도 가끔 뒤집는다, "off" 늘 같은 모양.
 ## 비어 있으면 기록 파일에서 읽는다 (처음엔 켬)
 static var mix_choice := ""
@@ -81,8 +80,7 @@ func _ready() -> void:
 	_build_environment(theme)
 	arena = Arena.new()
 	arena.theme = theme
-	# 튜토리얼은 늘 A 배치. 전용 배치가 있는 경기장(설산 사원)은 그 배치
-	arena.layout = "a" if next_mode == "tutorial" else str(Arena.THEMES[theme].get("layout", arena_layout()))
+	arena.layout = arena_layout()
 	arena.mix_seed = arena_mix_seed(next_mode, get_tree().current_scene == self)
 	add_child(arena)
 
@@ -403,62 +401,55 @@ func on_online_lost(reason: String) -> void:
 ## 효과(불꽃, 파편, 피해 숫자, 번쩍임)를 시작 전에 한 번씩 몰래 그려 둔다.
 ## 처음 그릴 때 그래픽 준비(셰이더 컴파일)로 화면이 멈칫하는데, 특히 웹에서 심하다.
 ## 그래서 싸우는 도중이 아니라 시작 화면이 가려진 동안 미리 해 둔다.
-## 고른 경기장 ("random" 포함)
-static func get_arena_choice() -> String:
-	if arena_choice == "":
-		arena_choice = str(Progress.get_value("arena", "choice", "sky"))
-		if not (Arena.THEMES.has(arena_choice) or arena_choice == "random"):
-			arena_choice = "sky"
-	return arena_choice
+## 고른 맵 ("random" 포함). 예전 기록(경기장 + 배치를 따로 고르던 때)은 가장 가까운 맵으로 옮긴다
+static func get_map_choice() -> String:
+	if map_choice == "":
+		var c := str(Progress.get_value("arena", "map", ""))
+		if c == "":
+			c = old_choice_to_map(str(Progress.get_value("arena", "choice", "sky")), str(Progress.get_value("arena", "layout", "a")))
+			Progress.set_value("arena", "map", c)
+		map_choice = c if (Arena.MAPS.has(c) or c == "random") else "a"
+	return map_choice
 
 
-static func set_arena_choice(c: String) -> void:
-	if Arena.THEMES.has(c) or c == "random":
-		arena_choice = c
-		Progress.set_value("arena", "choice", c)
+## 예전 저장값 → 맵. 설산 사원은 D, 노을 정원은 C(같은 테마), 하늘 경기장은 고르던 배치(A/B/C) 그대로
+static func old_choice_to_map(theme: String, layout: String) -> String:
+	match theme:
+		"snow": return "d"
+		"garden": return "c"
+		"random": return "random"
+	return layout if (Arena.MAPS.has(layout) or layout == "random") else "a"
 
 
-## 이번 판 경기장 (랜덤이면 하나를 고른다. 같은 판을 '다시 대결'하면 같은 곳)
+static func set_map_choice(c: String) -> void:
+	if Arena.MAPS.has(c) or c == "random":
+		map_choice = c
+		Progress.set_value("arena", "map", c)
+
+
+## 이번 판 맵 (랜덤이면 하나를 고른다. 같은 판을 '다시 대결'하면 같은 곳. 온라인은 방장이 정한 것, 튜토리얼은 늘 A)
 static var _random_pick := ""
-static func arena_theme() -> String:
+static func arena_map() -> String:
+	if next_mode == "tutorial":
+		return "a"
 	if Net.online:
-		var t := str(Net.link().settings.get("arena", "sky"))
-		return t if Arena.THEMES.has(t) else "sky"
-	var c := get_arena_choice()
+		var m := str(Net.link().settings.get("map", "a"))
+		return m if Arena.MAPS.has(m) else "a"
+	var c := get_map_choice()
 	if c != "random":
 		return c
 	if _random_pick == "":
-		_random_pick = Arena.THEME_ORDER.pick_random()
+		_random_pick = Arena.MAP_ORDER.pick_random()
 	return _random_pick
 
 
-## 고른 배치 ("random" 포함)
-static func get_layout_choice() -> String:
-	if layout_choice == "":
-		layout_choice = str(Progress.get_value("arena", "layout", "a"))
-		if not (Arena.LAYOUTS.has(layout_choice) or layout_choice == "random"):
-			layout_choice = "a"
-	return layout_choice
+## 이번 판 테마와 배치 (맵에서 정해진다)
+static func arena_theme() -> String:
+	return str(Arena.MAPS[arena_map()].theme)
 
 
-static func set_layout_choice(c: String) -> void:
-	if Arena.LAYOUTS.has(c) or c == "random":
-		layout_choice = c
-		Progress.set_value("arena", "layout", c)
-
-
-## 이번 판 배치 (랜덤이면 하나를 고른다. 온라인이면 방장이 정한 것)
-static var _random_layout := ""
 static func arena_layout() -> String:
-	if Net.online:
-		var l := str(Net.link().settings.get("layout", "a"))
-		return l if Arena.LAYOUTS.has(l) else "a"
-	var c := get_layout_choice()
-	if c != "random":
-		return c
-	if _random_layout == "":
-		_random_layout = Arena.LAYOUT_ORDER.pick_random()
-	return _random_layout
+	return str(Arena.MAPS[arena_map()].layout)
 
 
 ## 판 바꾸기 켜고 끄기 ("on" / "off")
@@ -744,12 +735,8 @@ func _cine_update() -> void:
 func _on_menu_choice(choice: String) -> void:
 	if Net.online and not (choice in ["retry", "home", "resume", "settings", "back", "quit"]):
 		Net.link().close()   # 온라인 대결 말고 다른 것을 골랐다: 연결을 끊고 혼자 하기로
-	if choice.begins_with("arena_"):
-		set_arena_choice(choice.substr(6))
-		hud.show_menu("online" if hud.menu_kind() == "online" else "opponent")
-		return
-	if choice.begins_with("layout_"):
-		set_layout_choice(choice.substr(7))
+	if choice.begins_with("map_"):
+		set_map_choice(choice.substr(4))
 		hud.show_menu("online" if hud.menu_kind() == "online" else "opponent")
 		return
 	if choice.begins_with("mix_"):
@@ -799,8 +786,7 @@ func _on_menu_choice(choice: String) -> void:
 			opponent_mode = choice.substr(3)
 		current_opponent = null
 		current_squad = []
-		_random_pick = ""   # 새 상대: 랜덤 경기장도 새로 고른다
-		_random_layout = ""
+		_random_pick = ""   # 새 상대: 랜덤 맵도 새로 고른다
 		restart("duel")
 		return
 	match choice:
@@ -874,15 +860,12 @@ func _online_choice(choice: String) -> void:
 	if choice == "online":
 		hud.show_menu("online")
 	elif choice == "online_host":
-		# 경기장 '랜덤'은 여기서 하나로 정해 둘이 같은 곳에서 싸운다
-		var arena_pick := get_arena_choice()
-		if arena_pick == "random":
-			arena_pick = Arena.THEME_ORDER.pick_random()
-		var layout_pick := get_layout_choice()
-		if layout_pick == "random":
-			layout_pick = Arena.LAYOUT_ORDER.pick_random()
+		# 맵 '랜덤'은 여기서 하나로 정해 둘이 같은 곳에서 싸운다
+		var map_pick := get_map_choice()
+		if map_pick == "random":
+			map_pick = Arena.MAP_ORDER.pick_random()
 		var mix := randi_range(1, 999999) if get_mix_choice() == "on" else 0
-		net.host_room(player.build, {"arena": arena_pick, "layout": layout_pick, "wins": wins_needed(), "mix": mix})
+		net.host_room(player.build, {"map": map_pick, "wins": wins_needed(), "mix": mix})
 		hud.show_menu("online_wait")
 	elif choice.begins_with("online_join:"):
 		var code := NetRoom.clean_code(choice.substr(12))

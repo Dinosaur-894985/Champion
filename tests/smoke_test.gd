@@ -85,10 +85,8 @@ func _initialize() -> void:
 			_ai_weapon = a.substr(9)
 		elif a.begins_with("diff="):
 			Game.difficulty = a.substr(5)
-		elif a.begins_with("arena="):
-			Game.arena_choice = a.substr(6)
-		elif a.begins_with("layout="):
-			Game.layout_choice = a.substr(7)
+		elif a.begins_with("map="):
+			Game.map_choice = a.substr(4)   # 맵 a/b/c/d
 		elif a.begins_with("mix="):
 			Game.mix_override = int(a.substr(4))   # 판 바꾸기 번호 (0 = 그대로)
 		elif a.begins_with("linger="):
@@ -108,10 +106,8 @@ func _initialize() -> void:
 	Game.opponent_mode = "preset"
 	if Game.difficulty == "":
 		Game.difficulty = "normal"   # 내 컴퓨터에 저장된 난이도와 상관없이 보통으로 점검
-	if Game.arena_choice == "":
-		Game.arena_choice = "sky"
-	if Game.layout_choice == "":
-		Game.layout_choice = "a"
+	if Game.map_choice == "":
+		Game.map_choice = "a"
 	Game.opponent_preset = _ai_preset
 	Game.current_opponent = null
 	Game.test_player_build = CharacterBuild.new() if _my_preset == "" else CharacterBuild.preset(_my_preset)
@@ -315,7 +311,7 @@ func _parkour_step() -> void:
 # ---------------- 추격 ----------------
 
 ## [플레이어 자리, AI 가 이 높이 위로 올라오면 성공, AI 가 벽을 탈 수 있나, 이름]
-## 배치(Arena.LAYOUTS)마다 따로. 다른 배치 점검: -- layout=b only=chase
+## 배치(Arena.LAYOUTS)마다 따로. 다른 배치 점검: -- map=b only=chase
 const CHASE_SETS := {
 	"a": [
 		[Vector3(-14, 3.6, -1), 3.4, true, "west_roof"],
@@ -349,7 +345,7 @@ var _goal_start := 0
 
 
 func _start_chase() -> void:
-	CHASE_GOALS = CHASE_SETS.get(str(Arena.THEMES[Game.arena_theme()].get("layout", Game.layout_choice)), CHASE_SETS.a)
+	CHASE_GOALS = CHASE_SETS.get(Game.arena_layout(), CHASE_SETS.a)
 	_phase = "chase"
 	_frame = 0
 	_goal = 0

@@ -1923,6 +1923,7 @@ var _rw: RewindRun = null          # 되감는 중 (AI 가 직접 몸을 옮긴�
 var _rw_vis_t := 0.0               # 되감기 모습이 남은 시간 (온라인 상대도 이것만 쓴다)
 var _rw_dial: MeshInstance3D       # 도착 자리 시계 문양
 var _rw_spin := 0.0
+var _rw_weapon: LooseWeapon = null # 되감는 동안 손에서 떨어져 끌려오는 무기
 var _ghost_t := 0.0                # 다음 잔상까지
 var _cast_t := 0.0                 # 왼손을 내민 채로 남은 시간
 var _was_cloak := false
@@ -2065,6 +2066,10 @@ func _rewind_begin_fx(dest: Vector3) -> void:
 	_rw_dial = SkillFx.make_dial(get_parent(), dest)
 	SkillFx.body_ghost(get_parent(), rig, SkillFx.C_REWIND, 0.6, 1.3, 1.0, 1.0)
 	Audio.play("rewind", self)
+	# 무기가 손에서 떨어져 그 자리에 남았다가, 감기는 시간에 끌려 손으로 돌아온다
+	if is_instance_valid(_rw_weapon):
+		_rw_weapon.finish()
+	_rw_weapon = LooseWeapon.drop(get_parent(), _rig_weapon_nodes(), _rw_vis_t)
 
 
 func _rewind_visuals(delta: float) -> void:
@@ -2084,12 +2089,29 @@ func _rewind_visuals(delta: float) -> void:
 				0.45, 0.5 + 0.4 * spd / 1.5, 1.0, 1.0)
 	if _rw_vis_t <= 0.0:
 		_rw_vis_t = 0.0
+		if is_instance_valid(_rw_weapon):
+			_rw_weapon.finish()
+		_rw_weapon = null
 		SkillFx.fade_dial(_rw_dial, _rw_spin)
 		_rw_dial = null
 		SkillFx.ring(get_parent(), global_position + Vector3.UP * 0.1, SkillFx.C_REWIND2, 1.8, 0.4)
 		SkillFx.body_ghost(get_parent(), rig, SkillFx.C_REWIND2, 0.35, 1.5, 0.0, 1.0, 0.0, 0.1)
 		Fx.sparks(get_parent(), global_position + Vector3.UP, Vector3.UP, 26, SkillFx.C_REWIND)
 		Audio.play("rewind_end", self)
+
+
+## 3인칭 몸이 손에 든 무기 노드들 (맨몸은 없음)
+func _rig_weapon_nodes() -> Array:
+	var out: Array = []
+	if rig == null or weapon == "fists":
+		return out
+	for pair in [[rig.blade_tip, rig._wrist], [rig.blade_tip_l, rig._wrist_l]]:
+		var n: Node = pair[0]
+		while n != null and n.get_parent() != pair[1]:
+			n = n.get_parent()
+		if n is Node3D:
+			out.append(n)
+	return out
 
 
 ## AI 가 몸을 되감는다 (_physics_process 대신)
@@ -2188,7 +2210,7 @@ func _think_new_skills() -> bool:
 	# 되감기: 방금 크게 맞았으면 되돌린다
 	if skills.can_use("rewind") and hp < max_hp * 0.6:
 		var pt := skills.rewind_point()
-		if not pt.is_empty() and int(pt.hp) - hp >= 16:
+		if not pt.is_empty() and int(pt.hp) - hp >= 16 * CharacterBuild.HP_SCALE:
 			_use_rewind()
 			return true
 	# 시간 감속: 붙었을 때 걸고 몰아친다
@@ -2724,12 +2746,6 @@ func _vertical_tick(delta: float) -> void:
 	var f := vkit.tick(delta, is_on_floor())
 	if f == -1:
 		_fall_into_void()
-	elif f > 0 and not dead:
-		_apply_damage(f, Vector3.ZERO, true, "land_hard")
-		combat_event.emit("상대 추락! -%d" % f, Color(1.0, 0.8, 0.4))
-		stats["fall_damage"] = stats.get("fall_damage", 0) + f
-		if not dead:
-			_stagger(MoveSet.REACTIONS.knockdown.time)
 
 
 func _fall_into_void() -> void:

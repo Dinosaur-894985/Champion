@@ -487,7 +487,7 @@ const WEAPONS := {
 			"heavy": {"name": "마력 구슬", "windup": 0.2, "active": 0.06, "recover": 0.3, "ai_windup": 0.5, "ai_recover": 0.5,
 					"damage": 9, "cost": 6.0, "reach": 30.0, "lunge": 0.0, "dir": "mid", "react": "flinch",
 					"guard": "normal", "warn": "light", "next": "",
-					"projectile": {"count": 1, "spread": 0.0, "speed": 19.0, "homing": 2.6},
+					"projectile": {"count": 1, "spread": 0.0, "speed": 19.0, "homing": 4.2},   # 2026-12-04 유도 강화 (2.6 → 4.2)
 					"fp": {"windup": [Vector3(-20, 0, 10), Vector3(0.0, 0.02, 0.12)],
 							"strike": [Vector3(-55, 0, 0), Vector3(-0.05, 0.05, -0.2)]},
 					"body": {"windup": [Vector3(120, 0, 0), Vector3(0, 0, 0), -0.3, -0.05],
@@ -497,7 +497,7 @@ const WEAPONS := {
 					"ai_windup": 1.1, "ai_recover": 0.55, "damage": 10, "damage_max": 26, "ai_damage": 20,
 					"cost": 10.0, "lunge": 0.0, "reach": 30.0, "react": "flinch", "react_full": "stagger",
 					"ai_guard": "normal", "warn": "heavy",
-					"projectile": {"count": 1, "spread": 0.0, "speed": 16.0, "speed_max": 26.0, "homing": 1.8},
+					"projectile": {"count": 1, "spread": 0.0, "speed": 16.0, "speed_max": 26.0, "homing": 2.8},
 					"fp": {"windup": [Vector3(-35, 0, 15), Vector3(0.0, 0.06, 0.16)],
 							"strike": [Vector3(-60, 0, 0), Vector3(-0.05, 0.06, -0.24)]},
 					"body": {"windup": [Vector3(150, 0, 0), Vector3(0, 0, 0), -0.4, -0.08],

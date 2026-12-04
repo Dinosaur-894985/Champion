@@ -42,6 +42,8 @@ func _initialize() -> void:
 			Game.difficulty = a.substr(5)
 		elif a.begins_with("seed="):
 			_seed = int(a.substr(5))
+		elif a.begins_with("map="):
+			Game.map_choice = a.substr(4)   # 맵 a/b/c/d
 		elif a.begins_with("react="):
 			_react = int(a.substr(6))
 		elif a.begins_with("n="):
@@ -54,8 +56,8 @@ func _initialize() -> void:
 	if Game.difficulty == "":
 		Game.difficulty = "normal"
 	Game.opponent_mode = "random"
-	Game.arena_choice = "sky"
-	Game.layout_choice = "a"
+	if Game.map_choice == "":
+		Game.map_choice = "a"
 	Game.mix_override = 0
 	Game.rounds_override = 1
 	_next()

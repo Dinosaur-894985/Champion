@@ -46,7 +46,7 @@ const SKILLS := {
 	"grapple": {
 		"name": "갈고리", "cost": 2, "active": true, "cooldown": 7.0, "stamina": 12.0,
 		"range": 24.0, "speed": 24.0,
-		"desc": "조준한 곳(벽, 지붕, 상대)으로 줄을 걸고 날아간다",
+		"desc": "조준한 곳(벽, 지붕, 땅, 작은 기둥·조형물, 상대)에 줄을 건다. 걸린 순간부터 줄이 점점 짧아져 휘며 끌려간다",
 	},
 	"haste": {
 		"name": "질풍", "cost": 1, "active": true, "cooldown": 12.0, "stamina": 0.0,
@@ -76,8 +76,8 @@ const SKILLS := {
 	},
 	"rewind": {
 		"name": "되감기", "cost": 3, "active": true, "cooldown": 15.0, "stamina": 10.0,
-		"back": 2.5, "heal": 0.5, "travel": 0.7,
-		"desc": "시간을 거슬러 2.5초 전 자리로 돌아가고, 그동안 잃은 체력의 절반을 되찾는다. 되감는 동안은 맞지 않는다",
+		"back": 3.0, "heal": 0.5, "travel": 2.0,
+		"desc": "시간을 거슬러 3초 전 자리로 2초 동안 감겨 돌아가고, 그동안 잃은 체력의 절반을 되찾는다. 되감는 동안은 맞지 않는다",
 	},
 	"mark": {
 		"name": "표식", "cost": 2, "active": true, "cooldown": 10.0, "stamina": 8.0,
@@ -324,9 +324,14 @@ func guard_pressure() -> float:
 	return 1.0 + 0.08 * _d("str")
 
 
-## 체력: 최대 체력 (1: 80, 5: 100, 10: 120)
+## 모든 결투사의 체력 배율. 2026-12-04 사용자 요청 "체력을 올려 게임 시간을 늘리자" → 1.5배.
+## 능력치끼리의 비율(체력 1: 0.8배, 10: 1.2배)은 그대로라 밸런스는 안 바뀌고 경기만 길어진다.
+const HP_SCALE := 1.5
+
+
+## 체력: 최대 체력 (1: 120, 5: 150, 10: 180)
 func max_hp() -> int:
-	return int(100 + 5 * _d("vit"))
+	return int(round((100 + 5 * _d("vit")) * HP_SCALE))
 
 
 ## 체력: 맞았을 때 휘청이는 시간 배율 (높을수록 덜 휘청임)
