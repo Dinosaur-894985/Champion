@@ -81,6 +81,13 @@ var tutor_dirs: Array = AttackDir.ALL   # 고를 공격 방향
 var tutor_gap := 1.5            # 한 번 휘두른 뒤 다음까지 쉬는 시간
 const TUTOR_SLOW := 1.7         # 준비 동작을 이만큼 느리게 (보고 반응할 시간)
 var _tutor_cd := 1.0
+## 연습장 대련 상대: 정해진 마당(spar_home 둘레 spar_radius) 안에서 이리저리 움직이며 막고 피하기만 한다.
+## spar_attacks 를 켜면 플레이어가 마당 안에 들어왔을 때만 덤빈다 (마당 밖까지 쫓아가지 않는다)
+var spar := false
+var spar_home := Vector3.ZERO
+var spar_radius := 7.0
+var spar_attacks := false
+var _spar_goal := Vector3.ZERO
 ## 막기 방향 (AttackDir). 상대 공격과 방향이 같아야 막힌다.
 var guard_dir := AttackDir.SIDE
 ## 상대 버릇 기억
@@ -456,6 +463,9 @@ func _think() -> void:
 	if tutor:
 		_tutor_think()
 		return
+	if spar and not _spar_engaged():
+		_spar_think()
+		return
 	if squad and not squad.may_attack(self):
 		# 여럿이 싸울 때 내 차례가 아니면: 떨어져서 자리를 잡고 기다린다 (_neutral_update)
 		_combo_left = 0
@@ -584,6 +594,63 @@ func _tutor_think() -> void:
 	if tutor_attacks and _tutor_cd <= 0.0 and target.sm.state not in ["special", "stagger"]:
 		_combo_left = 0
 		_start_attack(_move_for_dir_any(tutor_dirs.pick_random()))
+
+
+## 대련 상대가 지금 덤비나: 반격이 켜져 있고 플레이어가 마당 안(같은 높이)에 있을 때
+func _spar_engaged() -> bool:
+	if not spar_attacks or target == null:
+		return false
+	var d := target.global_position - spar_home
+	d.y = 0
+	return d.length() < spar_radius + 1.0 and absf(_dy) < 1.6
+
+
+## 대련 상대 판단: 플레이어가 가까우면 빙빙 돌거나 옆으로 피하고, 멀면 마당 안 아무 데로 걸어간다
+func _spar_think() -> void:
+	_think_t = randf_range(0.5, 1.3)
+	var near := _dist < 6.0 and absf(_dy) < 1.6
+	var r := randf()
+	if near:
+		if r < 0.15 and stamina > 45.0 and is_on_floor():
+			_dash_dir(randf_range(-0.6, 0.2), 1.0)   # 갑자기 옆으로 피한다 (움직이는 표적)
+			return
+		sm.go("circle")
+		if r < 0.6:
+			_strafe_dir = -_strafe_dir
+		_spar_goal = Vector3.ZERO
+		return
+	if _spar_goal == Vector3.ZERO or r < 0.35:
+		var a := randf() * TAU
+		_spar_goal = spar_home + Vector3(cos(a), 0, sin(a)) * randf_range(1.0, spar_radius - 1.0)
+	sm.go("approach")
+
+
+## 대련 상대 움직임: 마당 밖으로 나가면 가운데로 돌아온다
+func _spar_move() -> Vector3:
+	_path.clear()
+	var from_home := global_position - spar_home
+	from_home.y = 0
+	var mv := Vector3.ZERO
+	if from_home.length() > spar_radius:
+		mv = -from_home.normalized() * _speed()
+		_face = mv.normalized()
+	elif state == "circle":
+		var side := Vector3(-_dir.z, 0, _dir.x)
+		var keep := (_dist - 3.0) * 1.2
+		mv = side * _strafe_dir * STRAFE_SPEED * build.speed_mult() + _dir * keep
+		# 빙빙 돌다 마당 끝에 닿으면 반대로 돈다
+		if (global_position + mv * 0.5 - spar_home).length() > spar_radius - 0.5:
+			_strafe_dir = -_strafe_dir
+	elif _spar_goal != Vector3.ZERO:
+		var to := _spar_goal - global_position
+		to.y = 0
+		if to.length() < 0.8:
+			_spar_goal = Vector3.ZERO
+		else:
+			mv = to.normalized() * _speed() * 0.85
+			if _dist > 6.0:
+				_face = mv.normalized()   # 멀면 가는 쪽을 본다
+	return _edge_guard(mv)
 
 
 ## 상대가 수리검을 들고 멀리 있다: 달려가 붙고, 가끔 앞으로 대시해 거리를 확 좁힌다
@@ -766,6 +833,9 @@ func _neutral_update(delta: float) -> void:
 		_think()
 		if state not in ["approach", "circle"]:
 			return
+	if spar and not _spar_engaged():
+		_move = _spar_move()
+		return
 	if squad and not squad.may_attack(self) and not tutor:
 		_squad_wait_move()
 		return
@@ -818,6 +888,9 @@ func _squad_wait_move() -> void:
 
 
 func _start_attack(kind: String) -> void:
+	if spar and not _spar_engaged():
+		_back_to_neutral()   # 대련 상대는 (반격을 켜지 않으면) 때리지 않는다
+		return
 	if _mv(kind).has("projectile") and ammo_max > 0 and ammo <= 0:
 		kind = "slash1"   # 수리검이 떨어졌다: 손에 쥔 칼날로 벤다
 	if stamina < float(_mv(kind).cost) * 0.5:

@@ -587,7 +587,7 @@ func _add_button(text: String, choice: String, primary: bool = false, width: int
 ## kind: "start", "pause", "win", "lose", "opponent"(상대 고르기), "presets"(정해진 상대 목록),
 ## "tutorial_done"(튜토리얼을 마쳤다)
 func show_menu(kind: String) -> void:
-	if kind in ["start", "pause", "win", "lose", "tutorial_done"]:
+	if kind in ["start", "pause", "win", "lose", "tutorial_done", "aim_done"]:
 		menu_return = kind
 	_menu_kind = kind
 	for c in _menu_buttons.get_children():
@@ -614,7 +614,7 @@ func show_menu(kind: String) -> void:
 			_add_button("AI와 대결", "opponent", not first_time)
 			_add_button("친구와 대결 (방 코드)", "online")
 			_add_button("캐릭터 만들기", "build")
-			_add_button("연습장 (허수아비)", "practice")
+			_add_button("연습장 (허수아비 · 표적 · 에임 · 대련)", "practice")
 			if not first_time:
 				_add_button("튜토리얼 (조작 배우기)", "tutorial")
 			_add_button("전적 (캐릭터 · 무기별 승률)", "records")
@@ -631,6 +631,13 @@ func show_menu(kind: String) -> void:
 				_menu_sub.text = match_line() + "\n\n게임은 멈추지 않아요! 상대는 계속 움직여요"
 				_add_button("계속하기", "resume", true)
 				_add_button("경기 나가기 (처음 화면)", "home")
+				_add_button("설정 (감도 · 키 · 화면 · 소리)", "settings")
+			elif _mode == "aim":
+				_menu_sub.text = "에임 연습  ·  " + Arena.map_name(Game.aim_map) + "\n\n내 캐릭터:  " + my_build
+				_add_button("계속하기", "resume", true)
+				_add_button("처음부터 다시", "retry")
+				_add_button("연습장으로", "practice")
+				_add_button("처음 화면으로", "home")
 				_add_button("설정 (감도 · 키 · 화면 · 소리)", "settings")
 			else:
 				_menu_sub.text = (match_line() if _mode == "duel" else "연습장") + "\n\n내 캐릭터:  " + my_build
@@ -690,6 +697,14 @@ func show_menu(kind: String) -> void:
 			_add_button("다른 상대 고르기", "opponent")
 			_add_button("캐릭터 만들기", "build")
 			_add_button("처음 화면으로", "home")
+		"aim_done":
+			_menu_title.text = "에임 연습 끝!"
+			var r: Array = aim_result if aim_result.size() == 3 else [0, 0, false]
+			_menu_sub.text = "%s 에서 표적 %d개를 맞혔어요\n%s" % [Arena.map_name(Game.aim_map), r[0], "새 최고 기록!" if r[2] else "이 맵 최고 기록 %d개" % r[1]]
+			_add_button("다시 하기", "retry", true)
+			_add_button("연습장으로 (다른 맵 고르기)", "practice")
+			_add_button("AI와 대결", "opponent")
+			_add_button("처음 화면으로", "home")
 		"records":
 			_add_records()
 			_add_button("뒤로", "back")
@@ -697,7 +712,7 @@ func show_menu(kind: String) -> void:
 			_menu_title.text = "튜토리얼 끝!"
 			_menu_sub.text = GameSettings.fill("이제 AI와 붙어 보세요.\n잊어버린 조작은 연습장 왼쪽 위에 늘 적혀 있어요.\n{grab} 잡기, {crouch} 슬라이딩, {skill1}/{skill2} 스킬도 있어요.")
 			_add_button("AI와 대결", "opponent", true)
-			_add_button("연습장 (허수아비)", "practice")
+			_add_button("연습장", "practice")
 			_add_button("튜토리얼 다시 하기", "retry")
 			_add_button("처음 화면", "home")
 		"opponent":
@@ -1273,7 +1288,7 @@ func set_mode(m: String) -> void:
 	_enemy_box.visible = m == "duel"
 	_enemy_stamina.visible = m == "duel"
 	_hp_box.visible = m in ["duel", "tutorial"]
-	_stats_panel.visible = m == "practice"
+	_stats_panel.visible = m in ["practice", "aim"]
 	_update_help()
 
 
@@ -1604,6 +1619,15 @@ func on_player_damaged(_amount: int) -> void:
 
 func set_stats(hits: int, knockdowns: int) -> void:
 	_stats.text = "맞힌 횟수  %d\n쓰러뜨린 허수아비  %d" % [hits, knockdowns]
+
+
+## 연습장 피해 측정, 에임 연습 남은 시간 (오른쪽 위)
+func set_stats_text(text: String) -> void:
+	_stats.text = text
+
+
+## 에임 연습 결과 [맞힌 수, 최고 기록, 새 기록인가] (Game 이 정하고 "aim_done" 메뉴가 쓴다)
+var aim_result: Array = []
 
 
 func set_counter_window(open: bool) -> void:
