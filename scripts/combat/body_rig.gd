@@ -507,7 +507,7 @@ func _left_arm(delta: float) -> void:
 	_cast_amt = lerpf(_cast_amt, cast, clampf(delta * (18.0 if cast > _cast_amt else 9.0), 0, 1))
 	if _grip2 != null and _reach_amt < 0.5 and _cast_amt < 0.35 \
 			and _torso.to_local(_grip2.global_position).distance_to(_arm_l.position) < _upper + _fore + 0.14:
-		_aim_left_at(_grip2.global_position)
+		_grip_left(_grip2)
 		return
 	var target := Vector3(20, 0, -12)
 	var elbow := 0.45
@@ -565,27 +565,29 @@ func _left_arm(delta: float) -> void:
 	_elbow_l.transform.basis = Basis(Vector3.RIGHT, _l_elbow)
 
 
-## 두 마디 팔 IK: 왼손이 world 위치 target 에 닿도록 어깨와 팔꿈치를 돌린다 (팔꿈치는 바깥 아래로)
-func _aim_left_at(target_g: Vector3) -> void:
-	var s_local := _arm_l.position
-	var t_local := _torso.to_local(target_g)
-	var v := t_local - s_local
-	var dist := clampf(v.length(), 0.12, _upper + _fore - 0.002)
-	var dirn := v.normalized() if v.length() > 0.001 else Vector3.DOWN
-	var cos_a := clampf((_upper * _upper + dist * dist - _fore * _fore) / (2.0 * _upper * dist), -1.0, 1.0)
-	var alpha := acos(cos_a)
-	var pole := Vector3(-0.6, -1.0, 0.25).normalized()
-	var n := dirn.cross(pole)
-	if n.length() < 0.001:
-		n = Vector3.RIGHT
-	n = n.normalized()
-	var upper_dir := dirn.rotated(n, alpha)
-	var elbow_pos := s_local + upper_dir * _upper
-	var fore_dir := (s_local + dirn * dist - elbow_pos).normalized()
-	var b_upper := Basis(Quaternion(Vector3.DOWN, upper_dir))
-	_arm_l.transform.basis = b_upper
-	var fore_local := b_upper.inverse() * fore_dir
-	_elbow_l.transform.basis = Basis(Quaternion(Vector3.DOWN, fore_local))
+## 두 손 무기: 왼손이 자루(grip2)를 감아쥔다. 손바닥이 자루에 닿게 손목 자리를 잡고,
+## 손목은 자루 방향으로 돌린다 (자루를 축으로는 어느 쪽으로 쥐어도 되니 손목이 가장 편한 쪽).
+## 엄지가 날 쪽을 보게 쥐는 것과 반대로 쥐는 것 중 덜 꺾이는 쪽을 고른다.
+func _grip_left(grip: Node3D) -> void:
+	var inv := _torso.global_transform.affine_inverse()
+	var tgt := inv * grip.global_position
+	var axis := (inv.basis * grip.global_transform.basis.y).normalized()
+	var g := 0.04 + (SkinModel.PALM if _skin != null else 0.0)
+	var best: Array = []
+	for sgn in [1.0, -1.0]:
+		var hand := tgt
+		var sol: Array = []
+		for it in 2:
+			sol = _solve_arm(_arm_l, _elbow_l, _wrist_l, {"hand": hand, "dir": axis * sgn, "free_side": true}, Vector3(-0.6, -1.0, 0.35))
+			var wb := Basis.from_euler(sol[0] * (PI / 180.0)) * Basis(Vector3.RIGHT, sol[2]) * Basis.from_euler(sol[1] * (PI / 180.0))
+			hand = tgt + wb.y.normalized() * g
+		if best.is_empty() or float(sol[3]) + 4.0 < float(best[3]):   # 비슷하면 엄지가 날 쪽
+			best = sol
+	_l_shoulder = best[0]
+	_l_elbow = best[2]
+	_arm_l.transform.basis = Basis.from_euler(_l_shoulder * (PI / 180.0))
+	_elbow_l.transform.basis = Basis(Vector3.RIGHT, _l_elbow)
+	_wrist_l.transform.basis = Basis.from_euler(best[1] * (PI / 180.0))
 
 
 ## 손 위치와 무기 방향으로 오른팔 자세를 만든다 (두 마디 팔 IK, 몸통 기준).
@@ -608,8 +610,49 @@ func _lhold_pose(hold: Dictionary) -> Array:
 	return _hold_cache[key]
 
 
+## 손목이 꺾이지 않는 범위 (도). 손목 기준: 아래팔 방향 = +Y, 손에 든 것 = -Z
+##   twist: 아래팔을 축으로 돌리기 (손바닥 뒤집기), dev: 든 것이 팔꿈치/손끝 쪽으로 기울기, flex: 손등/손바닥 쪽으로 꺾기
+const WRIST_LIMIT := {"twist": 95.0, "dev": 32.0, "flex": 40.0}
+
+
+## 손목 회전(아래팔 기준)을 [twist, dev, flex] (라디안) 로 나눈다. w = Ry(twist) * Rx(dev) * Rz(flex)
+static func _wrist_parts(w: Basis) -> Vector3:
+	var a := -w.z
+	var dev := asin(clampf(a.y, -1.0, 1.0))
+	var tw := atan2(-a.x, -a.z)
+	var w0 := Basis(Vector3.UP, tw) * Basis(Vector3.RIGHT, dev)
+	var m := w0.inverse() * w
+	return Vector3(tw, dev, atan2(m.x.y, m.x.x))
+
+
+static func _wrist_from(parts: Vector3) -> Basis:
+	return Basis(Vector3.UP, parts.x) * Basis(Vector3.RIGHT, parts.y) * Basis(Vector3.BACK, parts.z)
+
+
+## 손목이 사람 손처럼 꺾일 수 있는 만큼만 남긴다 (넘치면 무기 방향이 조금 바뀐다)
+static func _wrist_clamp(w: Basis) -> Basis:
+	var p := _wrist_parts(w)
+	var L := WRIST_LIMIT
+	p.x = clampf(p.x, -deg_to_rad(L.twist), deg_to_rad(L.twist))
+	p.y = clampf(p.y, -deg_to_rad(L.dev), deg_to_rad(L.dev))
+	p.z = clampf(p.z, -deg_to_rad(L.flex), deg_to_rad(L.flex))
+	return _wrist_from(p)
+
+
+## 손목이 얼마나 억지로 꺾였나 (0 = 편함). 범위를 넘는 만큼을 크게 센다
+static func _wrist_cost(w: Basis) -> float:
+	var p := _wrist_parts(w) * (180.0 / PI)
+	var L := WRIST_LIMIT
+	var c := absf(p.x) * 0.15 + absf(p.y) * 0.5 + absf(p.z) * 0.6
+	c += maxf(absf(p.x) - L.twist, 0.0) * 4.0 + maxf(absf(p.y) - L.dev, 0.0) * 4.0 + maxf(absf(p.z) - L.flex, 0.0) * 4.0
+	return c
+
+
 ## 두 마디 팔 IK (몸통 기준): 손목이 hold.hand 에 오고, 손에 든 것의 축(손목 -Z)이 hold.dir 를 향하게.
 ## 팔꿈치는 X 축 경첩 (굽히면 아래팔이 -Z 로 간다). 돌려주는 값 [어깨 오일러(도), 손목 오일러(도), 팔꿈치 굽힘]
+## 팔꿈치가 어깨-손목 선을 축으로 도는 각도는 정해져 있지 않으니, 손목이 가장 덜 꺾이는 쪽을 고른다
+## (pole 쪽에서 너무 멀리 가지 않게, 팔꿈치가 어깨 위로 올라가지 않게). 그래도 꺾이면 손목을 범위 안으로 되돌린다.
+## hold.free_side = true 면 든 것을 축으로 손을 돌려도 되는 것 (둥근 자루) — side 를 무시하고 손목을 가장 편하게
 func _solve_arm(arm: Node3D, elbow: Node3D, wrist: Node3D, hold: Dictionary, pole_default: Vector3) -> Array:
 	var s: Vector3 = arm.position
 	var t: Vector3 = hold.hand
@@ -620,17 +663,41 @@ func _solve_arm(arm: Node3D, elbow: Node3D, wrist: Node3D, hold: Dictionary, pol
 	var v0 := Vector3(0, -u_len - f_len * cos(e), -f_len * sin(e))
 	var a1 := v0.normalized()
 	var a2 := (Vector3.BACK - a1 * a1.dot(Vector3.BACK)).normalized()
+	var a_basis := Basis(a1, a2, a1.cross(a2)).transposed()
 	var b1 := (t - s).normalized()
-	var pole: Vector3 = hold.get("pole", pole_default)
-	var b2 := (pole - b1 * b1.dot(pole)).normalized()
-	var ba := (Basis(b1, b2, b1.cross(b2)) * Basis(a1, a2, a1.cross(a2)).transposed()).orthonormalized()
+	var pole0: Vector3 = hold.get("pole", pole_default)
+	pole0 = (pole0 - b1 * b1.dot(pole0)).normalized()
 	# 손목: 손에 든 것의 축(-Z)을 dir 로, 옆(X)을 side 쪽으로
 	var dz: Vector3 = -(hold.dir as Vector3).normalized()
 	var sd: Vector3 = hold.get("side", Vector3.RIGHT)
+	var free := bool(hold.get("free_side", false))
 	var dx := (sd - dz * dz.dot(sd)).normalized()
 	var wt := Basis(dx, dz.cross(dx), dz)
-	var w := ((ba * Basis(Vector3.RIGHT, e)).inverse() * wt).orthonormalized()
-	return [ba.get_euler() * (180.0 / PI), w.get_euler() * (180.0 / PI), e]
+	var best := INF
+	var best_ba := Basis.IDENTITY
+	var best_w := Basis.IDENTITY
+	var side_x := 1.0 if s.x > 0.0 else -1.0
+	for i in 25:
+		var sw := deg_to_rad(-72.0 + i * 6.0)
+		var b2 := pole0.rotated(b1, sw)
+		var ba := (Basis(b1, b2, b1.cross(b2)) * a_basis).orthonormalized()
+		var fore_b := ba * Basis(Vector3.RIGHT, e)
+		var w := (fore_b.inverse() * wt).orthonormalized()
+		if free:
+			# 둥근 자루: 자루를 축으로 손을 돌려 손목 꺾임(flex)을 없앤다
+			var p := _wrist_parts(w)
+			p.z = 0.0
+			w = _wrist_from(p)
+		var cost := _wrist_cost(w) + absf(rad_to_deg(sw)) * 0.12
+		var elbow_pos := s + ba * Vector3(0, -u_len, 0)
+		cost += maxf(elbow_pos.y - s.y + 0.02, 0.0) * 300.0          # 팔꿈치가 어깨 위로
+		cost += maxf(-(elbow_pos.x * side_x) + 0.06, 0.0) * 300.0     # 팔꿈치가 몸 가운데를 넘어 반대편으로
+		if cost < best:
+			best = cost
+			best_ba = ba
+			best_w = w
+	var wc := _wrist_clamp(best_w)
+	return [best_ba.get_euler() * (180.0 / PI), wc.get_euler() * (180.0 / PI), e, best]
 
 
 ## 달리기 팔 자세 [어깨, 손목, 팔꿈치] (AnimStyle 의 run 값)
@@ -930,7 +997,7 @@ func _build() -> void:
 		holder.rotation_degrees = Vector3(-90, 0, 0)
 		holder.position = Vector3(0, -0.04, 0)
 		if weapon == "spear":
-			holder.position = Vector3(0, -0.04, 0.35)   # 긴 자루는 뒤로도 나온다
+			holder.position = Vector3(0, -0.04, 0.2)   # 긴 자루는 뒤로도 나온다 (뒷손이 자루 끝 가까이)
 		_wrist.add_child(holder)
 		var model := Weapons.build_model(holder, weapon, false, opts)
 		blade_mat = model.mat

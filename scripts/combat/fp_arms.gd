@@ -182,6 +182,13 @@ func _solve(s: String, node: Node3D) -> void:
 		L = minf(dv.length(), reach)
 	L = maxf(L, absf(a - b) + 0.01)
 	var dn := dv.normalized()
+	if node != null and _kinds[s] == "grip" and _blend[s] > 0.001:
+		# 팔꿈치를 손이 향한 쪽(손목 뒤 = 손 +Y)으로 끌어 손목이 덜 꺾이게 한다.
+		# 아래팔이 손과 한 줄이 되는 팔꿈치 자리 쪽으로 pole 을 기울인다 (바깥 아래 기본값과 반씩)
+		var ideal := wp + hb.y * b - sp
+		var ip := ideal - dn * ideal.dot(dn)
+		if ip.length() > 0.01:
+			pole = (pole.normalized() * 0.4 + ip.normalized() * 0.6 * _blend[s]).normalized()
 	var perp := pole - dn * pole.dot(dn)
 	if perp.length() < 0.001:
 		perp = Vector3(0, -1, 0) - dn * -dn.y
