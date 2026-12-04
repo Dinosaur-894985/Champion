@@ -33,6 +33,8 @@ static var _inst: Net
 var role := ""                      # "host" 방을 만든 쪽 / "guest" 들어온 쪽
 var remote_id := 0
 var remote_build: CharacterBuild
+## 상대 닉네임 (규칙에 안 맞거나 안 보냈으면 "" → 캐릭터 이름을 보인다)
+var remote_nick := ""
 ## 방장이 정하는 경기 설정: arena(경기장), wins(이겨야 하는 판 수)
 var settings := {}
 var ping_ms := 0.0                  # 왕복 시간 (밀리초)
@@ -242,7 +244,7 @@ func _on_peer_connected(id: int) -> void:
 		room = null
 	if not _hello_sent:
 		_hello_sent = true
-		var hello := {"t": "hello", "v": PROTO, "build": build_to_dict(my_build)}
+		var hello := {"t": "hello", "v": PROTO, "build": build_to_dict(my_build), "nick": PlayerProfile.display()}
 		if role == "host":
 			hello.settings = settings
 		send(hello)
@@ -333,6 +335,8 @@ func _deliver(v) -> void:
 				_lost("상대 캐릭터 정보가 잘못됐어요")
 				return
 			remote_build = b
+			var nick := PlayerProfile.clean(str(msg.get("nick", "")))
+			remote_nick = nick if PlayerProfile.check(nick) == "" else ""   # 상대 쪽에서 규칙을 어겼으면 안 보인다
 			if role == "guest" and msg.get("settings") is Dictionary:
 				settings = msg.settings
 			_hello_got = true

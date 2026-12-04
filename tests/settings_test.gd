@@ -1,5 +1,6 @@
 extends SceneTree
-## 설정 점검: 키 바꾸기(맞바꾸기, 못 쓰는 키), 저장 후 다시 읽기, 화질 적용, 설정 화면 열고 키 바꾸기.
+## 설정 점검: 키 바꾸기(맞바꾸기, 못 쓰는 키), 저장 후 다시 읽기, 화질 적용, 설정 화면 열고 키 바꾸기,
+## 화면 설정(창 모드·해상도·수직 동기화·최대 FPS), 플레이어 닉네임(규칙·저장·화면에 보이기).
 ## 실행: godot --headless --fixed-fps 60 -s res://tests/settings_test.gd
 ## 사진: godot -s res://tests/settings_test.gd -- shots=폴더 (화면이 있는 환경에서)
 
@@ -10,6 +11,7 @@ var _f := 0
 var _game: Node
 var _dir := ""
 var _backup := ""
+var _profile_backup := ""
 
 
 func _initialize() -> void:
@@ -20,8 +22,13 @@ func _initialize() -> void:
 	if FileAccess.file_exists(GameSettings.PATH):
 		_backup = FileAccess.get_file_as_string(GameSettings.PATH)
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(GameSettings.PATH))
+	if FileAccess.file_exists(PlayerProfile.PATH):
+		_profile_backup = FileAccess.get_file_as_string(PlayerProfile.PATH)
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(PlayerProfile.PATH))
 	_check_keys()
 	_check_save()
+	_check_display()
+	_check_nick()
 	Game.next_mode = ""
 	_game = GAME.instantiate()
 	root.add_child(_game)
@@ -87,6 +94,81 @@ func _check_save() -> void:
 	_check("소리 크기도 함께 남음", is_equal_approx(float(cfg.get_value("volume", "Music", 0)), 0.3))
 
 
+func _check_display() -> void:
+	# 예전 설정 파일 (전체 화면 켜기/끄기만 있던 때) → 테두리 없는 전체 화면으로 옮겨 읽는다
+	var old := ConfigFile.new()
+	old.load(GameSettings.PATH)
+	old.set_value("graphics", "fullscreen", true)
+	if old.has_section("display"):
+		old.erase_section("display")
+	old.save(GameSettings.PATH)
+	GameSettings._loaded = false
+	GameSettings.ensure_loaded()
+	_check("예전 전체 화면 설정 옮김", GameSettings.window_mode == "borderless", GameSettings.window_mode)
+	GameSettings.window_mode = "fullscreen"
+	GameSettings.resolution = Vector2i(1280, 720)
+	GameSettings.vsync = false
+	GameSettings.max_fps = 144
+	GameSettings.save()
+	GameSettings.window_mode = "windowed"
+	GameSettings.resolution = Vector2i.ZERO
+	GameSettings.vsync = true
+	GameSettings.max_fps = 0
+	GameSettings._loaded = false
+	GameSettings.ensure_loaded()
+	var cfg := ConfigFile.new()
+	cfg.load(GameSettings.PATH)
+	_check("화면 설정 저장 후 다시 읽기", GameSettings.window_mode == "fullscreen" and GameSettings.resolution == Vector2i(1280, 720)
+		and not GameSettings.vsync and GameSettings.max_fps == 144 and not cfg.has_section_key("graphics", "fullscreen"),
+		"%s %s vsync=%s fps=%d" % [GameSettings.window_mode, GameSettings.resolution, GameSettings.vsync, GameSettings.max_fps])
+	GameSettings.apply_window()
+	_check("최대 FPS 적용", Engine.max_fps == 144)
+	# 이상한 값은 기본으로
+	cfg.set_value("display", "window_mode", "zzz")
+	cfg.set_value("display", "resolution", Vector2i(123, 45))
+	cfg.set_value("display", "max_fps", 77)
+	cfg.save(GameSettings.PATH)
+	GameSettings._loaded = false
+	GameSettings.ensure_loaded()
+	_check("이상한 화면 값은 기본으로", GameSettings.window_mode == "windowed" and GameSettings.resolution == Vector2i.ZERO
+		and GameSettings.max_fps == 0)
+	var choices := GameSettings.resolution_choices()
+	_check("해상도 목록 (모니터보다 큰 것 빼기)", choices[0] == Vector2i.ZERO and Vector2i(1280, 720) in choices
+		and not Vector2i(3840, 2160) in choices, str(choices))
+	GameSettings.window_mode = "windowed"
+	GameSettings.resolution = Vector2i.ZERO
+	GameSettings.vsync = true
+	GameSettings.max_fps = 0
+	GameSettings.apply_window()
+	GameSettings.save()
+
+
+func _check_nick() -> void:
+	PlayerProfile.nickname = ""
+	PlayerProfile._loaded = false
+	_check("닉네임 처음엔 없음", not PlayerProfile.has_nickname() and PlayerProfile.display() == PlayerProfile.FALLBACK)
+	var good := ["오이지", "Champ_01", "검의 달인", "ab", "가나다라마바사아자차카타"]
+	var bad := ["a", "가나다라마바사아자차카타파", "ㅋㅋㅋ", "hi!", "😀왕", "1234", "__--", "시 1 발", "씨발놈", "F.u.c.k",
+		"sh1t", "운영자", "GM_오이지", "gm1", "Admin", "섹스왕", "보_지"]
+	var wrong := []
+	for n in good:
+		if PlayerProfile.check(PlayerProfile.clean(n)) != "":
+			wrong.append("%s(%s)" % [n, PlayerProfile.check(PlayerProfile.clean(n))])
+	for n in bad:
+		if PlayerProfile.check(PlayerProfile.clean(n)) == "":
+			wrong.append(n)
+	_check("닉네임 규칙 (길이·글자·금칙어)", wrong.is_empty(), str(wrong))
+	_check("닉네임 다듬기", PlayerProfile.clean("  검의   달인 \n") == "검의 달인")
+	_check("규칙 어긴 닉네임은 저장 안 함", PlayerProfile.set_nickname("씨발") != "" and not PlayerProfile.has_nickname())
+	_check("닉네임 저장", PlayerProfile.set_nickname("  오이지 ") == "" and PlayerProfile.nickname == "오이지")
+	PlayerProfile.nickname = ""
+	PlayerProfile._loaded = false
+	_check("닉네임 다시 읽기", PlayerProfile.display() == "오이지")
+	# 처음 켠 것처럼 비워 둔다 (아래에서 화면으로 정해 본다)
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(PlayerProfile.PATH))
+	PlayerProfile.nickname = ""
+
+
 func _process(_delta: float) -> bool:
 	_f += 1
 	var hud = _game.hud if _game else null
@@ -126,8 +208,23 @@ func _process(_delta: float) -> bool:
 			_shot("s2_keys")
 		20:
 			hud._settings.show_tab("graphics")
-		24:
+		22:
 			_shot("s3_graphics")
+			hud._settings.show_tab("display")
+		23:
+			# headless 에선 창이 없어 창 모드·해상도 대신 안내 글, 최대 FPS 는 고를 수 있다
+			var labels: Array = hud._settings._content.find_children("*", "Label", true, false).map(func(l): return l.text)
+			_check("화면 칸 (최대 FPS)", "최대 FPS" in labels and "제한 없음" in labels, str(labels.slice(0, 4)))
+			# '최대 FPS' 줄의 > 버튼 (창이 있으면 위에 해상도 줄도 있다)
+			for l in hud._settings._content.find_children("*", "Label", true, false):
+				if l.text == "최대 FPS":
+					var nexts: Array = l.get_parent().get_children().filter(func(b): return b is Button and b.text == ">")
+					nexts[0].pressed.emit()
+			_check("화면 칸에서 최대 FPS 바꾸기", GameSettings.max_fps == 60 and Engine.max_fps == 60, str(GameSettings.max_fps))
+		24:
+			_shot("s3b_display")
+			hud._settings._reset_tab()
+			_check("화면 칸 기본값", GameSettings.max_fps == 0 and GameSettings.window_mode == "windowed")
 			hud._settings.show_tab("info")
 		26:
 			# 정보 칸: 만든 사람·라이선스 (스팀 출시 때 필요한 사용 허가 글)
@@ -148,6 +245,29 @@ func _process(_delta: float) -> bool:
 			_check("Esc 로 닫고 메뉴로", hud._settings == null and hud._menu_kind == "start")
 			_check("조작법에 바뀐 키", "G  무기 필살기" in hud._help.text)
 			_check("설정 파일에 저장", ConfigFile.new().load(GameSettings.PATH) == OK)
+			# 닉네임: 처음 화면 오른쪽 위 버튼 → 창 → 금칙어는 막고 → 정하면 화면 곳곳에
+			_check("처음 화면에 닉네임 버튼", hud._start.nick_button.text == PlayerProfile.FALLBACK, hud._start.nick_button.text)
+			hud._start.nick_button.pressed.emit()
+		34:
+			var dlg = hud._nick_dialog
+			_check("닉네임 창 열림", dlg != null)
+			dlg._edit.text = "시1발"
+			dlg._refresh()
+			_check("닉네임 창: 금칙어면 확인 못 누름", dlg._ok.disabled)
+			dlg._edit.text = "오이지"
+			dlg._refresh()
+		36:
+			_shot("s5_nickname")
+			hud._nick_dialog._submit()
+		38:
+			_check("닉네임 정하면 곳곳에 보임", hud._nick_dialog == null and PlayerProfile.nickname == "오이지"
+				and hud._start.nick_button.text == "오이지" and hud._my_name.text == "오이지" and hud._board.me == "오이지")
+			# 친구와 대결: 상대 닉네임이 점수판·결과에, 캐릭터 이름은 아래 줄에
+			var b := CharacterBuild.preset("탱커")
+			hud.set_enemy(b, "친구닉")
+			_check("상대 닉네임 보임", hud._board.foe == "친구닉" and hud._enemy_title == "친구닉" and hud._enemy_name.text.begins_with("탱커"))
+			hud.set_enemy(b)
+			_check("AI 는 캐릭터 이름", hud._board.foe == "탱커")
 			_finish()
 	return false
 
@@ -191,5 +311,11 @@ func _finish() -> void:
 		f.close()
 	else:
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(GameSettings.PATH))
+	if _profile_backup != "":
+		var f := FileAccess.open(PlayerProfile.PATH, FileAccess.WRITE)
+		f.store_string(_profile_backup)
+		f.close()
+	else:
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(PlayerProfile.PATH))
 	print("SETTINGS => %s %s" % ["OK" if _fail.is_empty() else "FAIL", _fail])
 	quit(0 if _fail.is_empty() else 1)

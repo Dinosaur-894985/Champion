@@ -347,7 +347,7 @@ func _setup_online() -> void:
 	hud.set_opponent(puppet)
 	puppet.hp_changed.connect(hud.set_enemy_hp)
 	puppet.stamina_changed.connect(hud.set_enemy_stamina)
-	hud.set_enemy(puppet.build)
+	hud.set_enemy(puppet.build, net.remote_nick)
 	hud.set_match(match_wins, wins_needed(), match_round)
 	puppet.combat_event.connect(hud.show_event)
 	_enemy_hp_seen = puppet.hp
@@ -796,6 +796,8 @@ func _on_menu_choice(choice: String) -> void:
 			hud.show_menu("presets")
 		"settings":
 			hud.open_settings()
+		"nickname":
+			hud.open_nickname()
 		"records":
 			hud.show_menu("records")
 		"back":

@@ -23,6 +23,7 @@ const FACE := PI - 0.45
 
 var button_holder: VBoxContainer
 var settings_button: Button
+var nick_button: Button
 var slot_row: HBoxContainer
 
 var _vp: SubViewport
@@ -110,6 +111,32 @@ func _ready() -> void:
 	settings_button.pressed.connect(func(): choice.emit("settings"))
 	settings_button.set_meta("sfx", "ui_click")
 	add_child(settings_button)
+	# 설정 왼쪽: 내 닉네임 (누르면 바꾸기)
+	nick_button = Button.new()
+	nick_button.tooltip_text = "닉네임 바꾸기"
+	nick_button.custom_minimum_size = Vector2(260, 56)
+	nick_button.add_theme_font_size_override("font_size", 20)
+	nick_button.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	style_button(nick_button, "plain", 0.0)
+	nick_button.add_theme_constant_override("outline_size", 0)
+	nick_button.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	nick_button.offset_left = -470
+	nick_button.offset_right = -206
+	nick_button.offset_top = 32
+	nick_button.offset_bottom = 88
+	nick_button.pressed.connect(func(): choice.emit("nickname"))
+	nick_button.set_meta("sfx", "ui_click")
+	add_child(nick_button)
+	var nick_tag := _label("닉네임 · 눌러서 바꾸기", 14, C_NAVY)
+	nick_tag.add_theme_constant_override("outline_size", 0)
+	nick_tag.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	nick_tag.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	nick_tag.offset_left = -470
+	nick_tag.offset_right = -206
+	nick_tag.offset_top = 92
+	nick_tag.offset_bottom = 112
+	nick_tag.modulate.a = 0.7
+	add_child(nick_tag)
 	var gear := Gear.new()
 	gear.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	gear.position = Vector2(14, 12)
@@ -149,6 +176,11 @@ func _ready() -> void:
 	slot_row.alignment = BoxContainer.ALIGNMENT_CENTER
 	slot_row.add_theme_constant_override("separation", 10)
 	right.add_child(slot_row)
+
+
+## 오른쪽 위 닉네임 버튼 글자
+func set_nick(n: String) -> void:
+	nick_button.text = n
 
 
 ## 내 캐릭터를 세운다 (처음 화면을 열 때마다)
