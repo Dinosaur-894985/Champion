@@ -290,6 +290,8 @@ const LAYOUTS := {
 		"jump_links": C_JUMP_LINKS, "top_links": C_TOP_LINKS, "pads": C_PADS, "safe_spots": SAFE_SPOTS},
 	"d": {"name": "D 설산 사원", "blocks": D_BLOCKS, "ramps": D_RAMPS, "lifts": [], "ziplines": D_ZIPLINES,
 		"jump_links": D_JUMP_LINKS, "top_links": [], "pads": D_PADS, "safe_spots": SAFE_SPOTS, "ice": D_ICE},
+	# 연습장 전용 (scripts/arena/practice_layout.gd). 맵 고르기에는 나오지 않는다
+	"p": PracticeLayout.LAYOUT,
 }
 
 # ---------------- 맵 ----------------
@@ -323,6 +325,7 @@ const THEMES := {
 			"gold": Color(0.98, 0.80, 0.42), "stone": Color(0.95, 0.90, 0.85), "stone2": Color(0.82, 0.74, 0.70),
 			"rock": Color(0.55, 0.45, 0.50), "leaf": Color(0.95, 0.62, 0.70), "sand": Color(0.92, 0.82, 0.70),
 			"window": Color(0.30, 0.20, 0.30)}},
+	"train": TRAIN_THEME,
 	"snow": {"name": "설산 사원", "turn": 3,
 		"pal": {"floor_a": Color(0.80, 0.81, 0.85), "floor_b": Color(0.75, 0.76, 0.81), "grout": Color(0.56, 0.57, 0.64),
 			"teal": Color(0.22, 0.44, 0.64), "coral": Color(0.80, 0.22, 0.20), "navy": Color(0.16, 0.18, 0.28),
@@ -336,6 +339,14 @@ const THEMES := {
 			"rock": Color(0.44, 0.49, 0.58), "leaf": Color(0.30, 0.62, 0.48), "sand": Color(0.90, 0.89, 0.86),
 			"window": Color(0.12, 0.22, 0.34)}},
 }
+## "train"  협곡 훈련장 (연습장 전용): 늦은 아침, 붉은 사암 협곡 한가운데 메사 꼭대기. 모래빛 바닥,
+##          옥빛·주황 깃발, 매와 연이 나는 하늘 (scripts/arena/practice_layout.gd)
+const TRAIN_THEME := {"name": "협곡 훈련장", "turn": 0,
+	"pal": {"floor_a": Color(0.88, 0.77, 0.62), "floor_b": Color(0.84, 0.72, 0.57), "grout": Color(0.64, 0.48, 0.38),
+		"teal": Color(0.10, 0.56, 0.52), "coral": Color(0.93, 0.47, 0.22), "navy": Color(0.22, 0.20, 0.34),
+		"gold": Color(1.0, 0.80, 0.30), "stone": Color(0.95, 0.89, 0.79), "stone2": Color(0.82, 0.69, 0.56),
+		"rock": Color(0.70, 0.38, 0.27), "leaf": Color(0.50, 0.62, 0.34), "sand": Color(0.96, 0.85, 0.64),
+		"window": Color(0.22, 0.18, 0.24)}}
 const THEME_ORDER := ["sky", "city", "garden", "snow"]
 ## 하늘과 빛 (Game._build_environment 가 쓴다). 웹은 거기서 따로 조금 눌러 준다.
 const ENV := {
@@ -355,12 +366,18 @@ const ENV := {
 		"ground_b": Color(0.18, 0.40, 0.56), "ambient": Color(0.84, 0.89, 0.95), "fog": Color(0.82, 0.92, 0.98),
 		"fog_density": 0.003, "sun_rot": Vector3(-50, 62, 0), "sun": Color(1.0, 0.96, 0.90), "sun_energy": 1.0,
 		"saturation": 1.1, "exposure": 0.8, "exposure_web": 0.56, "clouds": 0.35, "fill": Color(0.55, 0.80, 1.0)},
+	"train": {"top": Color(0.20, 0.48, 0.86), "horizon": Color(0.98, 0.88, 0.74), "ground_h": Color(0.95, 0.78, 0.60),
+		"ground_b": Color(0.62, 0.40, 0.30), "ambient": Color(0.92, 0.86, 0.80), "fog": Color(0.98, 0.88, 0.76),
+		"fog_density": 0.0026, "sun_rot": Vector3(-48, 40, 0), "sun": Color(1.0, 0.93, 0.82), "sun_energy": 1.0,
+		"saturation": 1.1, "exposure": 0.8, "exposure_web": 0.56, "clouds": 0.25, "fill": Color(0.62, 0.76, 1.0)},
 }
 
 var theme := "sky"              # Game 이 add_child 전에 정한다
 var layout := "a"               # 배치와 모양 (LAYOUTS). Game 이 add_child 전에 정한다
 var _pal := {}                  # 지금 경기장 색
 var _lay := {}                  # 지금 경기장 표 (BLOCKS 등을 돌려 놓은 것)
+var edge_half := HALF           # 이 경기장 반 너비 (연습장은 더 넓다: PracticeLayout.HALF)
+var rings: Array = RINGS        # 이 경기장 바닥 고리
 
 var fighters: Array = []        # 플레이어와 AI (Game 이 넣어 준다)
 var director: ArenaDirector
@@ -392,7 +409,7 @@ func _ready() -> void:
 	_make_materials()
 	for b in _lay.blocks:
 		_blocks[b.id] = b
-	for i in RINGS.size():
+	for i in rings.size():
 		var r := Node3D.new()
 		r.name = "Ring%d" % i
 		add_child(r)
@@ -403,7 +420,7 @@ func _ready() -> void:
 		_cur = _rings[block_ring(b)]
 		_build_block(b)
 	for r in _lay.ramps:
-		_cur = _rings[ring_of(r.from)]
+		_cur = _rings[ring_at(r.from)]
 		_build_ramp(r)
 	_cur = _rings[0]
 	for l in _lay.lifts:
@@ -416,7 +433,7 @@ func _ready() -> void:
 	for pd in _lay.pads:
 		var pad := LaunchPad.new()
 		var c: Vector2 = pd.c
-		_rings[ring_of(Vector3(c.x, 0, c.y))].add_child(pad)
+		_rings[ring_at(Vector3(c.x, 0, c.y))].add_child(pad)
 		pad.setup(pd.id, Vector3(c.x, 0, c.y), pd.to, pd.apex, _mats)
 		pads.append(pad)
 		# 발판은 지나가는 바닥이 아니다: AI 는 탈 때만 밟는다
@@ -451,6 +468,8 @@ func _setup_theme() -> void:
 		layout = "a"
 	var t: Dictionary = THEMES[theme]
 	var lay: Dictionary = LAYOUTS[layout]
+	edge_half = float(lay.get("half", HALF))
+	rings = lay.get("rings", RINGS)
 	_pal = t.pal
 	var turn: int = t.turn
 	var rng := RandomNumberGenerator.new()
@@ -688,7 +707,7 @@ func _make_materials() -> void:
 	vc.cull_mode = BaseMaterial3D.CULL_DISABLED
 	_mats.vcolor = RenderStyle.finish(vc)
 	# 구조물 모양(ArenaDeco)이 쓰는 재질. 배치마다 모양이 다르다 (a 고대 유적, b 미래, c 수정 숲)
-	_mats.deco = layout
+	_mats.deco = "a" if layout == "p" else layout   # 연습장은 돌 유적 모양에 협곡 색
 	_mats.theme = theme
 	var garden := theme == "garden"
 	_mats.carve = LowPoly.mat(_pal.stone2.darkened(0.18), 0.95)
@@ -745,10 +764,19 @@ static func ring_of(p: Vector3) -> int:
 	return RINGS.size() - 1
 
 
+## ring_of 와 같지만 이 경기장 크기(rings)로 센다 (연습장은 더 넓다)
+func ring_at(p: Vector3) -> int:
+	var d := maxf(absf(p.x), absf(p.z))
+	for i in rings.size():
+		if d <= rings[i] + 0.01:
+			return i
+	return rings.size() - 1
+
+
 func block_ring(b: Dictionary) -> int:
 	if b.has("on"):
 		return block_ring(_blocks[b.on])
-	return ring_of(Vector3(b.c.x, 0, b.c.y))
+	return ring_at(Vector3(b.c.x, 0, b.c.y))
 
 
 ## 고리가 곧 무너진다: 붉게 깜빡이고, AI 는 그쪽으로 가지 않는다
@@ -781,7 +809,7 @@ func collapse_ring(r: int) -> void:
 		if is_instance_valid(bp) and _rings[r].is_ancestor_of(bp):
 			(bp as BreakablePillar).collision_layer = 0
 	for z in ziplines:
-		if z.alive and (ring_of(z.a) >= r or ring_of(z.b) >= r):
+		if z.alive and (ring_at(z.a) >= r or ring_at(z.b) >= r):
 			z.remove()
 	var ring := _rings[r]
 	if _ring_warn.has(r):
@@ -789,10 +817,10 @@ func collapse_ring(r: int) -> void:
 	# 부서진 조각이 튄다
 	for k in 10:
 		var a := TAU * k / 10.0
-		var d: float = (RINGS[r] + RINGS[r - 1]) * 0.5
+		var d: float = (rings[r] + rings[r - 1]) * 0.5
 		var p: Vector3 = Vector3(cos(a), 0, sin(a)) * d
-		p.x = clampf(p.x, -RINGS[r], RINGS[r])
-		p.z = clampf(p.z, -RINGS[r], RINGS[r])
+		p.x = clampf(p.x, -rings[r], rings[r])
+		p.z = clampf(p.z, -rings[r], rings[r])
 		Fx.impact(self, p + Vector3.UP * 0.2, Vector3.UP, _pal.floor_a, 12)
 	var tw := create_tween().set_parallel(true)
 	tw.tween_property(ring, "position:y", -60.0, 3.2).set_ease(Tween.EASE_IN).set_trans(Tween.TRANS_QUAD)
@@ -803,10 +831,10 @@ func collapse_ring(r: int) -> void:
 
 func _ring_strips(r: int) -> Array:
 	## 고리 하나를 덮는 사각형들 [가운데(x,z), 크기(x,z)]
-	var d1: float = RINGS[r]
+	var d1: float = rings[r]
 	if r == 0:
 		return [[Vector2.ZERO, Vector2(d1 * 2.0, d1 * 2.0)]]
-	var d0: float = RINGS[r - 1]
+	var d0: float = rings[r - 1]
 	var w := d1 - d0
 	var m := (d0 + d1) * 0.5
 	return [
@@ -823,18 +851,18 @@ func _ring_strips(r: int) -> Array:
 ## 고리 경계에는 산호색 띠를 둘러 '여기부터 무너진다'를 보여준다.
 func _build_floor() -> void:
 	var tile := 2.0
-	var n := int(HALF * 2.0 / tile)
+	var n := int(edge_half * 2.0 / tile)
 	var sts := []
-	for r in RINGS.size():
+	for r in rings.size():
 		var st := SurfaceTool.new()
 		st.begin(Mesh.PRIMITIVE_TRIANGLES)
 		st.set_normal(Vector3.UP)
 		sts.append(st)
 	for ix in n:
 		for iz in n:
-			var x0 := -HALF + ix * tile
-			var z0 := -HALF + iz * tile
-			var r := ring_of(Vector3(x0 + tile * 0.5, 0, z0 + tile * 0.5))
+			var x0 := -edge_half + ix * tile
+			var z0 := -edge_half + iz * tile
+			var r := ring_at(Vector3(x0 + tile * 0.5, 0, z0 + tile * 0.5))
 			var st: SurfaceTool = sts[r]
 			var h := (ix * 7 + iz * 13) % 5
 			var c: Color = _pal.floor_a if (ix + iz) % 2 == 0 else _pal.floor_b
@@ -844,6 +872,15 @@ func _build_floor() -> void:
 				var drift := (ix * 37 + iz * 61 + ix * iz * 3) % 11
 				if drift < r * 2 + 1 or (r == 0 and drift == 0):
 					c = c.lerp(Color(0.93, 0.95, 0.99), 0.75 if drift % 2 == 0 else 0.55)
+			elif theme == "train":
+				# 협곡 훈련장: 구역마다 바닥 빛깔이 조금 다르다 (북서 옥빛, 북동 금빛, 남서 주황, 남동 남색)
+				var cx := x0 + tile * 0.5
+				var cz := z0 + tile * 0.5
+				if absf(cx) > 6.0 and absf(cz) > 6.0:
+					var tint: Color = _pal.teal if cx < 0 and cz < 0 else (_pal.gold if cx > 0 and cz < 0 else (_pal.coral if cx < 0 else _pal.navy))
+					c = c.lerp(tint, 0.13 if (ix + iz) % 2 == 0 else 0.10)
+				elif (ix * 3 + iz * 5) % 7 == 0:
+					c = c.lerp(_pal.sand, 0.5)
 			elif theme == "city":
 				# 미래 항구: 하얀 판 사이사이 푸른 회색 판 (착륙장 바닥 무늬)
 				if (ix * 5 + iz * 3) % 9 == 0 or (ix % 6 == 0 and iz % 6 == 0):
@@ -856,8 +893,8 @@ func _build_floor() -> void:
 			_quad(st, Vector3(x0, 0, z0 + g), Vector3(x0 + g, 0, z0 + tile - g), _pal.grout)
 			_quad(st, Vector3(x0 + tile - g, 0, z0 + g), Vector3(x0 + tile, 0, z0 + tile - g), _pal.grout)
 	# 고리 경계 띠 (바깥 고리에 속해서 같이 무너진다)
-	for r in range(1, RINGS.size()):
-		var d: float = RINGS[r - 1]
+	for r in range(1, rings.size()):
+		var d: float = rings[r - 1]
 		var st: SurfaceTool = sts[r]
 		var w := 0.28
 		_quad(st, Vector3(-d - w, 0.012, -d - w), Vector3(d + w, 0.012, -d), _pal.coral)
@@ -865,8 +902,8 @@ func _build_floor() -> void:
 		_quad(st, Vector3(-d - w, 0.012, -d), Vector3(-d, 0.012, d), _pal.coral)
 		_quad(st, Vector3(d, 0.012, -d), Vector3(d + w, 0.012, d), _pal.coral)
 	# 맨 바깥 가장자리: 금색 테두리 (벽이 없다는 표시)
-	var o: float = HALF
-	var edge: SurfaceTool = sts[RINGS.size() - 1]
+	var o: float = edge_half
+	var edge: SurfaceTool = sts[rings.size() - 1]
 	_quad(edge, Vector3(-o, 0.012, -o), Vector3(o, 0.012, -o + 0.35), _pal.gold)
 	_quad(edge, Vector3(-o, 0.012, o - 0.35), Vector3(o, 0.012, o), _pal.gold)
 	_quad(edge, Vector3(-o, 0.012, -o), Vector3(-o + 0.35, 0.012, o), _pal.gold)
@@ -889,7 +926,7 @@ func _build_floor() -> void:
 	_ring_mesh(core, 0.0, 1.2, 0.024, _pal.navy, 8)
 	_ring_mesh(core, 0.0, 0.5, 0.036, _pal.gold, 8)
 
-	for r in RINGS.size():
+	for r in rings.size():
 		var mi := MeshInstance3D.new()
 		mi.mesh = (sts[r] as SurfaceTool).commit()
 		mi.material_override = _mats.vcolor
@@ -929,15 +966,16 @@ func _build_floor() -> void:
 			var rr := lerpf(14.5, 3.2, (-ry - 2.4) / 20.0) + 0.12
 			LowPoly.part(_rings[0], LowPoly.cyl(rr, rr, 0.35, 24), _mats.tech_glow, Vector3(0, ry, 0)).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		LowPoly.part(_rings[0], LowPoly.cyl(2.6, 1.6, 0.8, 16), _mats.tech_glow, Vector3(0, -22.6, 0)).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	else:
+	elif theme != "train":   # 협곡 훈련장은 풍경(PracticeLayout)의 큰 메사가 받친다
 		var mesa := LowPoly.part(_rings[0], LowPoly.cyl(14.5, 4.0, 22.0, 9, 3), _mats.rock2, Vector3(0, -13.4, 0), Vector3.ZERO, 0.9, 5)
 		mesa.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	# 가장자리 깃대 (충돌 없음, 장식)
 	for side in 4:
-		for k in range(-3, 4):
+		var kn := int(edge_half / 7.5 - 0.1)
+		for k in range(-kn, kn + 1):
 			var along := k * 7.5
 			var sgn := -1.0 if side % 2 == 0 else 1.0
-			var p := Vector3(along, 0, sgn * (HALF - 0.4)) if side < 2 else Vector3(sgn * (HALF - 0.4), 0, along)
+			var p := Vector3(along, 0, sgn * (edge_half - 0.4)) if side < 2 else Vector3(sgn * (edge_half - 0.4), 0, along)
 			if theme == "garden" or theme == "snow":
 				# 노을 정원, 설산 사원: 깃대 대신 돌 등불
 				var lamp := Node3D.new()
@@ -1028,7 +1066,7 @@ func _build_block(b: Dictionary) -> void:
 		"pillar", "tower":
 			ArenaDeco.pillar(_cur, center, size, _mats)
 		"house", "gallery", "terrace":
-			if layout in ["a", "d"]:
+			if layout in ["a", "d", "p"]:
 				match b.style:
 					"house": _style_house(center, size, b)
 					"gallery": _style_gallery(center, size)
@@ -1306,7 +1344,8 @@ func _build_ramp(r: Dictionary) -> void:
 	var rm: Array = {"a": [_mats.stone, _mats.stone2, _mats.teal, _mats.stone2, _mats.teal],
 		"b": [_mats.white, _mats.white2, _mats.tech_glow, _mats.metal, _mats.tech_glow],
 		"c": [_mats.stone2, _mats.rock, _mats.moss, _mats.rock2, _mats.moss],
-		"d": [_mats.stone, _mats.stone2, _mats.coral, _mats.wood_dark, _mats.coral]}[layout]
+		"d": [_mats.stone, _mats.stone2, _mats.coral, _mats.wood_dark, _mats.coral],
+		"p": [_mats.stone, _mats.sand, _mats.teal, _mats.stone2, _mats.coral]}[layout]
 	var d := run / steps
 	var h := rise / steps
 	if r.stairs:
@@ -1445,6 +1484,9 @@ func _build_backdrop() -> void:
 	if theme == "snow":
 		_build_peaks()
 		return
+	if theme == "train":
+		PracticeLayout.build_backdrop(self)
+		return
 	var grass := LowPoly.mat(Color(0.52, 0.68, 0.40), 0.95)
 	var grass2 := LowPoly.mat(Color(0.58, 0.72, 0.44), 0.95)
 	var bark := LowPoly.mat(Color(0.45, 0.33, 0.24), 0.95)
@@ -1499,6 +1541,9 @@ func _build_sky_life() -> void:
 		return
 	if theme == "snow":
 		_build_snowfall()
+		return
+	if theme == "train":
+		PracticeLayout.build_sky_life(self)
 		return
 	var bark := LowPoly.mat(Color(0.45, 0.33, 0.24), 0.95)
 	var grass := LowPoly.mat(Color(0.56, 0.72, 0.42), 0.95)
@@ -2067,7 +2112,7 @@ func grip(p: Vector3) -> float:
 		return 1.0
 	var q := Vector2(p.x, p.z)
 	for r in _lay.ice:
-		if (r as Rect2).has_point(q) and ring_of(p) <= alive_ring:
+		if (r as Rect2).has_point(q) and ring_at(p) <= alive_ring:
 			return ICE_GRIP
 	return 1.0
 
@@ -2079,7 +2124,7 @@ func _build_ice() -> void:
 	for r in _lay.get("ice", []):
 		var rect: Rect2 = r
 		var c := rect.get_center()
-		_cur = _rings[ring_of(Vector3(c.x, 0, c.y))]
+		_cur = _rings[ring_at(Vector3(c.x, 0, c.y))]
 		var slab := _part(LowPoly.box(Vector3(rect.size.x, 0.04, rect.size.y)), ice_m, Vector3(c.x, 0.03, c.y))
 		slab.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		for sx in [-1.0, 1.0]:
@@ -2096,7 +2141,7 @@ func _build_ice() -> void:
 
 ## 이 위치가 곧 무너지거나 이미 무너진 바닥인가
 func is_doomed(p: Vector3) -> bool:
-	return ring_of(p) > alive_ring
+	return ring_at(p) > alive_ring
 
 
 ## 짚라인: 발 위치에서 손이 닿는 줄이 있으면 [줄, 위치], 없으면 []
@@ -2118,7 +2163,7 @@ func _add_node(p: Vector3, area: String, ring: int = -1) -> int:
 	_node_pos.append(p)
 	_node_area.append(area)
 	if ring < 0:
-		ring = ring_of(p) if area == "ground" else block_ring(_blocks[area]) if _blocks.has(area) else ring_of(p)
+		ring = ring_at(p) if area == "ground" else block_ring(_blocks[area]) if _blocks.has(area) else ring_at(p)
 	_node_ring.append(ring)
 	_astar_climb.add_point(id, p)
 	_astar_walk.add_point(id, p)
@@ -2144,7 +2189,7 @@ func _link(a: int, b: int, kind: String, both_ways: bool = true, ref: int = -1) 
 
 
 func _blocked(p: Vector2, margin: float) -> bool:
-	if absf(p.x) > HALF - margin or absf(p.y) > HALF - margin:
+	if absf(p.x) > edge_half - margin or absf(p.y) > edge_half - margin:
 		return true
 	for r in _obstacles:
 		if (r as Rect2).grow(margin).has_point(p):
@@ -2158,12 +2203,12 @@ func _top_y(b: Dictionary) -> float:
 
 func _build_nav() -> void:
 	# 1) 바닥 격자
-	var n := int(ceil(HALF * 2.0 / GRID))
+	var n := int(ceil(edge_half * 2.0 / GRID))
 	var grid := {}
 	for ix in n:
 		for iz in n:
 			# 돌리거나 뒤집은 경기장은 격자도 같이 돌린다 (하늘 경기장과 똑같은 길목이 되게)
-			var p := _xf2(Vector2(-HALF + GRID * (ix + 0.5), -HALF + GRID * (iz + 0.5)))
+			var p := _xf2(Vector2(-edge_half + GRID * (ix + 0.5), -edge_half + GRID * (iz + 0.5)))
 			if _blocked(p, 0.9):
 				continue
 			grid[Vector2i(ix, iz)] = _add_node(Vector3(p.x, 0, p.y), "ground")
@@ -2256,7 +2301,7 @@ func _build_nav() -> void:
 		var from: Vector3 = r.from
 		var to: Vector3 = r.to
 		var flat := Vector3(to.x - from.x, 0, to.z - from.z).normalized()
-		var ring := ring_of(from)
+		var ring := ring_at(from)
 		var bottom := _add_node(from - flat * 0.9, "ground", ring)
 		_connect_nearest(bottom, "ground", 3.6, 3)
 		var mid := _add_node((from + to) * 0.5, "ramp", ring)

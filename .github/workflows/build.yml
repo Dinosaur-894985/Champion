@@ -125,6 +125,11 @@ jobs:
           godot --headless --fixed-fps 60 -s res://tests/squad_test.gd 2>&1 | grep -vE 'Parameter "m" is null|mesh_get_surface_count' | tee squad.log
           grep -q "SQUAD => OK" squad.log
 
+      - name: "자동 점검 (연습장 전용 맵, 에임 연습)"
+        run: |
+          godot --headless --fixed-fps 60 -s res://tests/practice_test.gd 2>&1 | grep -vE 'Parameter "m" is null|mesh_get_surface_count' | tee practice.log
+          grep -q "PRACTICE => OK" practice.log
+
       - name: "자동 점검 (캐릭터 3개 저장)"
         run: |
           godot --headless --fixed-fps 60 -s res://tests/roster_test.gd 2>&1 | grep -vE 'Parameter "m" is null|mesh_get_surface_count' | tee roster.log

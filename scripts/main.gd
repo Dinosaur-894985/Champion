@@ -28,6 +28,8 @@ static var mix_choice := ""
 static var mix_override := -1
 ## 이번 경기의 판 바꾸기 씨앗 (새 경기마다 새로, 라운드 번호를 더해 라운드마다 다른 모양)
 static var _mix_base := 0
+## 에임 연습(mode "aim")을 할 맵. 연습장 앞 버튼으로 고른다
+static var aim_map := "a"
 ## 대결 결과를 전적에 남기나 (점검에서 끌 수 있다)
 static var record_results := true
 ## 다시 불러온 뒤 처음 화면 대신 열 메뉴 (내 캐릭터를 바꿨을 때 보던 화면으로 돌아가려고)
@@ -55,6 +57,10 @@ var duelist: Duelist
 var duelists: Array = []
 var squad: SquadDirector
 var tutorial: Tutorial
+## 연습장 전용 맵에 놓인 허수아비·표적·대련 상대 (mode "practice")
+var practice_ground: PracticeGround
+## 에임 연습 (mode "aim")
+var aim: AimChallenge
 var hud: CanvasLayer
 var hits := 0
 var knockdowns := 0
@@ -108,6 +114,8 @@ func _ready() -> void:
 		_setup_duel()
 	elif mode == "tutorial":
 		_setup_tutorial()
+	elif mode == "aim":
+		_setup_aim()
 	else:
 		_setup_practice()
 	_setup_arena_events()
@@ -115,10 +123,10 @@ func _ready() -> void:
 	_warmup()
 
 	# 배경음악: 처음 화면과 연습장은 차분한 곡, 대결은 숫자 세기와 함께 긴박한 곡
-	if first_launch or mode in ["practice", "tutorial"]:
+	if first_launch or mode in ["practice", "tutorial", "aim"]:
 		Audio.music("menu")
-	# 경기장 배경 소리 (바람·새·물결). 처음 화면에선 끈다
-	Audio.ambience("" if first_launch else theme)
+	# 경기장 배경 소리 (바람·새·물결). 처음 화면에선 끈다. 협곡 훈련장은 하늘 경기장의 바람 소리
+	Audio.ambience("" if first_launch else ("sky" if theme == "train" else theme))
 	if first_launch:
 		hud.show_menu("start")
 		if reopen_menu != "":
@@ -128,14 +136,68 @@ func _ready() -> void:
 		hud.hide_menu()
 		if mode == "duel" and not Net.online:
 			_countdown()   # 온라인은 둘 다 준비되면 NetMatch 가 시작한다
+		elif mode == "aim":
+			_aim_countdown()
 
 
 func _setup_practice() -> void:
 	player.position = arena.place(Vector3(0, 0.1, 7.5))
 	player.rotation.y = arena.yaw(0.0)
 	hud.set_mode("practice")
-	_spawn_dummies()
-	hud.set_stats(hits, knockdowns)
+	if arena.layout != "p":
+		# 처음 켠 화면 뒤에 보이는 경기장 (연습장 전용 맵은 '연습장'을 고르면 불러온다)
+		_spawn_dummies()
+		hud.set_stats(hits, knockdowns)
+		return
+	practice_ground = PracticeGround.new()
+	practice_ground.name = "PracticeGround"
+	practice_ground.setup(self, player, arena)
+	add_child(practice_ground)
+	practice_ground.hit.connect(func(_d: int):
+		hud.set_stats_text(practice_ground.stats_text())
+		hud.pulse_crosshair())
+	practice_ground.knocked_down.connect(func(): hud.set_stats_text(practice_ground.stats_text()))
+	practice_ground.map_chosen.connect(func(m: String):
+		aim_map = m
+		hud.show_big("에임 연습 · " + Arena.map_name(m), Color(1.0, 0.85, 0.4), 0.8)
+		get_tree().create_timer(0.9, false).timeout.connect(func(): restart("aim")))
+	hud.set_stats_text(practice_ground.stats_text())
+
+
+## 연습장 알림 (대련 상대 반격 켜고 끄기 등)
+func practice_note(text: String) -> void:
+	hud.show_event(text, Color(0.85, 0.95, 1.0))
+
+
+## 에임 연습: 고른 맵 한가운데서 45초 동안 표적 맞히기
+func _setup_aim() -> void:
+	player.position = arena.place(Vector3(0, 0.1, 6.0))
+	player.rotation.y = arena.yaw(0.0)
+	hud.set_mode("aim")
+	aim = AimChallenge.new()
+	aim.name = "Aim"
+	aim.setup(arena, player, arena_map())
+	add_child(aim)
+	aim.changed.connect(hud.set_stats_text)
+	hud.set_stats_text(aim.status_text())
+	aim.finished.connect(func(score: int, best: int, new_best: bool):
+		hud.show_big("표적 %d개!" % score, Color(1.0, 0.85, 0.35))
+		hud.show_big_sub("새 최고 기록!" if new_best else "최고 기록 %d개" % best, Color(1, 1, 1, 0.9), 1.4)
+		Audio.stinger("victory", "menu")
+		hud.aim_result = [score, best, new_best]
+		get_tree().create_timer(1.8, false).timeout.connect(func(): hud.show_menu("aim_done")))
+
+
+func _aim_countdown() -> void:
+	player.controls_enabled = false
+	for t in ["3", "2", "1"]:
+		hud.show_big(t, Color(1, 1, 1))
+		Audio.ui("countdown")
+		await get_tree().create_timer(0.7, false).timeout
+	hud.show_big("맞혀라!", Color(1.0, 0.8, 0.35))
+	Audio.ui("fight")
+	player.controls_enabled = true
+	aim.start()
 
 
 func _spawn_dummies() -> void:
@@ -432,6 +494,8 @@ static var _random_pick := ""
 static func arena_map() -> String:
 	if next_mode == "tutorial":
 		return "a"
+	if next_mode == "aim":
+		return aim_map if Arena.MAPS.has(aim_map) else "a"
 	if Net.online:
 		var m := str(Net.link().settings.get("map", "a"))
 		return m if Arena.MAPS.has(m) else "a"
@@ -444,11 +508,25 @@ static func arena_map() -> String:
 
 
 ## 이번 판 테마와 배치 (맵에서 정해진다)
+## 연습장을 전용 맵(협곡 훈련장)에서 하나. 점검 스크립트로 띄운 게임은 예전처럼 고른 맵의 연습장
+## (허수아비 셋)이고, test_practice_map 을 켜면 전용 맵
+static var test_practice_map := false
+static func practice_map_on() -> bool:
+	if next_mode != "practice":
+		return false
+	var tree := Engine.get_main_loop() as SceneTree
+	return test_practice_map or (tree != null and tree.get_script() == null)
+
+
 static func arena_theme() -> String:
+	if practice_map_on():
+		return "train"   # 연습장 전용 맵 (협곡 훈련장)
 	return str(Arena.MAPS[arena_map()].theme)
 
 
 static func arena_layout() -> String:
+	if practice_map_on():
+		return "p"
 	return str(Arena.MAPS[arena_map()].layout)
 
 
@@ -472,7 +550,7 @@ static func set_mix_choice(c: String) -> void:
 static func arena_mix_seed(for_mode: String, real_game := true) -> int:
 	if mix_override >= 0:
 		return mix_override
-	if for_mode == "tutorial" or not real_game:
+	if for_mode in ["tutorial", "practice", "aim"] or not real_game:
 		return 0
 	var base := 0
 	if Net.online:
@@ -567,6 +645,7 @@ func _warmup() -> void:
 	for d in get_children():
 		if d is TrainingDummy:
 			d.warmup(p)
+	DamageNumber.warmup(self, p)
 
 
 func _countdown() -> void:
@@ -835,7 +914,8 @@ func _on_menu_choice(choice: String) -> void:
 			else:
 				restart("")
 		"practice", "duel", "tutorial":
-			if choice == mode and next_mode == "" and not round_over:
+			# 연습장은 전용 맵이라 처음 화면(고른 맵이 뒤에 보인다)에서 고르면 새로 불러온다
+			if choice == mode and next_mode == "" and not round_over and choice != "practice":
 				# 처음 켠 화면에서 지금 모드를 고른 경우: 그대로 시작
 				next_mode = mode
 				hud.hide_menu()
