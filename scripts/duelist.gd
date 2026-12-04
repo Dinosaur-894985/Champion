@@ -90,6 +90,7 @@ var stats := {}   # 점검용 기록: 받은 공격 결과, 한 행동 횟수
 ## 벽을 못 타면 계단과 경사로로만 올라간다.
 var traits := {"wall_climb": true}
 var arena: Arena                # 길찾기 (없으면 곧장 다가간다)
+var squad: SquadDirector = null # 1대2·1대3: 공격 차례를 나눠 주는 곳 (없으면 혼자 싸운다)
 ## 이 AI 의 캐릭터 (능력치, 특수 스킬). 플레이어와 같은 규칙. 씬에 넣기 전에 정한다.
 var build: CharacterBuild
 var skills: SkillKit
@@ -455,6 +456,13 @@ func _think() -> void:
 	if tutor:
 		_tutor_think()
 		return
+	if squad and not squad.may_attack(self):
+		# 여럿이 싸울 때 내 차례가 아니면: 떨어져서 자리를 잡고 기다린다 (_neutral_update)
+		_combo_left = 0
+		_grab_wait = 0.0
+		sm.go("circle")
+		_think_t = randf_range(0.25, 0.45)
+		return
 	if _fooled():
 		# 분신을 진짜로 안다: 다가가서 벤다
 		if _dist < float(_mv("slash1").reach) + 0.1:
@@ -758,6 +766,9 @@ func _neutral_update(delta: float) -> void:
 		_think()
 		if state not in ["approach", "circle"]:
 			return
+	if squad and not squad.may_attack(self) and not tutor:
+		_squad_wait_move()
+		return
 	if _needs_nav():
 		_move = _nav_move(delta)
 		return
@@ -785,6 +796,24 @@ func _neutral_update(delta: float) -> void:
 		if stamina < 22.0:
 			keep = (_dist - 4.0) * 1.5   # 숨 고르는 중엔 멀찍이
 		_move = side * _strafe_dir * STRAFE_SPEED * build.speed_mult() * skills.speed_mult() + _dir * keep
+	if squad:
+		_move += squad.separation(self)
+	_move = _edge_guard(_move)
+
+
+## 여럿이 싸울 때 차례를 기다리는 움직임: 정해진 자리로 가서, 도착하면 살짝 좌우로 흔들며 노려본다
+func _squad_wait_move() -> void:
+	_path.clear()
+	var to := squad.wait_point(self) - global_position
+	to.y = 0
+	var l := to.length()
+	if l > 0.6:
+		var spd := _speed() if l < 4.0 else maxf(_speed(), RUN_SPEED * 0.8 * build.speed_mult())
+		_move = to / l * minf(spd, l * 2.5)
+	else:
+		var side := Vector3(-_dir.z, 0, _dir.x)
+		_move = side * _strafe_dir * STRAFE_SPEED * 0.35 * build.speed_mult()
+	_move += squad.separation(self)
 	_move = _edge_guard(_move)
 
 

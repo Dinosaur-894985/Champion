@@ -699,6 +699,7 @@ func show_menu(kind: String) -> void:
 			_menu_sub.text = "AI 도 나와 같은 규칙(점수 %d점, 스킬 2개)으로 만들어져요" % CharacterBuild.POINTS
 			_add_character_row()
 			_add_difficulty_row()
+			_add_squad_row()
 			_add_rounds_row()
 			_add_arena_row()
 			_add_button("랜덤 상대", "vs_random", true)
@@ -758,6 +759,16 @@ func _add_rounds_row() -> void:
 	for n in [1, 2, 3]:
 		items.append([Game.ROUND_NAMES[n], "wins_%d" % n, str(n)])
 	_choice_row("경기", items, str(Game.wins_needed()), 128)
+
+
+## 상대 고르기 화면: AI 몇 명과 싸울까 (1대1 / 1대2 / 1대3)
+func _add_squad_row() -> void:
+	var items := []
+	for n in [1, 2, 3]:
+		items.append([Game.SQUAD_NAMES[n], "squad_%d" % n, str(n)])
+	_choice_row("인원", items, str(Game.squad_count()), 128)
+	if Game.squad_count() > 1:
+		_add_note("한 번에 한 명씩 번갈아 덤벼요 (머리 위 붉은 표시) · 한 명 쓰러뜨릴 때마다 체력 회복")
 
 
 ## 친구와 대결: 코드 넣는 칸 + 들어가기
@@ -846,9 +857,10 @@ func match_line() -> String:
 		if need <= 1:
 			return head + "  ·  단판"
 		return head + "  ·  %s  ·  %d 라운드  ·  %d : %d" % [Game.ROUND_NAMES[need], Game.match_round, Game.match_wins[0], Game.match_wins[1]]
+	var head2 := "AI와 대결 중" if Game.squad_count() <= 1 else "AI와 대결 중 (%s)" % Game.SQUAD_NAMES[Game.squad_count()]
 	if need <= 1:
-		return "AI와 대결 중  ·  단판"
-	return "AI와 대결 중  ·  %s  ·  %d 라운드  ·  %d : %d" % [Game.ROUND_NAMES[need], Game.match_round, Game.match_wins[0], Game.match_wins[1]]
+		return head2 + "  ·  단판"
+	return head2 + "  ·  %s  ·  %d 라운드  ·  %d : %d" % [Game.ROUND_NAMES[need], Game.match_round, Game.match_wins[0], Game.match_wins[1]]
 
 
 func _score_text() -> String:
@@ -963,6 +975,8 @@ func _add_result_panel(won: bool) -> void:
 			parts.push_front("%s  %s" % [_player.build.name, Records.line(rec.char)])
 		if won and int(rec.streak) >= 2:
 			parts.append("%d연승!" % rec.streak)
+		if int(rec.get("squad", 1)) > 1:
+			parts.append("%s 전적  %s" % [Game.SQUAD_NAMES.get(int(rec.squad), ""), Records.line(rec.squad_rec)])
 		if won and rec.new_fastest:
 			parts.append("가장 빨리 이겼어요! %s" % Records.clock(float(rec.fastest)))
 		var l := Label.new()
@@ -1019,6 +1033,9 @@ func _add_records() -> void:
 		if fast > 0.0:
 			name += "  (최단 %s)" % Records.clock(fast)
 		_record_row(grid, name, r.diffs.get(d, [0, 0]))
+	for n in [2, 3]:
+		if r.squads.has(str(n)):
+			_record_row(grid, Game.SQUAD_NAMES[n], r.squads[str(n)])
 	# 특수 스킬: 들고 싸운 판이 많은 것부터 6개까지
 	var played: Array = []
 	for sk in r.skills:
@@ -1345,7 +1362,56 @@ func set_enemy(b: CharacterBuild) -> void:
 func set_opponent(d: Duelist) -> void:
 	_dir_ind.opponent = d
 	_enemy_gauge.set_value_now(0, 100)
-	d.gauge_changed.connect(func(v, m): _enemy_gauge.set_value(v, m))
+	focus = d
+	d.gauge_changed.connect(_on_focus_gauge.bind(d))
+
+
+func _on_focus_gauge(v: float, m: float, d: Duelist) -> void:
+	if d == focus:
+		_enemy_gauge.set_value(v, m)
+
+
+# ---------------- 1대2 · 1대3 ----------------
+
+## 위 큰 체력 막대가 보여 주는 상대 (여럿이면 조준점 가까운 상대로 바뀐다)
+var focus: Duelist
+var _squad_strip: SquadStrip
+
+
+## 여럿과 싸울 때: 상대마다 작은 카드와 화면 밖 공격 화살표 (scripts/ui/squad_strip.gd)
+func set_squad(list: Array, squad: SquadDirector) -> void:
+	_squad_strip = SquadStrip.new()
+	_squad_strip.members = list
+	_squad_strip.squad = squad
+	_squad_strip.focus = focus
+	_squad_strip.camera = _player.camera if _player else null
+	_fight.add_child(_squad_strip)
+	_fight.move_child(_squad_strip, 0)
+	_enemy_title = "AI %d명" % list.size()
+	_board.foe = _enemy_title
+	_board.queue_redraw()
+	for d in list:
+		if d != focus:
+			d.gauge_changed.connect(_on_focus_gauge.bind(d))
+
+
+## 큰 체력 막대·기력·필살기 게이지를 이 상대로 바꾼다
+func set_focus(d: Duelist) -> void:
+	focus = d
+	set_enemy(d.build)
+	_enemy_bar.set_value_now(d.hp, d.max_hp)
+	_enemy_stamina.set_value_now(d.stamina, d.max_stamina)
+	_enemy_gauge.set_value_now(d.gauge, Weapons.GAUGE_MAX)
+	if _squad_strip:
+		_squad_strip.focus = d
+		_enemy_title = "AI %d명" % _squad_strip.members.size()
+		_board.foe = _enemy_title
+		_board.queue_redraw()
+
+
+## 조준점 둘레 방향 표시가 따라갈 상대 (여럿이면 지금 공격 차례인 상대)
+func set_dir_source(d: Duelist) -> void:
+	_dir_ind.opponent = d
 
 
 ## 내 캐릭터: 스킬 칸을 채운다
