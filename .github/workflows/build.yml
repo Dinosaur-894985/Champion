@@ -48,11 +48,6 @@ jobs:
           godot --headless --fixed-fps 60 -s res://tests/smoke_test.gd 2>&1 | grep -vE 'Parameter "m" is null|mesh_get_surface_count' | tee smoke.log
           grep -q "SMOKE => OK" smoke.log
 
-      - name: 자동 점검 (C 노을 숲 맵)
-        run: |
-          godot --headless --fixed-fps 60 -s res://tests/smoke_test.gd -- map=c 2>&1 | grep -vE 'Parameter "m" is null|mesh_get_surface_count' | tee smoke_c_full.log
-          grep -q "SMOKE => OK" smoke_c_full.log
-
       - name: 자동 점검 (판 바꾸기)
         run: |
           for M in "a 11" "b 23" "c 37" "d 41"; do
