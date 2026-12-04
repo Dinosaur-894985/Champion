@@ -1,7 +1,7 @@
 class_name VerticalKit
 extends RefCounted
 ## 높이와 관련된 공통 규칙. 플레이어와 AI 가 똑같이 쓴다.
-##   - 밀려 떨어지기: 맞거나 던져진 직후 높은 곳에서 떨어지면 떨어진 높이만큼 피해 + 넘어짐
+##   - 낙하 피해는 없다 (2026-12-04 사용자 요청): 높은 곳에서 떨어져도, 밀려 떨어져도 체력이 깎이지 않는다
 ##   - 낭떠러지: 경기장 밖(아래 허공)으로 떨어지면 큰 피해를 입고 안전한 곳에서 다시 시작
 ##   - 날려 보내기: 강한 공격에 맞으면 공중으로 붕 떠서 밀려난다 (낭떠러지로 밀어 떨어뜨릴 수 있다)
 ##   - 난간 잡기: 떨어지다 눈앞에 난간이 있으면 매달린다
@@ -10,12 +10,8 @@ extends RefCounted
 
 const VOID_Y := -6.0               # 이보다 아래로 떨어지면 낭떠러지
 const VOID_DAMAGE := 0.3           # 낭떠러지에 떨어지면 최대 체력의 30%
-const KNOCK_TIME := 1.3            # 날려진 뒤 이 시간 안에 떨어지면 '밀려 떨어진 것'
-const FLINCH_KNOCK_TIME := 0.6     # 가볍게 맞고 비틀거리다 떨어져도 조금
-const FALL_SAFE := 2.4             # 이 높이까지는 괜찮다
-const FALL_DMG_PER_M := 4.0
-const FALL_DMG_MIN := 6
-const FALL_DMG_MAX := 28
+const KNOCK_TIME := 1.3            # 날려진 뒤 이 시간 동안은 '날려진 상태'
+const FLINCH_KNOCK_TIME := 0.6     # 가볍게 맞고 비틀거릴 때
 
 ## 날려 보내는 공격: [수평 힘, 위로 뜨는 힘]
 const LAUNCH := {
@@ -29,7 +25,7 @@ const LAUNCH := {
 
 ## 높은 곳에 생기는 아이템
 const PICKUPS := {
-	"heal": {"name": "회복", "color": Color(0.35, 0.95, 0.5), "amount": 25},
+	"heal": {"name": "회복", "color": Color(0.35, 0.95, 0.5), "amount": 38},   # 체력 1.5배에 맞춤 (25 × 1.5)
 	"energy": {"name": "기력", "color": Color(0.4, 0.75, 1.0)},
 	"power": {"name": "힘", "color": Color(1.0, 0.55, 0.2), "time": 10.0, "damage": 1.3, "launch": 1.4},
 }
@@ -53,7 +49,7 @@ func _init(owner: CharacterBody3D) -> void:
 	_ray.collision_mask = 1
 
 
-## 매 프레임 (move_and_slide 다음). 돌려주는 값: 0 아무 일 없음, -1 낭떠러지, 그 밖에는 떨어져서 입은 피해
+## 매 프레임 (move_and_slide 다음). 돌려주는 값: 0 아무 일 없음, -1 낭떠러지 (낙하 피해는 없다)
 func tick(delta: float, on_floor: bool) -> int:
 	knocked = maxf(knocked - delta, 0.0)
 	power_left = maxf(power_left - delta, 0.0)
@@ -61,15 +57,10 @@ func tick(delta: float, on_floor: bool) -> int:
 	if y < VOID_Y:
 		return -1
 	if on_floor:
-		var dmg := 0
-		if _airborne and _knocked_in_air:
-			var h := _peak - y
-			if h > FALL_SAFE:
-				dmg = clampi(int((h - FALL_SAFE) * FALL_DMG_PER_M) + FALL_DMG_MIN, FALL_DMG_MIN, FALL_DMG_MAX)
 		_airborne = false
 		_knocked_in_air = false
 		_peak = y
-		return dmg
+		return 0
 	if not _airborne:
 		_airborne = true
 		_peak = y

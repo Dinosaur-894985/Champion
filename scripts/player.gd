@@ -601,11 +601,14 @@ func _throw_shuriken(count: int, spread_deg: float, speed: float, homing: float,
 	var right := camera.global_transform.basis.x
 	var from := camera.global_position + fwd * 0.45 + right * 0.12 - camera.global_transform.basis.y * 0.08
 	var aim: Node3D = null
+	var shot := str(Weapons.get_weapon(weapon).get("shot", ""))
+	# 마력 구슬은 조금 빗겨 쏴도 상대를 잡아 따라간다 (다른 던지기는 16도 안)
+	var cone := 30.0 if shot == "orb" else 16.0
+	var reach := 38.0 if shot == "orb" else 32.0
 	if opponent and is_instance_valid(opponent) and not opponent.get("dead"):
 		var to := opponent.global_position + Vector3.UP * 1.15 - camera.global_position
-		if to.length() < 32.0 and fwd.dot(to.normalized()) > cos(deg_to_rad(16.0)):
+		if to.length() < reach and fwd.dot(to.normalized()) > cos(deg_to_rad(cone)):
 			aim = opponent
-	var shot := str(Weapons.get_weapon(weapon).get("shot", ""))
 	if shot != "":
 		info = info.duplicate()
 		info.shot = shot
@@ -2372,6 +2375,7 @@ var _barrier: MeshInstance3D       # 반사 방벽 (화면 앞)
 var _barrier_flash := 0.0
 var _sprint_fx := 0.0
 var rewind_run: RewindRun = null   # 되감는 중
+var _rw_weapon: LooseWeapon = null # 되감는 동안 손에서 떨어져 끌려오는 무기
 var _rw_spin := 0.0
 var _screen: ColorRect             # 1인칭 화면 효과 (skill_screen.gdshader)
 var _scr := {"rewind": 0.0, "slow": 0.0, "mark": 0.0, "cloak": 0.0, "sprint": 0.0, "blink": 0.0, "haste": 0.0, "iron": 0.0}
@@ -2469,7 +2473,7 @@ func _do_time_slow() -> void:
 	camera.fov -= 6.0
 
 
-## 되감기: 2.5초 전 자리로 지나온 길을 거꾸로 짧게 감아 돌아가고, 그동안 잃은 체력의 절반을 되찾는다.
+## 되감기: 3초 전 자리로 지나온 길을 거꾸로 2초 동안 감아 돌아가고, 그동안 잃은 체력의 절반을 되찾는다.
 ## 감는 동안(travel 초)은 맞지 않고 조종할 수 없다. 체력도 감는 동안 조금씩 차오른다.
 func _do_rewind() -> void:
 	var pt := skills.rewind_point()
@@ -2489,6 +2493,9 @@ func _do_rewind() -> void:
 	combat_event.emit("되감기!" + ("  체력 +%d" % heal if heal > 0 else ""), SkillFx.C_REWIND)
 	_play("rewind")
 	camera.fov -= 8.0
+	# 무기가 손에서 떨어져 그 자리에 남았다가, 감기는 시간에 끌려 손으로 돌아온다
+	_rw_weapon = LooseWeapon.drop(get_parent(), _fp_weapon_nodes(), rewind_run.time,
+			-camera.global_basis.z * 0.6)
 
 
 func _rewind_step(delta: float) -> void:
@@ -2511,6 +2518,9 @@ func _rewind_step(delta: float) -> void:
 	_update_arms(delta)
 	if done or dead:
 		rewind_run = null
+		if is_instance_valid(_rw_weapon):
+			_rw_weapon.finish()
+		_rw_weapon = null
 		skills.clear_history()
 		_iframes = maxf(_iframes, 0.2)
 		_roll = 0.0
@@ -2519,6 +2529,21 @@ func _rewind_step(delta: float) -> void:
 		Fx.sparks(get_parent(), global_position + Vector3.UP, Vector3.UP, 26, SkillFx.C_REWIND)
 		SkillFx.ring(get_parent(), global_position + Vector3.UP * 0.05, SkillFx.C_REWIND2, 1.8, 0.4)
 		_play("rewind_end")
+
+
+## 1인칭 화면에 보이는 손에 든 무기 노드들 (맨몸은 없음)
+func _fp_weapon_nodes() -> Array:
+	var out: Array = []
+	if weapon == "fists" or _weapon_pivot == null or _blade_tip == null:
+		return out
+	var n: Node = _blade_tip
+	while n != null and n.get_parent() != _weapon_pivot:
+		n = n.get_parent()
+	if n is Node3D:
+		out.append(n)
+	if weapon in ["daggers", "shuriken"] and _left_pivot != null and _left_pivot.get_child_count() > 0:
+		out.append(_left_pivot.get_child(0))
+	return out
 
 
 ## 1인칭 화면 효과 값을 부드럽게 바꾼다
@@ -2651,12 +2676,49 @@ func _grapple_aim(max_range := -1.0) -> Dictionary:
 	var to := from - camera.global_transform.basis.z * (float(CharacterBuild.SKILLS.grapple.range) if max_range <= 0.0 else max_range)
 	var q := PhysicsRayQueryParameters3D.create(from, to, 1 | 2, [get_rid()])
 	var hit := get_world_3d().direct_space_state.intersect_ray(q)
+	# 작은 기둥·조형물처럼 가는 것은 조준이 살짝 빗나가도 잡아 준다 (조준선 둘레를 굵게 한 번 더 훑는다)
+	var near := _grapple_assist(from, to, hit)
+	if not near.is_empty():
+		hit = near
 	if hit.is_empty():
 		return {}
 	var body: Node3D = hit.collider if hit.collider is Duelist else null
 	if (hit.position as Vector3).distance_to(from) < 2.5:
 		return {}
 	return {"point": hit.position, "body": body, "normal": hit.normal, "rid": hit.rid}
+
+
+## 조준선을 반지름 GRAPPLE_ASSIST 의 공으로 훑어, 조준선이 맞은 곳보다 앞에 있는 가는 물건을 찾는다
+const GRAPPLE_ASSIST := 0.45
+func _grapple_assist(from: Vector3, to: Vector3, hit: Dictionary) -> Dictionary:
+	var space := get_world_3d().direct_space_state
+	var end := to if hit.is_empty() else (hit.position as Vector3)
+	var sh := SphereShape3D.new()
+	sh.radius = GRAPPLE_ASSIST
+	var sq := PhysicsShapeQueryParameters3D.new()
+	sq.shape = sh
+	sq.collision_mask = 1
+	sq.exclude = [get_rid()]
+	var dir := (end - from).normalized()
+	var start := from + dir * 2.0
+	sq.transform = Transform3D(Basis.IDENTITY, start)
+	sq.motion = end - start
+	var frac := space.cast_motion(sq)
+	if frac.size() < 2 or frac[1] >= 0.999:
+		return {}
+	sq.transform = Transform3D(Basis.IDENTITY, start + sq.motion * frac[1])
+	sq.motion = Vector3.ZERO
+	var info := space.get_rest_info(sq)
+	if info.is_empty():
+		return {}
+	var pt: Vector3 = info.point
+	# 바닥이나 넓은 벽을 스친 것은 빼고, 조준선 쪽으로 튀어나온 것만 (조준선이 맞은 곳보다 확실히 앞)
+	if not hit.is_empty() and pt.distance_to(from) > (hit.position as Vector3).distance_to(from) - 1.0:
+		return {}
+	var n: Vector3 = info.normal
+	if n.y > 0.7 and hit.is_empty():
+		return {}
+	return {"position": pt, "normal": n, "rid": info.rid, "collider": instance_from_id(info.collider_id)}
 
 
 func _grapple_target() -> Vector3:
@@ -2669,9 +2731,11 @@ func _grapple_target() -> Vector3:
 ## 방향키로 밀어 흔들고, 점프나 스킬 키를 한 번 더 누르면 줄을 놓고 그 빠르기 그대로 날아간다.
 const SWING_MIN_UP := 2.2        # 걸린 곳이 이만큼 높아야 그네 (낮으면 예전처럼 끌려간다)
 const SWING_STEER := 11.0        # 방향키로 미는 힘
-const SWING_REEL := 2.6          # 줄을 조금씩 감아 올라간다 (초당 m)
-const SWING_PULL := 9.0          # 걸자마자 잠깐(SWING_PULL_T) 세게 감아 몸을 띄운다
-const SWING_PULL_T := 0.4
+## 2026-12-04: 줄은 걸린 순간부터 점점 짧아진다 (감는 빠르기가 시간이 갈수록 빨라져 휘며 끌려 들어간다)
+const SWING_REEL := 4.0          # 걸자마자 감는 빠르기 (초당 m)
+const SWING_REEL_ACCEL := 8.0    # 1초마다 이만큼 더 빨리 감는다
+const SWING_REEL_MAX := 14.0
+const SWING_MIN_LEN := 2.2       # 이만큼 짧아지면 걸린 곳 위로 올라서며 놓는다
 const SWING_MAX := 3.2           # 가장 오래 매달려 있는 시간
 const SWING_TOP_SPEED := 24.0
 var _swing := false
@@ -2684,6 +2748,14 @@ const ORBIT_MAX_TURN := deg_to_rad(200.0)
 const ORBIT_MAX_T := 1.8
 const ORBIT_GAIN := 4.0                     # 도는 동안 조금씩 빨라진다 (초당)
 const ORBIT_TOP := 20.0
+const ORBIT_REEL := 1.5                     # 기둥 돌기: 줄이 걸린 순간부터 감긴다 (초당 m)
+const ORBIT_REEL_ACCEL := 3.5               # 점점 빨리 감겨 기둥 쪽으로 휘감겨 든다
+## 땅·낮은 곳에 걸기: 낮은 곳(허리 아래, 위를 보는 면)에 걸면 달리던 중엔 그 점을 축으로 휘어 돌고,
+## 멈춰 있거나 정면이면 땅을 미끄러지듯 끌려가 그 빠르기로 앞으로 튕겨 나간다
+const GROUND_MAX_UP := 1.2                  # 걸린 곳이 발보다 이만큼 아래·위 사이면 '낮은 곳'
+const GROUND_PULL := 20.0
+const GROUND_FLING := 0.7                   # 끝에 닿을 때 빠르기를 이만큼 남겨 튕겨 나간다
+var _ground := false
 var _orbit := false
 var _orbit_c := Vector3.ZERO     # 기둥 가운데 (걸린 높이)
 var _orbit_pr := 0.0             # 기둥 반지름 (어림)
@@ -2707,6 +2779,8 @@ func _grapple_enter(d: Dictionary) -> void:
 	var n: Vector3 = d.get("normal", Vector3.UP)
 	_swing = not _hooking and _grap_body == null and _grap_point.y - global_position.y > SWING_MIN_UP \
 			and (n.y < -0.3 or (not is_on_floor() and _coyote <= 0.0 and n.y < 0.5 and head.rotation.x > deg_to_rad(30.0)))
+	_ground = not _hooking and _grap_body == null and not _swing and n.y > 0.6 \
+			and _grap_point.y < global_position.y + GROUND_MAX_UP
 	_orbit = not _swing and _orbit_start(d)
 	if _swing:
 		var to := _grap_point - (global_position + Vector3.UP * 1.0)
@@ -2727,14 +2801,27 @@ func _orbit_start(d: Dictionary) -> bool:
 	if _hooking or _grap_body != null:
 		return false
 	var n: Vector3 = d.get("normal", Vector3.UP)
-	if absf(n.y) > 0.5:
-		return false   # 지붕 위·밑면은 기둥 옆면이 아니다
+	if absf(n.y) > 0.5 and not _ground:
+		return false   # 높은 지붕 위·밑면은 기둥 옆면이 아니다 (낮은 땅은 그 점을 축으로 돈다)
 	var v := Vector3(velocity.x, 0, velocity.z)
 	var spd := v.length()
 	var to := _grap_point - global_position
 	to.y = 0.0
 	if spd < ORBIT_MIN_SPEED or to.length() < 1.5 or v.angle_to(to) < ORBIT_MIN_SIDE:
 		return false
+	if _ground:
+		# 땅에 박힌 말뚝처럼 걸린 점이 곧 축이다
+		_orbit_c = _grap_point
+		_orbit_pr = 0.0
+		var rad0 := global_position - _orbit_c
+		rad0.y = 0.0
+		_orbit_r = maxf(rad0.length(), 1.2)
+		_orbit_dir = signf(rad0.cross(v).y)
+		if _orbit_dir == 0.0:
+			_orbit_dir = 1.0
+		_orbit_spd = maxf(spd, 8.0)
+		_orbit_turn = 0.0
+		return true
 	# 기둥 가운데 어림: 걸린 면 반대편(4m 안)에서 되쏘아 뒷면을 찾는다. 못 찾으면 넓은 벽이라 걸린 곳을 축으로 돈다
 	var nf := Vector3(n.x, 0, n.z).normalized()
 	_orbit_c = _grap_point
@@ -2777,7 +2864,8 @@ func _orbit_update(delta: float) -> void:
 	var out := rad / r
 	_orbit_spd = minf(_orbit_spd + ORBIT_GAIN * delta, ORBIT_TOP)
 	# 줄은 저절로 감겨 늘 팽팽하다: 다가가는 동안은 가던 대로 가고, 가장 가까워진 뒤부터 줄이 몸을 붙잡아 휘어 돈다
-	_orbit_r = maxf(minf(_orbit_r - 1.2 * delta, r), _orbit_pr * 1.42 + 0.7)   # 네모 기둥 모서리에 닿지 않게
+	var reel := ORBIT_REEL + ORBIT_REEL_ACCEL * sm.time
+	_orbit_r = maxf(minf(_orbit_r - reel * delta, r), _orbit_pr * 1.42 + (0.7 if not _ground else 1.2))   # 네모 기둥 모서리에 닿지 않게
 	# 줄은 밧줄이라 느슨할 땐 가던 대로 곧장 가고, 팽팽해지면 바깥으로 나가는 빠르기만 없애 기둥을 휘어 돈다
 	var old := Vector3(velocity.x, 0, velocity.z)
 	var v := old.normalized() * _orbit_spd if old.length() > 0.1 else Vector3.UP.cross(out) * _orbit_dir * _orbit_spd
@@ -2831,7 +2919,9 @@ func _swing_update(delta: float) -> void:
 	var input := Input.get_vector("move_left", "move_right", "move_forward", "move_back") if controls_enabled else Vector2.ZERO
 	var push := transform.basis * Vector3(input.x, 0, input.y)
 	velocity += push * SWING_STEER * delta
-	_swing_len = maxf(_swing_len - (SWING_PULL if sm.time < SWING_PULL_T else SWING_REEL) * delta, 2.5)
+	# 줄은 걸린 순간부터 점점 짧아진다 (처음엔 살살, 갈수록 빨리 감긴다)
+	var reel := minf(SWING_REEL + SWING_REEL_ACCEL * sm.time, SWING_REEL_MAX)
+	_swing_len = maxf(_swing_len - reel * delta, SWING_MIN_LEN)
 	# 줄 길이 지키기: 다음 자리가 줄보다 멀면 바깥으로 나가는 빠르기를 없앤다
 	var body := global_position + Vector3.UP * 1.0
 	var nxt := body + velocity * delta
@@ -2849,6 +2939,11 @@ func _swing_update(delta: float) -> void:
 	var landed := is_on_floor() and sm.time > 0.35
 	if (_can_act() and Input.is_action_just_pressed("jump")):
 		_swing_release(true)
+	elif _swing_len <= SWING_MIN_LEN + 0.01 and body.distance_to(anchor) < SWING_MIN_LEN + 0.6:
+		# 다 감겼다: 걸린 곳 쪽으로 살짝 튀어 올라 그 위(다리·들보 위)로 올라설 수 있게 놓는다
+		var flat := Vector3(anchor.x - body.x, 0, anchor.z - body.z).normalized()
+		velocity = Vector3(velocity.x, 0, velocity.z) * 0.6 + flat * 3.0 + Vector3.UP * 6.0
+		_swing_release(false)
 	elif above or sm.time > SWING_MAX:
 		_swing_release(false)
 	elif landed or (sm.time > 0.3 and get_real_velocity().length() < 1.0):
@@ -2862,6 +2957,9 @@ func _grapple_update(_delta: float) -> void:
 		return
 	if _swing:
 		_swing_update(_delta)
+		return
+	if _ground:
+		_ground_update(_delta)
 		return
 	var target := _grapple_target()
 	var to := target - (global_position + Vector3.UP * 1.0)
@@ -2883,10 +2981,34 @@ func _grapple_update(_delta: float) -> void:
 	velocity = to / dist * spd
 
 
+## 땅에 건 줄: 땅을 미끄러지듯 걸린 곳으로 끌려가고 (줄이 점점 짧아진다), 닿으면 그 빠르기로 앞으로 튕겨 나간다
+func _ground_update(delta: float) -> void:
+	var to := _grap_point - global_position
+	to.y = 0.0
+	var dist := to.length()
+	var spd := minf(GROUND_PULL * (0.55 + sm.time * 1.6), GROUND_PULL)   # 처음엔 살살, 점점 세게
+	var flat := to / dist if dist > 0.01 else -transform.basis.z
+	var passed := Vector3(velocity.x, 0, velocity.z).dot(flat) < -0.5 and sm.time > 0.1
+	var stalled := sm.time > 0.3 and get_real_velocity().length() < 2.0
+	if dist < 1.0 or passed or stalled or sm.time > 1.4 or (_can_act() and Input.is_action_just_pressed("jump")):
+		var keep := Vector3(velocity.x, 0, velocity.z) * GROUND_FLING
+		velocity = keep + Vector3.UP * 4.0
+		_flying = keep.length() > 6.0
+		_fly_grace = 0.25
+		sm.go("free")
+		return
+	# 바닥을 따라 끌려간다 (턱이 있으면 살짝 뜬다)
+	var vy := velocity.y - _gravity * delta
+	if is_on_floor():
+		vy = maxf(vy, -1.0)
+	velocity = Vector3(flat.x * spd, vy, flat.z * spd)
+
+
 func _grapple_exit() -> void:
 	_rope.visible = false
 	_swing = false
 	_orbit = false
+	_ground = false
 	if _hooking and is_instance_valid(_chain_fx):
 		_chain_fx.release()
 	_hooking = false
@@ -3212,7 +3334,7 @@ func _zip_exit() -> void:
 
 # --- 밀려 떨어지기, 낭떠러지 ---
 
-## 강한 공격이나 던지기로 날려 보낸다 (다른 기술도 이 함수를 쓰면 낙하 피해가 따라온다)
+## 강한 공격이나 던지기로 날려 보낸다
 func apply_knockback(vec: Vector3) -> void:
 	velocity.x = vec.x
 	velocity.z = vec.z
@@ -3244,11 +3366,6 @@ func _vertical_tick(delta: float) -> void:
 	var f := vkit.tick(delta, is_on_floor())
 	if f == -1:
 		_fall_into_void()
-	elif f > 0 and not dead:
-		_take_damage(f, Vector3.ZERO)
-		combat_event.emit("추락! -%d" % f, Color(1.0, 0.5, 0.3))
-		if not dead:
-			_react("knockdown", Vector3.ZERO)
 
 
 func _fall_into_void() -> void:

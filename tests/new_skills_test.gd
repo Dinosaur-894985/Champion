@@ -4,16 +4,19 @@ extends SceneTree
 ##  2) AI 분신: 내가 AI 분신을 베면 내가 휘청이고 분신이 깨진다
 ##  3) 시간 감속: AI 의 이동·공격이 3초 동안 느려졌다 돌아온다. AI 가 쏜 것도 느리게 난다
 ##  4) 반사 방벽: 날아온 화살이 AI 에게 되돌아가 맞는다. 칼은 한 번 막고 방벽이 깨진다
-##  5) 되감기: 2초 전 자리로 돌아가고 잃은 체력의 절반을 되찾는다
+##  5) 되감기: 3초 전 자리로 2초 동안 감겨 돌아가고 (무기는 손에서 떨어졌다 끌려온다) 잃은 체력의 절반을 되찾는다
 ##  6) 표식: 붙인 상대가 벽 너머로 보이고(xray), 다음 한 방이 35% 세다. 한 번 쓰면 사라진다
 ##  7) 질주 모드: 켜면 30% 빠르다. 스스로 끄면 1초 느려짐, 켠 채 맞으면 1.5배 피해 + 크게 느려짐 + 5초 쿨타임
 ##  8~11) AI 가 새 스킬을 스스로 쓴다 (표식·질주, 시간 감속·되감기, 분신, 반사)
 ##  12) 갈고리 그네: 머리 위 높은 곳에 걸면 줄 길이를 지키며 앞으로 휙 날아가고, 한 번 더 누르면 빠르기 그대로 놓는다
 ##  13) 기둥 돌기: 달리다 옆 기둥에 걸면 끌려가지 않고 빠르기를 지킨 채 기둥을 휘어 돌고, 돌고 난 쪽으로 날아간다
+##  14) 땅에 걸기: 서서 앞 땅에 걸면 미끄러지듯 끌려가 튕겨 나가고, 달리며 옆 땅에 걸면 그 점을 축으로 휘어 돈다
+##  15) 가는 기둥: 조준이 살짝 빗나가도 가는 기둥(조형물)에 걸린다
+##  16) 낙하 피해 없음: 날려져 높은 곳에서 떨어져도 체력이 그대로
 ## 실행: godot --headless --fixed-fps 60 -s res://tests/new_skills_test.gd
 
 const GAME := preload("res://scenes/main.tscn")
-const PARTS := 13
+const PARTS := 16
 
 var _game: Node
 var _f := 0
@@ -47,6 +50,7 @@ func _setup_for(part: int) -> Array:
 		11: return [["wall"], ["reflect"], "sword"]
 		12: return [["grapple"], ["wall"], "sword"]
 		13: return [["grapple"], ["wall"], "sword"]
+		14, 15: return [["grapple"], ["wall"], "sword"]
 	return [[], [], "sword"]
 
 
@@ -133,6 +137,9 @@ func _process(_delta: float) -> bool:
 		8, 9, 10, 11: _ai_uses(p, ai)
 		12: _swing(p, ai)
 		13: _orbit(p, ai)
+		14: _ground_grapple(p, ai)
+		15: _thin_post(p, ai)
+		16: _no_fall_damage(p, ai)
 	return false
 
 
@@ -254,12 +261,19 @@ func _rewind(p: Player, ai: Duelist) -> void:
 		var hp0 := p.hp
 		p.receive_attack(_hit_info(30), ai)
 		_v.immune = p.hp == hp0
-	if _f == 225:
+		# 무기가 손에서 떨어져 끌려오는 중: 손의 진짜 무기는 숨고 복사본이 떠 있다
+		var w: Array = p._fp_weapon_nodes()
+		_v.dropped = not w.is_empty() and not (w[0] as Node3D).visible and is_instance_valid(p._rw_weapon)
+	if _f == 260:
+		_v.still = p.rewind_run != null   # 2초 동안 감는다: 아직 감는 중
+	if _f == 305:
 		_v.back = p.global_position.distance_to(_v.pos0)
-		_check("rewind", _v.used and _v.moving and _v.mid > 0.3 and _v.immune and p.rewind_run == null \
-				and _v.back < 0.8 and p.hp >= _v.hp_hit + 15 and p.hp <= 100,
-				"used=%s travel=%s mid=%.2f immune=%s dist_to_2.5s_ago=%.2f hp %d -> %d" % [
-					_v.used, _v.moving, _v.mid, _v.immune, _v.back, _v.hp_hit, p.hp])
+		var w: Array = p._fp_weapon_nodes()
+		var back_in_hand: bool = not w.is_empty() and (w[0] as Node3D).visible and p._rw_weapon == null
+		_check("rewind", _v.used and _v.moving and _v.mid > 0.3 and _v.immune and _v.still and p.rewind_run == null \
+				and _v.back < 0.8 and p.hp >= _v.hp_hit + 15 and p.hp <= 100 and _v.dropped and back_in_hand,
+				"used=%s travel=%s mid=%.2f immune=%s still=%s dist_to_3s_ago=%.2f hp %d -> %d dropped=%s back=%s" % [
+					_v.used, _v.moving, _v.mid, _v.immune, _v.still, _v.back, _v.hp_hit, p.hp, _v.dropped, back_in_hand])
 		_next()
 
 
@@ -418,6 +432,115 @@ func _orbit(p: Player, ai: Duelist) -> void:
 		_check("orbit", ok, "used=%s orbit=%s near=%.2f turn=%.0f min_spd=%.1f out_spd=%.1f out_ang=%.0f flying=%s" % [
 				_v.used, _v.orbit, _v.near, rad_to_deg(float(_v.get("turn", 0.0))), _v.min_spd,
 				float(_v.get("out_spd", 0.0)), float(_v.get("out_ang", 0.0)), _v.get("flying", false)])
+		_next()
+
+
+## 하늘 높이 시험용 바닥 (경기장 물건에 부딪히지 않게)
+func _sky_floor(size: Vector3) -> void:
+	var floor := CSGBox3D.new()
+	floor.size = size
+	floor.use_collision = true
+	floor.collision_layer = 1
+	_game.add_child(floor)
+	floor.global_position = Vector3(0, 59.5, -10.0)
+
+
+# 14) 땅에 걸기
+func _ground_grapple(p: Player, ai: Duelist) -> void:
+	if _f == 2:
+		_hold_ai(ai)
+		_place(p, ai, 20.0)
+		ai.global_position = Vector3(12, 0.1, 12)
+		_sky_floor(Vector3(40.0, 1.0, 60.0))
+		p.global_position = Vector3(0, 60.1, 10.0)
+	# 가) 서서 앞쪽 땅(약 9m)을 보고 건다
+	if _f == 8:
+		p.head.rotation.x = -atan2(1.6, 9.0)
+		_v.z0 = p.global_position.z
+		_v.used = p.use_skill("grapple")
+		_v.ground = p._ground and not p._orbit and not p._swing
+	if _f > 8 and _f < 100 and not _v.has("freed") and p.sm.state != "grapple":
+		_v.freed = _f
+		_v.out = Vector2(p.velocity.x, p.velocity.z).length()
+	if _f == 100:
+		_v.moved = _v.z0 - p.global_position.z
+		_check("ground_pull", _v.used and _v.ground and _v.moved > 6.0 and _v.has("freed") and float(_v.get("out", 0.0)) > 6.0,
+				"used=%s ground=%s moved=%.1f out_spd=%.1f" % [_v.used, _v.ground, _v.moved, float(_v.get("out", 0.0))])
+		# 나) 달리면서 오른쪽 앞 땅에 건다 → 그 점을 축으로 돈다
+		p.global_position = Vector3(0, 60.1, 14.0)
+		p.skills._cd["grapple"] = 0.0
+		p.stamina = p.max_stamina
+		p.rotation.y = atan2(-4.0, 7.0)   # 오른쪽 앞(+x, -z)을 본다
+		p.head.rotation.x = -atan2(1.6, 8.0)
+		p.velocity = Vector3(0, 0, -9.0)
+	if _f == 101:
+		p.velocity = Vector3(0, 0, -9.0)
+		_v.used2 = p.use_skill("grapple")
+		_v.orbit = p._orbit and p._ground
+		_v.r0 = p._orbit_r
+		_v.rmin = 99.0
+	if _f > 101 and p.sm.state == "grapple" and p._orbit:
+		_v.rmin = minf(_v.rmin, p._orbit_r)
+		_v.turn = p._orbit_turn
+	if _f == 220:
+		_check("ground_orbit", _v.used2 and _v.orbit and float(_v.get("turn", 0.0)) > deg_to_rad(120.0) and _v.rmin < _v.r0 - 1.0,
+				"used=%s orbit=%s r %.1f -> %.1f turn=%.0f" % [_v.used2, _v.orbit, _v.r0, _v.rmin, rad_to_deg(float(_v.get("turn", 0.0)))])
+		_next()
+
+
+# 15) 가는 기둥: 조준선이 기둥 옆 0.3m 를 지나가도 걸린다
+func _thin_post(p: Player, ai: Duelist) -> void:
+	var c := Vector3(0.0, 61.5, -2.0)
+	if _f == 2:
+		_hold_ai(ai)
+		_place(p, ai, 20.0)
+		ai.global_position = Vector3(12, 0.1, 12)
+		_sky_floor(Vector3(40.0, 1.0, 60.0))
+		var post := CSGCylinder3D.new()
+		post.radius = 0.15
+		post.height = 3.0
+		post.use_collision = true
+		post.collision_layer = 1
+		_game.add_child(post)
+		post.global_position = c
+		p.global_position = Vector3(0, 60.1, 10.0)
+	if _f == 8:
+		# 기둥 가운데에서 0.45m 옆(가장자리에서 0.3m)을 겨눈다
+		var eye := p.camera.global_position
+		var want := c + Vector3(0.45, 0.0, 0.0) - eye
+		p.rotation.y = atan2(-want.x, -want.z)
+		p.head.rotation.x = atan2(want.y, Vector2(want.x, want.z).length())
+	if _f == 10:
+		_v.used = p.use_skill("grapple")
+		_v.pt = p._grap_point
+		_v.state = p.sm.state
+	if _f == 60:
+		var off := Vector2(_v.pt.x - c.x, _v.pt.z - c.z).length()
+		var near := Vector2(p.global_position.x - c.x, p.global_position.z - c.z).length()
+		_check("thin_post", _v.used and off < 0.4 and near < 3.0,
+				"used=%s hook_off_axis=%.2f body_to_post=%.1f" % [_v.used, off, near])
+		_next()
+
+
+# 16) 낙하 피해 없음
+func _no_fall_damage(p: Player, ai: Duelist) -> void:
+	if _f == 2:
+		_hold_ai(ai)
+		_place(p, ai, 20.0)
+		ai.global_position = Vector3(12, 0.1, 12)
+		_sky_floor(Vector3(40.0, 1.0, 60.0))
+		p.max_hp = 100
+		p.hp = 100
+		ai.hp = 100
+		ai.max_hp = 100
+		p.global_position = Vector3(0, 72.0, 6.0)
+		ai.global_position = Vector3(6, 72.0, 6.0)
+	if _f == 3:
+		p.apply_knockback(Vector3(0, 2.0, 3.0))
+		ai.vkit.knock()
+	if _f == 120:
+		_check("no_fall_dmg", p.hp == 100 and ai.hp == 100 and p.is_on_floor(),
+				"me hp=%d ai hp=%d landed=%s" % [p.hp, ai.hp, p.is_on_floor()])
 		_next()
 
 
