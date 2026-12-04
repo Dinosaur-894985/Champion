@@ -45,6 +45,21 @@ const QUALITY := {
 }
 const QUALITY_ORDER := ["low", "medium", "high", "ultra"]
 
+## 화면 방식: 창 / 테두리 없는 전체 화면(다른 창으로 바로 넘어가기 좋음) / 전체 화면(가장 빠름)
+const WINDOW_MODES := {
+	"windowed": {"name": "창", "desc": "창 크기를 아래 해상도로 정해요"},
+	"borderless": {"name": "테두리 없는 전체 화면", "desc": "화면을 꽉 채우고, Alt+Tab 으로 다른 창에 바로 넘어가요"},
+	"fullscreen": {"name": "전체 화면", "desc": "화면을 꽉 채우고 게임만 그려요. 가장 빠를 수 있어요"},
+}
+const WINDOW_ORDER := ["windowed", "borderless", "fullscreen"]
+## 고를 수 있는 해상도 (모니터보다 큰 것은 목록에서 뺀다). Vector2i.ZERO = 기본
+const RESOLUTIONS := [Vector2i(1280, 720), Vector2i(1366, 768), Vector2i(1600, 900), Vector2i(1920, 1080),
+	Vector2i(2560, 1440), Vector2i(3840, 2160)]
+## 창 모드에서 해상도를 '모니터 크기' 로 두었을 때 쓸 창 크기
+const DEFAULT_WINDOW := Vector2i(1600, 900)
+## 최대 초당 화면 수 (0 = 제한 없음)
+const FPS_CAPS := [0, 60, 120, 144, 165, 240]
+
 const SENS_MIN := 0.2
 const SENS_MAX := 3.0
 const FOV_MIN := 65.0
@@ -57,7 +72,14 @@ static var invert_y := false
 ## 시야 넓이 (도). 달리기 등에서 넓어지는 효과는 이 값 위에 더해진다.
 static var fov := FOV_DEFAULT
 static var quality := "high"
-static var fullscreen := false
+## "windowed" / "borderless" / "fullscreen" (WINDOW_MODES)
+static var window_mode := "windowed"
+## 해상도. ZERO = 기본 (창: 1600×900, 전체 화면: 모니터 크기). 창 모드: 창 크기, 전체 화면: 3D 를 이 크기로 그려 늘린다 (낮으면 빠름)
+static var resolution := Vector2i.ZERO
+## 수직 동기화: 화면 찢어짐을 막는다 (켜면 모니터 주사율까지만 그린다)
+static var vsync := true
+## 최대 초당 화면 수 (0 = 제한 없음)
+static var max_fps := 0
 static var show_fps := false
 ## 휘두를 때 남는 빛 자취(검기). 끄면 자취 없이 칼만 보인다 (맞는 순간 멈춤은 그대로)
 static var trails := true
@@ -85,7 +107,16 @@ static func ensure_loaded() -> void:
 	fov = clampf(float(cfg.get_value("controls", "fov", FOV_DEFAULT)), FOV_MIN, FOV_MAX)
 	var q := str(cfg.get_value("graphics", "quality", "high"))
 	quality = q if QUALITY.has(q) else "high"
-	fullscreen = bool(cfg.get_value("graphics", "fullscreen", false))
+	var wm := str(cfg.get_value("display", "window_mode", ""))
+	if wm == "":
+		# 예전 설정 파일: 전체 화면 켜기/끄기 하나뿐이었다
+		wm = "borderless" if bool(cfg.get_value("graphics", "fullscreen", false)) else "windowed"
+	window_mode = wm if WINDOW_MODES.has(wm) else "windowed"
+	var res = cfg.get_value("display", "resolution", Vector2i.ZERO)
+	resolution = res if res is Vector2i and (res == Vector2i.ZERO or RESOLUTIONS.has(res)) else Vector2i.ZERO
+	vsync = bool(cfg.get_value("display", "vsync", true))
+	var cap := int(cfg.get_value("display", "max_fps", 0))
+	max_fps = cap if cap in FPS_CAPS else 0
 	show_fps = bool(cfg.get_value("graphics", "show_fps", false))
 	trails = bool(cfg.get_value("graphics", "trails", true))
 	view_motion = bool(cfg.get_value("graphics", "view_motion", true))
@@ -114,7 +145,12 @@ static func save() -> void:
 	cfg.set_value("controls", "fov", fov)
 	cfg.set_value("controls", "keys_version", KEYS_VERSION)
 	cfg.set_value("graphics", "quality", quality)
-	cfg.set_value("graphics", "fullscreen", fullscreen)
+	if cfg.has_section_key("graphics", "fullscreen"):
+		cfg.erase_section_key("graphics", "fullscreen")   # 예전 칸 (이제 display 칸의 window_mode)
+	cfg.set_value("display", "window_mode", window_mode)
+	cfg.set_value("display", "resolution", resolution)
+	cfg.set_value("display", "vsync", vsync)
+	cfg.set_value("display", "max_fps", max_fps)
 	cfg.set_value("graphics", "show_fps", show_fps)
 	cfg.set_value("graphics", "trails", trails)
 	cfg.set_value("graphics", "view_motion", view_motion)
@@ -321,9 +357,11 @@ static func apply_graphics() -> void:
 	var vp := tree.root
 	vp.msaa_3d = q.msaa
 	if not is_compat():
-		# 웹(호환 렌더러)은 해상도 낮추기를 지원하지 않는다
-		vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR if q.scale < 1.0 else Viewport.SCALING_3D_MODE_BILINEAR
-		vp.scaling_3d_scale = q.scale
+		# 웹(호환 렌더러)은 해상도 낮추기를 지원하지 않는다.
+		# 전체 화면에서 해상도를 모니터보다 낮게 골랐으면 3D 를 그만큼 작게 그려 늘린다 (글자·메뉴는 그대로 선명)
+		var scale: float = q.scale * render_scale()
+		vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR if scale < 0.999 else Viewport.SCALING_3D_MODE_BILINEAR
+		vp.scaling_3d_scale = scale
 	if q.shadow > 0:
 		RenderingServer.directional_shadow_atlas_set_size(q.shadow, true)
 		RenderingServer.directional_soft_shadow_filter_set_quality(q.soft)
@@ -344,18 +382,77 @@ static func apply_graphics() -> void:
 				else DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
 
 
-## 전체 화면. 웹에서는 버튼을 누른 순간에만 브라우저가 허락해서, 켤 때 저장값으로 바꾸지 않는다.
+# ---------------- 화면 (창 모드 · 해상도 · 수직 동기화 · 최대 FPS) ----------------
+
+## 창 모드·해상도를 바꿀 수 있나 (웹은 브라우저가 정한다, 점검용 headless 는 창이 없다)
+static func can_change_window() -> bool:
+	return not OS.has_feature("web") and DisplayServer.get_name() != "headless"
+
+
+## 게임 창이 있는 모니터 크기
+static func screen_size() -> Vector2i:
+	if DisplayServer.get_name() == "headless":
+		return Vector2i(1920, 1080)
+	return DisplayServer.screen_get_size(DisplayServer.window_get_current_screen())
+
+
+## 이 모니터에서 고를 수 있는 해상도 (맨 앞은 ZERO = 모니터 크기 그대로)
+static func resolution_choices() -> Array:
+	var scr := screen_size()
+	var out: Array = [Vector2i.ZERO]
+	for r in RESOLUTIONS:
+		if r.x <= scr.x and r.y <= scr.y and r != scr:
+			out.append(r)
+	return out
+
+
+static func resolution_label(r: Vector2i) -> String:
+	if r == Vector2i.ZERO:
+		if window_mode == "windowed":
+			return "기본 (%d × %d)" % [DEFAULT_WINDOW.x, DEFAULT_WINDOW.y]
+		var scr := screen_size()
+		return "모니터 크기 (%d × %d)" % [scr.x, scr.y]
+	return "%d × %d" % [r.x, r.y]
+
+
+## 전체 화면에서 3D 를 그릴 크기 비율 (창 모드는 창 크기 자체가 해상도라 1)
+static func render_scale() -> float:
+	if window_mode == "windowed" or resolution == Vector2i.ZERO or not can_change_window():
+		return 1.0
+	var scr := screen_size()
+	return clampf(float(resolution.y) / maxf(scr.y, 1.0), 0.33, 1.0)
+
+
+## 창 모드 · 해상도 · 수직 동기화 · 최대 FPS 를 적용한다.
+## 웹에서는 전체 화면을 버튼을 누른 순간에만 브라우저가 허락해서, 창은 건드리지 않는다 (F11).
 static func apply_window() -> void:
 	ensure_loaded()
-	if DisplayServer.get_name() == "headless":
+	Engine.max_fps = max_fps
+	if not can_change_window():
 		return
-	var want := DisplayServer.WINDOW_MODE_FULLSCREEN if fullscreen else DisplayServer.WINDOW_MODE_WINDOWED
+	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_ENABLED if vsync else DisplayServer.VSYNC_DISABLED)
+	var want: DisplayServer.WindowMode = {
+		"windowed": DisplayServer.WINDOW_MODE_WINDOWED,
+		"borderless": DisplayServer.WINDOW_MODE_FULLSCREEN,   # Godot 4 의 '전체 화면' = 테두리 없는 창
+		"fullscreen": DisplayServer.WINDOW_MODE_EXCLUSIVE_FULLSCREEN,
+	}[window_mode]
 	if DisplayServer.window_get_mode() != want:
 		DisplayServer.window_set_mode(want)
+	if want == DisplayServer.WINDOW_MODE_WINDOWED:
+		var size := resolution if resolution != Vector2i.ZERO else DEFAULT_WINDOW
+		# 작업 표시줄 등을 뺀 크기를 넘지 않게 (창 테두리가 화면 밖으로 나가지 않게)
+		var screen := DisplayServer.window_get_current_screen()
+		var usable := DisplayServer.screen_get_usable_rect(screen)
+		if usable.size.x <= 0:
+			usable = Rect2i(DisplayServer.screen_get_position(screen), screen_size())
+		size = Vector2i(mini(size.x, usable.size.x), mini(size.y, usable.size.y))
+		if DisplayServer.window_get_size() != size:
+			DisplayServer.window_set_size(size)
+			DisplayServer.window_set_position(usable.position + (usable.size - size) / 2)
+	apply_graphics()
 
 
 ## 게임을 켤 때 한 번 (main.gd)
 static func apply_startup() -> void:
 	apply_inputs()
-	if not OS.has_feature("web"):
-		apply_window()
+	apply_window()

@@ -1,5 +1,6 @@
 extends ColorRect
-## 설정 화면: 조작(마우스 감도, 위아래 반전, 시야), 키 바꾸기, 화질, 소리, 정보(만든 사람·라이선스).
+## 설정 화면: 조작(마우스 감도, 위아래 반전, 시야), 키 바꾸기, 화질, 화면(창 모드·해상도·수직 동기화·최대 FPS),
+## 소리, 정보(만든 사람·라이선스).
 ## 바꾸는 즉시 적용되고 user://settings.cfg 에 저장된다 (scripts/settings/game_settings.gd).
 ## 시작 화면과 일시정지 메뉴의 '설정' 에서 열린다.
 
@@ -7,7 +8,7 @@ signal closed
 
 const C_ON := Color(1.0, 0.78, 0.35)
 const C_DIM := Color(1, 1, 1, 0.65)
-const TABS := [["controls", "조작"], ["keys", "키 바꾸기"], ["graphics", "화질"], ["sound", "소리"], ["info", "정보"]]
+const TABS := [["controls", "조작"], ["keys", "키 바꾸기"], ["graphics", "화질"], ["display", "화면"], ["sound", "소리"], ["info", "정보"]]
 
 var tab := "controls"
 var _tab_buttons := {}
@@ -16,6 +17,8 @@ var _note: Label
 var _key_buttons := {}    # 행동 → Button
 var _quality_buttons := {}
 var _quality_desc: Label
+var _mode_buttons := {}
+var _mode_desc: Label
 var _reset: Button
 ## 지금 새 키를 기다리는 행동 ("" = 아님)
 var _listening := ""
@@ -46,7 +49,7 @@ func _ready() -> void:
 	tabs.alignment = BoxContainer.ALIGNMENT_CENTER
 	tabs.add_theme_constant_override("separation", 8)
 	for t in TABS:
-		var b := _button(t[1], 150, 46, 19)
+		var b := _button(t[1], 138, 46, 19)
 		b.toggle_mode = true
 		b.pressed.connect(show_tab.bind(t[0]))
 		tabs.add_child(b)
@@ -99,6 +102,7 @@ func show_tab(t: String) -> void:
 		c.queue_free()
 	_key_buttons.clear()
 	_quality_buttons.clear()
+	_mode_buttons.clear()
 	_note.text = ""
 	_reset.visible = t != "info"
 	match t:
@@ -108,6 +112,8 @@ func show_tab(t: String) -> void:
 			_build_keys()
 		"graphics":
 			_build_graphics()
+		"display":
+			_build_display()
 		"sound":
 			_build_sound()
 		"info":
@@ -251,19 +257,9 @@ func _build_graphics() -> void:
 	_quality_desc.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_quality_desc.modulate = Color(0.75, 0.9, 1.0)
 	_content.add_child(_quality_desc)
-	if OS.has_feature("web"):
-		var w := _label("웹에서는 전체 화면을 브라우저의 F11 로 켜세요.", 16)
-		w.modulate = C_DIM
-		w.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		_content.add_child(w)
-	else:
-		_check_row("전체 화면", GameSettings.fullscreen, func(on: bool):
-			GameSettings.fullscreen = on
-			GameSettings.apply_window())
 	_check_row("휘두를 때 빛 자취 (검기)", GameSettings.trails, func(on: bool): GameSettings.trails = on)
 	_check_row("화면 흔들림 (걷기·착지·손 따라오기)", GameSettings.view_motion, func(on: bool): GameSettings.view_motion = on)
-	_check_row("초당 화면 수(FPS) 보기", GameSettings.show_fps, func(on: bool): GameSettings.show_fps = on)
-	var tip := _label("게임이 끊기면 화질을 낮춰 보세요. FPS 가 60 근처면 부드러운 거예요.", 16)
+	var tip := _label("게임이 끊기면 화질을 낮춰 보세요. 창 모드·해상도는 '화면' 칸에 있어요.", 16)
 	tip.modulate = C_DIM
 	tip.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_content.add_child(tip)
@@ -283,6 +279,73 @@ func _refresh_quality() -> void:
 		b.set_pressed_no_signal(q == GameSettings.quality)
 		b.modulate = C_ON if q == GameSettings.quality else Color(1, 1, 1)
 	_quality_desc.text = GameSettings.QUALITY[GameSettings.quality].desc
+
+
+# ---------------- 화면 (창 모드 · 해상도 · 수직 동기화 · 최대 FPS) ----------------
+
+func _build_display() -> void:
+	if GameSettings.can_change_window():
+		var row := HBoxContainer.new()
+		row.alignment = BoxContainer.ALIGNMENT_CENTER
+		row.add_theme_constant_override("separation", 10)
+		var l := _label("창 모드", 20)
+		l.custom_minimum_size = Vector2(110, 0)
+		row.add_child(l)
+		for m in GameSettings.WINDOW_ORDER:
+			var name: String = GameSettings.WINDOW_MODES[m].name
+			var b := _button(name, 270 if m == "borderless" else 160, 48, 19)
+			b.toggle_mode = true
+			b.pressed.connect(_set_window_mode.bind(m))
+			row.add_child(b)
+			_mode_buttons[m] = b
+		_content.add_child(row)
+		_mode_desc = _label("", 17)
+		_mode_desc.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		_mode_desc.modulate = Color(0.75, 0.9, 1.0)
+		_content.add_child(_mode_desc)
+		var choices := GameSettings.resolution_choices()
+		var labels := choices.map(func(r: Vector2i) -> String: return GameSettings.resolution_label(r))
+		_pick_row("해상도", labels, maxi(choices.find(GameSettings.resolution), 0), func(i: int):
+			GameSettings.resolution = choices[i]
+			GameSettings.apply_window()
+			GameSettings.save())
+		_refresh_window_mode()
+	else:
+		var w := _label("웹에서는 창 크기를 브라우저가 정해요. 전체 화면은 F11 로 켜세요.", 17)
+		w.modulate = C_DIM
+		w.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		_content.add_child(w)
+	var caps := GameSettings.FPS_CAPS.map(func(c: int) -> String: return "제한 없음" if c == 0 else "%d" % c)
+	_pick_row("최대 FPS", caps, maxi(GameSettings.FPS_CAPS.find(GameSettings.max_fps), 0), func(i: int):
+		GameSettings.max_fps = GameSettings.FPS_CAPS[i]
+		GameSettings.apply_window()
+		GameSettings.save())
+	if GameSettings.can_change_window():
+		_check_row("수직 동기화 (화면 찢어짐 막기)", GameSettings.vsync, func(on: bool):
+			GameSettings.vsync = on
+			GameSettings.apply_window()
+			GameSettings.save())
+	_check_row("초당 화면 수(FPS) 보기", GameSettings.show_fps, func(on: bool): GameSettings.show_fps = on)
+	var tip := _label("전체 화면에서 해상도를 낮추면 게임을 작게 그려 늘려요 (빨라지고, 글자는 그대로 선명).\n수직 동기화를 켜면 모니터 주사율(보통 60)까지만 그려요. 끄면 더 빠르지만 화면이 찢어져 보일 수 있어요.", 15)
+	tip.modulate = C_DIM
+	tip.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	tip.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_content.add_child(tip)
+
+
+func _set_window_mode(m: String) -> void:
+	GameSettings.window_mode = m
+	GameSettings.apply_window()
+	GameSettings.save()
+	show_tab("display")   # 해상도 목록 이름이 창/전체 화면에 따라 달라진다
+
+
+func _refresh_window_mode() -> void:
+	for m in _mode_buttons:
+		var b: Button = _mode_buttons[m]
+		b.set_pressed_no_signal(m == GameSettings.window_mode)
+		b.modulate = C_ON if m == GameSettings.window_mode else Color(1, 1, 1)
+	_mode_desc.text = GameSettings.WINDOW_MODES[GameSettings.window_mode].desc
 
 
 # ---------------- 소리 ----------------
@@ -341,13 +404,16 @@ func _reset_tab() -> void:
 			GameSettings.reset_keys()
 		"graphics":
 			GameSettings.quality = "high"
-			GameSettings.show_fps = false
 			GameSettings.trails = true
 			GameSettings.view_motion = true
-			if GameSettings.fullscreen:
-				GameSettings.fullscreen = false
-				GameSettings.apply_window()
 			GameSettings.apply_graphics()
+		"display":
+			GameSettings.window_mode = "windowed"
+			GameSettings.resolution = Vector2i.ZERO
+			GameSettings.vsync = true
+			GameSettings.max_fps = 0
+			GameSettings.show_fps = false
+			GameSettings.apply_window()
 		"sound":
 			var d: Dictionary = Audio.director().DEFAULT_VOLUMES
 			for bus in d:
@@ -400,6 +466,40 @@ func _slider_row(text: String, lo: float, hi: float, step: float, value: float, 
 		val.text = fmt.call(v))
 	_content.add_child(row)
 	return slider
+
+
+## 이름 + < 고른 것 > (목록에서 하나 고르기). on_change: 고른 번호
+func _pick_row(text: String, labels: Array, index: int, on_change: Callable) -> void:
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 12)
+	var name_label := _label(text, 19)
+	name_label.custom_minimum_size = Vector2(140, 0)
+	row.add_child(name_label)
+	var prev := _button("<", 52, 44, 20)
+	row.add_child(prev)
+	var val := _label("", 19)
+	val.custom_minimum_size = Vector2(300, 0)
+	val.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	row.add_child(val)
+	var next := _button(">", 52, 44, 20)
+	row.add_child(next)
+	var at := [clampi(index, 0, labels.size() - 1)]
+	var show := func():
+		val.text = labels[at[0]]
+		prev.disabled = at[0] <= 0
+		next.disabled = at[0] >= labels.size() - 1
+	show.call()
+	for pair in [[prev, -1], [next, 1]]:
+		var step: int = pair[1]
+		pair[0].pressed.connect(func():
+			var i := clampi(at[0] + step, 0, labels.size() - 1)
+			if i == at[0]:
+				return
+			at[0] = i
+			show.call()
+			on_change.call(i))
+	_content.add_child(row)
 
 
 func _check_row(text: String, on: bool, on_change: Callable) -> CheckButton:

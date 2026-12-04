@@ -7,6 +7,7 @@ const BUILD_EDITOR := preload("res://scripts/ui/build_editor.gd")
 const DIR_INDICATOR := preload("res://scripts/ui/dir_indicator.gd")
 const SETTINGS_MENU := preload("res://scripts/ui/settings_menu.gd")
 const START_SCREEN := preload("res://scripts/ui/start_screen.gd")
+const NICK_DIALOG := preload("res://scripts/ui/nickname_dialog.gd")
 
 ## '뒤로' 를 누르면 돌아갈 메뉴 (start / pause / win / lose)
 var menu_return := "start"
@@ -62,6 +63,7 @@ var _menu_sub: Label
 var _menu_buttons: VBoxContainer
 var _menu_box: VBoxContainer     # 보통 메뉴에서 버튼 줄이 들어가는 곳
 var _start: Control              # 처음 화면 (scripts/ui/start_screen.gd)
+var _nick_dialog: Control        # 닉네임 정하기 창 (scripts/ui/nickname_dialog.gd)
 var _pulse := 0.0
 var _damage_flash := 0.0
 var _low_hp := false
@@ -601,6 +603,10 @@ func show_menu(kind: String) -> void:
 			var slots := CharacterBuild.load_all_slots()
 			var active := CharacterBuild.active_slot() if Game.test_player_build == null else -1
 			_start.show_build(_player.build if _player else null, slots, active)
+			_start.set_nick(PlayerProfile.display())
+			# 닉네임을 아직 안 정했으면 처음 한 번 묻는다 (점검 스크립트로 켰을 때는 묻지 않는다)
+			if not PlayerProfile.has_nickname() and get_tree().get_script() == null:
+				open_nickname.call_deferred(true)
 			var first_time := not Tutorial.is_done()
 			if first_time:
 				# 처음 하는 사람: 튜토리얼을 맨 위에, 눈에 띄게
@@ -619,13 +625,13 @@ func show_menu(kind: String) -> void:
 				_add_button("계속하기", "resume", true)
 				_add_button("이 단계 건너뛰기", "tut_skip")
 				_add_button("튜토리얼 그만두기 (처음 화면)", "home")
-				_add_button("설정 (감도 · 키 · 화질 · 소리)", "settings")
+				_add_button("설정 (감도 · 키 · 화면 · 소리)", "settings")
 			elif Net.online:
 				# 온라인: 게임은 멈추지 않는다. 다시 하기나 다른 상대는 경기가 끝난 뒤에
 				_menu_sub.text = match_line() + "\n\n게임은 멈추지 않아요! 상대는 계속 움직여요"
 				_add_button("계속하기", "resume", true)
 				_add_button("경기 나가기 (처음 화면)", "home")
-				_add_button("설정 (감도 · 키 · 화질 · 소리)", "settings")
+				_add_button("설정 (감도 · 키 · 화면 · 소리)", "settings")
 			else:
 				_menu_sub.text = (match_line() if _mode == "duel" else "연습장") + "\n\n내 캐릭터:  " + my_build
 				_add_button("계속하기", "resume", true)
@@ -637,7 +643,7 @@ func show_menu(kind: String) -> void:
 					_add_button("연습장으로", "practice")
 				else:
 					_add_button("AI와 대결", "opponent")
-				_add_button("설정 (감도 · 키 · 화질 · 소리)", "settings")
+				_add_button("설정 (감도 · 키 · 화면 · 소리)", "settings")
 		"online_result":
 			_menu_title.text = "승리!" if kind == "win" else "패배"
 			_menu_sub.text = "%s%s %s%s" % [_enemy_title, "을(를)" if kind == "win" else "에게", "이겼어요" if kind == "win" else "졌어요", _score_text()]
@@ -1196,6 +1202,32 @@ func open_settings() -> void:
 	get_tree().paused = not Net.online   # 온라인 대결은 상대가 계속 움직이니 멈추지 않는다
 
 
+## 닉네임 정하기 창 (처음 화면 위에 띄운다). first: 처음 켰을 때 (취소 없음)
+func open_nickname(first := false) -> void:
+	if _nick_dialog:
+		return
+	_nick_dialog = NICK_DIALOG.new()
+	_nick_dialog.first = first
+	_nick_dialog.closed.connect(_on_nickname_closed)
+	_root.add_child(_nick_dialog)
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+
+
+func _on_nickname_closed(_saved: bool) -> void:
+	_nick_dialog.queue_free()
+	_nick_dialog = null
+	refresh_nickname()
+
+
+## 닉네임이 바뀌면 처음 화면과 경기 화면 내 이름을 새로 쓴다
+func refresh_nickname() -> void:
+	var n := PlayerProfile.display()
+	_start.set_nick(n)
+	_my_name.text = n
+	_board.me = n
+	_board.queue_redraw()
+
+
 func _on_settings_closed() -> void:
 	_settings.queue_free()
 	_settings = null
@@ -1263,7 +1295,9 @@ func toggle_help() -> void:
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_ESCAPE:
-		if _menu_kind == "build" and _editor:
+		if _nick_dialog:
+			_nick_dialog.cancel_dialog()
+		elif _menu_kind == "build" and _editor:
 			_on_editor_finished(false)
 		elif _menu_kind == "settings" and _settings:
 			_settings.close_menu()
@@ -1336,14 +1370,16 @@ func set_match(wins: Array, need: int, round_no: int) -> void:
 var _enemy_title := "결투사"
 
 
-## 상대 이름과 스킬을 위에 보여준다
-func set_enemy(b: CharacterBuild) -> void:
-	_enemy_title = b.name
+## 상대 이름과 스킬을 위에 보여준다. nick: 친구와 대결할 때 상대 닉네임 (AI 는 "")
+func set_enemy(b: CharacterBuild, nick := "") -> void:
+	_enemy_title = nick if nick != "" else b.name
 	var sk := []
 	for s in b.skills:
 		sk.append(CharacterBuild.SKILLS[s].name)
-	_enemy_name.text = Duelist.DIFFICULTY_NAMES.get(Game.ai_difficulty(), "") + "   ·   " + Weapons.display_name(b.weapon) + ("   ·   " + ", ".join(sk) if not sk.is_empty() else "")
-	_board.foe = b.name
+	# AI: 난이도 · 무기 · 스킬,  친구: 캐릭터 이름 · 무기 · 스킬
+	var head: String = b.name if nick != "" else Duelist.DIFFICULTY_NAMES.get(Game.ai_difficulty(), "")
+	_enemy_name.text = head + "   ·   " + Weapons.display_name(b.weapon) + ("   ·   " + ", ".join(sk) if not sk.is_empty() else "")
+	_board.foe = _enemy_title
 	_board.queue_redraw()
 	_enemy_bar.set_value_now(b.max_hp(), b.max_hp())
 	_enemy_stamina.set_value_now(b.max_stamina(), b.max_stamina())
@@ -1409,8 +1445,8 @@ func set_dir_source(d: Duelist) -> void:
 func set_player(p: Player) -> void:
 	_player = p
 	_dir_ind.player = p
-	_my_name.text = p.build.name
-	_board.me = p.build.name
+	_my_name.text = PlayerProfile.display()   # 내 닉네임 (캐릭터 이름은 처음 화면·일시정지 메뉴에)
+	_board.me = _my_name.text
 	_hp_bar.set_value_now(p.hp, p.max_hp)
 	_stamina_bar.set_value_now(p.stamina, p.max_stamina)
 	set_player_hp(p.hp, p.max_hp)
