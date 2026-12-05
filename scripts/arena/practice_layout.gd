@@ -185,7 +185,7 @@ static func build_backdrop(a: Arena) -> void:
 		var p := Vector3(cos(ang) * dist, CANYON_Y + 0.6, sin(ang) * dist)
 		var bush := LowPoly.part(root, LowPoly.sphere(rng.randf_range(1.2, 2.6), 6, 4), sage, p, Vector3.ZERO, 0.3, i + 400)
 		bush.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	LowPoly.merge_children(root, false)
+	LowPoly.merge_static(root)
 
 
 ## 하늘: 협곡 위를 천천히 맴도는 매와, 훈련장 깃발 색의 큰 연 (충돌 없음)

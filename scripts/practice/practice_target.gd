@@ -114,6 +114,9 @@ func _build() -> void:
 			_col.position = Vector3(0, height, 0)
 	if kind == "float":
 		_col.position = Vector3.ZERO
+	# 조각을 재질별로 합친다 (연습장엔 표적이 마흔 개쯤 있다). 표적 판(_face)은 통째로 뒤집히고 번쩍이니 그 안에서만 합친다
+	LowPoly.merge_children(self, false, [], true)
+	LowPoly.merge_children(_face, true, [], true)
 
 
 func set_caption(t: String) -> void:

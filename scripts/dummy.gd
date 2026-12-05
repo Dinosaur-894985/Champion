@@ -79,6 +79,15 @@ func _build() -> void:
 	_body_meshes.append(LowPoly.part(_pivot, LowPoly.sphere(0.19, 9, 6), burlap,
 			Vector3(0, 1.78, 0), Vector3.ZERO, 0.01, s + 5))
 	LowPoly.part(_pivot, LowPoly.cyl(0.03, 0.1, 0.14, 6), straw, Vector3(0, 1.98, 0), Vector3.ZERO, 0.01, s + 6)
+	# 따로 움직이지 않는 조각은 재질별로 합친다 (연습장엔 허수아비가 스무 개 넘게 서 있다).
+	# 맞으면 하얗게 번쩍이는 몸통·팔·머리(_body_meshes)는 따로 둔다
+	LowPoly.merge_children(self, false, [], true)
+	var rest := LowPoly.merge_children(_pivot, false, _body_meshes, true)
+	# 번쩍이는 몸통 조각들도 함께 번쩍이니 한 덩어리로
+	var body := LowPoly.merge_children(_pivot, false, [rest], true)
+	if body.mesh.get_surface_count() > 0:
+		_body_meshes.clear()
+		_body_meshes.append(body)
 
 	# 부딪힘 판정 (몸통 + 머리)
 	var col := CollisionShape3D.new()
