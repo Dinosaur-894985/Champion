@@ -16,9 +16,9 @@ CUTS = [
     ("fp_sword", 22, 96, "c_duel"),
     ("fp_daggers", 60, 60, "c_weapons"),
     ("fp_hammer", 62, 48, None),
-    ("fp_magic", 112, 48, None),
-    ("fp_bow", 20, 50, None),
-    ("fp_pistol", 20, 45, None),
+    ("fp_magic", 150, 50, None),
+    ("fp_bow", 150, 50, None),
+    ("fp_pistol", 60, 45, None),
     ("fp_kusa", 90, 60, None),
     ("fly_a", 10, 52, "c_a"),
     ("fly_b", 10, 52, "c_b"),
@@ -32,8 +32,8 @@ CUTS = [
 # 보여주기용 플레이 영상: 자막·로고 없이 게임 화면만 길게 (-- play)
 PLAY_CUTS = [
     ("duel_long", 12, 348), ("fp_sword", 15, 175), ("sk_blink", 12, 218), ("fp_daggers", 15, 165),
-    ("sk_grapple", 12, 208), ("fp_hammer", 15, 155), ("sk_reflect", 12, 208), ("fp_magic", 15, 155),
-    ("sk_decoy", 12, 208), ("fp_kusa", 15, 155), ("fp_bow", 15, 95), ("fp_pistol", 15, 75),
+    ("sk_grapple", 12, 208), ("fp_hammer", 15, 155), ("sk_reflect", 12, 208), ("fp_magic", 15, 225),
+    ("sk_decoy", 12, 208), ("fp_kusa", 15, 155), ("fp_bow", 100, 140), ("fp_pistol", 15, 170), ("fp_shuriken", 15, 225),
     ("duo", 12, 228), ("squad", 12, 198), ("train", 100, 160), ("finish", 12, 228),
 ]
 TITLE = 75     # 처음 로고 (프레임)

@@ -18,11 +18,13 @@ const SHOTS := {
 	"fp_hammer": {"map": "d", "me": "hammer", "skills": ["iron_guard", "wall"], "style": "mech", "color": 1, "opp": "검객",
 		"cam": "fp", "frames": 170, "ev": {70: "special"}},
 	"fp_magic": {"map": "c", "me": "magic", "skills": ["reflect", "time_slow"], "style": "pilgrim", "color": 6, "opp": "봉술가",
-		"cam": "fp", "frames": 170, "ev": {30: "skill:time_slow", 120: "special"}},
+		"cam": "fp", "frames": 250, "ev": {30: "skill:time_slow", 200: "special"}},
 	"fp_bow": {"map": "b", "me": "bow", "skills": ["mark", "blink"], "style": "lancer", "color": 5, "opp": "망치꾼",
-		"cam": "fp", "frames": 160, "ev": {25: "skill:mark", 115: "special"}},
+		"cam": "fp", "frames": 250, "ev": {25: "skill:mark", 200: "special"}},
 	"fp_pistol": {"map": "d", "me": "pistol", "skills": ["blink", "double_jump"], "style": "gale", "color": 3, "opp": "격투가",
-		"cam": "fp", "frames": 160, "ev": {90: "skill:blink", 120: "special"}},
+		"cam": "fp", "frames": 250, "ev": {200: "special"}},
+	"fp_shuriken": {"map": "a", "me": "shuriken", "skills": ["reflect", "double_jump"], "style": "shadow", "color": 2, "opp": "광전사",
+		"cam": "fp", "frames": 250, "ev": {200: "special"}},
 	"fp_kusa": {"map": "c", "me": "kusarigama", "skills": ["wall", "double_jump"], "style": "shadow", "color": 4, "opp": "궁수",
 		"cam": "fp", "frames": 170, "ev": {100: "special"}},
 	"squad": {"map": "c", "me": "greatsword", "skills": ["iron_guard", "sprint"], "style": "heavy", "color": 0, "opp": "암살자",
@@ -193,6 +195,9 @@ func _pilot(p: Player, ai: Duelist) -> void:
 	var dist := to.length()
 	var w: Dictionary = Weapons.get_weapon(p.weapon)
 	var ranged: bool = w.get("ranged", false) or p.weapon in ["bow", "pistol", "magic", "shuriken"]
+	if ranged:
+		_kite(p, ai, dist)
+		return
 	var want := 7.0 if ranged else 2.0
 	if dist > want + 0.6:
 		Input.action_press("move_forward")
@@ -225,6 +230,58 @@ func _pilot(p: Player, ai: Duelist) -> void:
 		var dirs := ["left", "right", "up", "down", "mid"]
 		p.attack_pressed(dirs[_rng.randi_range(0, dirs.size() - 1)], _rng.randf_range(-1, 1))
 		_hold = 10 if p.weapon == "bow" else 2
+
+
+## 원거리 무기: 거리를 벌리고, 옆으로 돌며 쏘고, 붙으면 뒤로 빠진다
+var _kite_side := 1
+
+
+func _kite(p: Player, ai: Duelist, dist: float) -> void:
+	for a in ["move_forward", "move_back", "move_left", "move_right"]:
+		Input.action_release(a)
+	if _f % 50 == 0:
+		_kite_side = -_kite_side
+	var side := "move_right" if _kite_side > 0 else "move_left"
+	if dist > 13.0:
+		Input.action_press("move_forward")
+	elif dist < 8.0:
+		Input.action_press("move_back")
+		Input.action_press(side)
+		# 바짝 붙으면 뒤로 비스듬히 피한다 (blink 가 있으면 순간이동)
+		if dist < 4.0 and _f % 18 == 0:
+			if p.build.skills.has("blink") and p.skills.can_use("blink") and _f % 36 == 0:
+				p.use_skill("blink")
+			else:
+				p.try_dash(Vector2(_kite_side, 1))
+	else:
+		Input.action_press(side)
+	# 상대가 휘두르려 하면 막기 대신 뒤로 피한다
+	if ai.state == "windup" and dist < 3.6 and (ai._windup_len - ai._state_t) < 0.2:
+		p.try_dash(Vector2(_kite_side, 1))
+		return
+	if _hold > 0:
+		_hold -= 1
+		if _hold == 0:
+			p.attack_released()
+		return
+	if dist > 15.0 or not p.sm.state in ["free", "attack", "charge"]:
+		return
+	match p.weapon:
+		"bow":
+			if p.sm.state != "charge" and _f % 6 == 0:
+				p.attack_pressed("mid", 0.0)
+				_hold = 20 if dist > 6.0 else 8   # 멀면 끝까지 당겨 쏜다
+		"shuriken":
+			if _f % 12 == 0:
+				p._request_attack("heavy")
+		"pistol":
+			if _f % 9 == 0:
+				p.attack_pressed("mid", 0.0)
+				_hold = 2
+		_:
+			if _f % 14 == 0:
+				p.attack_pressed("mid", 0.0)
+				_hold = 2
 
 
 ## 마지막 한 방: 상대 체력을 거의 비워 두고 베면 느린 화면 + 승리
