@@ -92,35 +92,58 @@ class Crosshair extends Control:
 
 ## 필살기 게이지: 둥근 고리가 차오르고, 다 차면 빛나며 누를 키를 보여 준다
 class UltMeter extends Control:
+	## 필살기 게이지 (아래 가운데 동그라미).
+	## 가득 차면 글씨 대신 게이지 자체가 반짝인다: 터지는 고리 → 금빛으로 찬 원 + 빛 번짐 +
+	## 비스듬히 지나가는 반짝임 + 도는 빛 꼬리 두 개 + 튀어 오르는 불티.
+	## 그리는 횟수를 아끼려고 꾸밈은 삼각형 묶음 두 번(_tris)으로 한꺼번에 그린다.
+	const SPARKS := 12
 	var ratio := 0.0
-	var charged := false
 	var key := "R"
+	var charged := false:
+		set(v):
+			if v and not charged:
+				_full_at = Time.get_ticks_msec() / 1000.0
+			charged = v
+	var _full_at := -10.0
+	var _pts := PackedVector2Array()
+	var _cols := PackedColorArray()
 
 	func _init() -> void:
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	func _tri(a: Vector2, b: Vector2, c: Vector2, ca: Color, cb: Color, cc: Color) -> void:
+		_pts.append_array([a, b, c])
+		_cols.append_array([ca, cb, cc])
+
+	## 두 원 사이 띠 (안쪽 색 → 바깥 색으로 부드럽게)
+	func _band(c: Vector2, r0: float, r1: float, c0: Color, c1: Color, seg := 32) -> void:
+		for i in seg:
+			var a0 := TAU * i / seg
+			var a1 := TAU * (i + 1) / seg
+			var d0 := Vector2(cos(a0), sin(a0))
+			var d1 := Vector2(cos(a1), sin(a1))
+			_tri(c + d0 * r0, c + d1 * r0, c + d1 * r1, c0, c0, c1)
+			_tri(c + d0 * r0, c + d1 * r1, c + d0 * r1, c0, c1, c1)
+
+	func _flush() -> void:
+		if _pts.is_empty():
+			return
+		var idx := PackedInt32Array()
+		idx.resize(_pts.size())
+		for i in _pts.size():
+			idx[i] = i
+		RenderingServer.canvas_item_add_triangle_array(get_canvas_item(), idx, _pts, _cols)
+		_pts = PackedVector2Array()
+		_cols = PackedColorArray()
 
 	func _draw() -> void:
 		var c := size / 2.0
 		var r := minf(size.x, size.y) / 2.0 - 4.0
 		var t := Time.get_ticks_msec() / 1000.0
 		var gold := UiStyle.GOLD
-		# 바탕 원과 고리 자리
-		draw_circle(c, r, Color(0.02, 0.03, 0.08, 0.6))
-		draw_arc(c, r - 5.0, 0.0, TAU, 48, Color(1, 1, 1, 0.12), 6.0, true)
-		if charged:
-			var pulse := 0.5 + 0.5 * sin(t * 7.0)
-			draw_circle(c, r + 3.0 + pulse * 3.0, Color(gold, 0.18 + pulse * 0.12))
-			draw_arc(c, r - 5.0, 0.0, TAU, 48, gold.lerp(Color.WHITE, pulse * 0.4), 6.0, true)
-			# 돌아가는 눈금 네 개
-			for i in 4:
-				var a := t * 2.0 + i * TAU / 4.0
-				draw_arc(c, r + 1.0, a, a + 0.35, 6, Color(1, 1, 1, 0.8), 2.0, true)
-			var f := UiStyle.display()
-			var fs := 40
-			var sz := f.get_string_size(key, HORIZONTAL_ALIGNMENT_LEFT, -1, fs)
-			draw_string_outline(f, c + Vector2(-sz.x / 2.0, fs * 0.36), key, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 8, Color(0.1, 0.06, 0.0, 0.8))
-			draw_string(f, c + Vector2(-sz.x / 2.0, fs * 0.36), key, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(1, 0.95, 0.8))
-		else:
+		if not charged:
+			draw_circle(c, r, Color(0.02, 0.03, 0.08, 0.6))
+			draw_arc(c, r - 5.0, 0.0, TAU, 48, Color(1, 1, 1, 0.12), 6.0, true)
 			if ratio > 0.0:
 				draw_arc(c, r - 5.0, -PI / 2.0, -PI / 2.0 + TAU * ratio, 48, gold, 6.0, true)
 			var f2 := UiStyle.display()
@@ -128,6 +151,91 @@ class UltMeter extends Control:
 			var fs2 := 24
 			var sz2 := f2.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs2)
 			draw_string(f2, c + Vector2(-sz2.x / 2.0, fs2 * 0.36), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs2, Color(1, 1, 1, 0.9))
+			return
+
+		var since := t - _full_at
+		var burst := clampf(1.0 - since / 0.7, 0.0, 1.0)      # 막 찬 순간 0.7초
+		var pulse := 0.5 + 0.5 * sin(t * 7.0)
+		var hot := Color(1.0, 0.97, 0.85)
+		# 막 찬 순간엔 '퐁' 하고 커졌다가 돌아온다
+		var pop := 1.0 + 0.22 * burst * burst
+		draw_set_transform(c * (1.0 - pop), 0.0, Vector2(pop, pop))
+
+		# 1) 빛 번짐 + 금빛으로 꽉 찬 원 + 비스듬히 지나가는 반짝임
+		_band(c, r - 2.0, r + 12.0 + pulse * 6.0 + burst * 10.0, Color(gold, 0.45 + pulse * 0.2), Color(gold, 0.0))
+		_band(c, 0.0, r, Color(0.55, 0.32, 0.04, 0.85), Color(gold.lerp(hot, 0.15 + pulse * 0.2), 0.95), 24)
+		var sweep := fposmod(t * 0.8, 1.6) - 0.3          # 1.6초마다 한 번 (나머지는 쉼)
+		if sweep < 1.0:
+			var dir := Vector2(1, -1).normalized()
+			var nrm := Vector2(1, 1).normalized()
+			var off := lerpf(-r * 1.4, r * 1.4, sweep)
+			var w := r * 0.28
+			var band := PackedVector2Array([c + nrm * (off - w) - dir * r * 2.0, c + nrm * (off - w) + dir * r * 2.0,
+					c + nrm * (off + w) + dir * r * 2.0, c + nrm * (off + w) - dir * r * 2.0])
+			var circ := PackedVector2Array()
+			for i in 24:
+				circ.append(c + Vector2.from_angle(TAU * i / 24.0) * (r - 1.0))
+			for poly in Geometry2D.intersect_polygons(circ, band):
+				var tr := Geometry2D.triangulate_polygon(poly)
+				for j in range(0, tr.size(), 3):
+					_tri(poly[tr[j]], poly[tr[j + 1]], poly[tr[j + 2]], Color(1, 1, 1, 0.38), Color(1, 1, 1, 0.38), Color(1, 1, 1, 0.38))
+		# 막 찬 순간 원 전체가 하얗게 번쩍
+		if burst > 0.0:
+			_band(c, 0.0, r, Color(1, 1, 1, burst * 0.75), Color(1, 1, 1, burst * 0.4), 24)
+		_flush()
+
+		# 2) 테두리: 금빛 ↔ 흰빛으로 맥박치듯
+		draw_arc(c, r - 3.0, 0.0, TAU, 48, gold.lerp(Color.WHITE, pulse * 0.6), 4.0 + pulse * 2.0, true)
+
+		# 3) 테두리를 도는 빛 꼬리 두 개
+		for h in 2:
+			var head := t * 4.2 + h * PI
+			var n := 10
+			for i in n:
+				var a0 := head - 1.1 * float(i) / n
+				var a1 := head - 1.1 * float(i + 1) / n
+				var k0 := 1.0 - float(i) / n
+				var k1 := 1.0 - float(i + 1) / n
+				var d0 := Vector2.from_angle(a0)
+				var d1 := Vector2.from_angle(a1)
+				var ca := Color(hot, k0 * 0.95)
+				var cb := Color(hot, k1 * 0.95)
+				var w0 := 1.0 + 2.5 * k0
+				var w1 := 1.0 + 2.5 * k1
+				_tri(c + d0 * (r - 3.0 - w0), c + d0 * (r - 3.0 + w0), c + d1 * (r - 3.0 + w1), ca, ca, cb)
+				_tri(c + d0 * (r - 3.0 - w0), c + d1 * (r - 3.0 + w1), c + d1 * (r - 3.0 - w1), ca, cb, cb)
+
+		# 4) 불티: 테두리에서 바깥 위로 튀어 오르며 사라진다 (난수 대신 번호로 정한 값 → 게임 난수와 무관)
+		for i in SPARKS:
+			var seed := float(i) * 0.6180339
+			var life := 0.9 + fposmod(seed * 3.7, 0.5)
+			var ph := fposmod(t / life + seed, 1.0)
+			var a := TAU * fposmod(seed * 1.9, 1.0) + ph * 0.6
+			var p := c + Vector2.from_angle(a) * (r + 2.0 + ph * (16.0 + 10.0 * fposmod(seed * 5.3, 1.0))) + Vector2(0, -ph * 14.0)
+			var s := (4.2 + 2.0 * fposmod(seed * 7.1, 1.0)) * (1.0 - ph * 0.6)
+			var col := Color(hot if i % 3 == 0 else gold, (1.0 - ph) * 0.95)
+			_tri(p + Vector2(0, -s * 1.6), p + Vector2(s * 0.6, 0), p + Vector2(0, s * 1.6), col, col, col)
+			_tri(p + Vector2(0, -s * 1.6), p + Vector2(0, s * 1.6), p + Vector2(-s * 0.6, 0), col, col, col)
+
+		# 5) 막 찬 순간 퍼져 나가는 충격 고리 두 겹
+		if burst > 0.0:
+			for q in 2:
+				var b := clampf(1.0 - (since - q * 0.12) / 0.6, 0.0, 1.0)
+				if b <= 0.0 or b >= 1.0:
+					continue
+				var rr := r + (1.0 - b) * (46.0 + q * 18.0)
+				_band(c, rr - 2.0 - 4.0 * b, rr, Color(hot, 0.0), Color(hot, b * 0.9), 32)
+				_band(c, rr, rr + 2.0, Color(hot, b * 0.9), Color(gold, 0.0), 32)
+		_flush()
+
+		# 6) 가운데 키 글자
+		var f := UiStyle.display()
+		var fs := 40
+		var sz := f.get_string_size(key, HORIZONTAL_ALIGNMENT_LEFT, -1, fs)
+		var tp := c + Vector2(-sz.x / 2.0, fs * 0.36)
+		draw_string_outline(f, tp, key, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 8, Color(0.25, 0.12, 0.0, 0.9))
+		draw_string(f, tp, key, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(1, 1, 1))
+		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 
 ## 점수판 (위 가운데): [내 이름 ◆◇] [2 라운드] [◇◆ 상대 이름]
@@ -1345,7 +1453,7 @@ func set_gauge(value: float, max_value: float) -> void:
 	_ult.key = GameSettings.key_label("special")
 	if _player:
 		var sp: Dictionary = Weapons.get_weapon(_player.weapon).special
-		_gauge_label.text = ("%s  준비!" if _gauge_ready else "필살기  %s") % sp.name
+		_gauge_label.text = "필살기  %s" % sp.name
 
 
 func set_ammo(value: int, max_value: int) -> void:
