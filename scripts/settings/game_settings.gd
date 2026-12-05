@@ -346,18 +346,12 @@ static func register_world(env: Environment, sun: DirectionalLight3D, fill: Dire
 	apply_graphics()
 
 
-## 처음 켤 때 고를 화질: 그래픽 카드 종류를 보고 렉이 없을 단계로 (설정에서 언제든 바꿀 수 있다)
-##   따로 달린 그래픽 카드 → 높음 / 노트북 내장 그래픽·웹 브라우저·호환 모드 → 보통 / 그래픽 카드 없이 CPU 로 그림 → 낮음
+## 처음 켤 때 고를 화질 (설정에서 언제든 바꿀 수 있다). 기본은 '높음' (2026-12-05 사용자: 퀄리티 우선).
+## 그래픽 카드 없이 CPU 로 그리는 컴퓨터만 '낮음'으로 시작한다 (높음은 거의 멈춘 듯 느리다)
 static func auto_quality() -> String:
-	if DisplayServer.get_name() == "headless":
-		return "high"   # 점검용 (그림 없음)
-	match RenderingServer.get_video_adapter_type():
-		RenderingDevice.DEVICE_TYPE_CPU:
-			return "low"
-		RenderingDevice.DEVICE_TYPE_DISCRETE_GPU:
-			if not OS.has_feature("web") and not is_compat():
-				return "high"
-	return "medium"
+	if DisplayServer.get_name() != "headless" and RenderingServer.get_video_adapter_type() == RenderingDevice.DEVICE_TYPE_CPU:
+		return "low"
+	return "high"
 
 
 static func is_compat() -> bool:
