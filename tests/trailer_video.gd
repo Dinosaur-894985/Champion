@@ -1,0 +1,364 @@
+extends SceneTree
+## 소개영상(트레일러)용 장면 녹화. 장면마다 따로 돌려 avi 하나씩 만든다.
+## 실행: xvfb-run -a -s "-screen 0 1920x1080x24" godot --resolution 1920x1080 --fixed-fps 30 \
+##        --write-movie /tmp/t/장면.avi -s res://tests/trailer_video.gd -- shot=장면
+## 합치기(글자·음악): tools/trailer/make_trailer.sh
+## 장면: open fp_sword fp_daggers fp_hammer fp_magic fp_bow fp_pistol fp_kusa squad editor finish
+
+const GAME := preload("res://scenes/main.tscn")
+
+## map, me(무기), skills, style, color, opp(정해진 상대), squad, cam(fp/orbit/chase), frames, ev{프레임: 할 일}
+const SHOTS := {
+	"open": {"map": "a", "me": "sword", "skills": ["wall", "blink"], "style": "guard", "color": 0, "opp": "광전사",
+		"cam": "orbit", "frames": 200},
+	"fp_sword": {"map": "a", "me": "sword", "skills": ["wall", "haste"], "style": "guard", "color": 0, "opp": "탱커",
+		"cam": "fp", "frames": 190, "ev": {95: "special"}},
+	"fp_daggers": {"map": "b", "me": "daggers", "skills": ["blink", "haste"], "style": "gale", "color": 2, "opp": "사냥꾼",
+		"cam": "fp", "frames": 180, "ev": {40: "skill:haste", 110: "special"}},
+	"fp_hammer": {"map": "d", "me": "hammer", "skills": ["iron_guard", "wall"], "style": "mech", "color": 1, "opp": "검객",
+		"cam": "fp", "frames": 170, "ev": {70: "special"}},
+	"fp_magic": {"map": "c", "me": "magic", "skills": ["reflect", "time_slow"], "style": "pilgrim", "color": 6, "opp": "봉술가",
+		"cam": "fp", "frames": 170, "ev": {30: "skill:time_slow", 120: "special"}},
+	"fp_bow": {"map": "b", "me": "bow", "skills": ["mark", "blink"], "style": "lancer", "color": 5, "opp": "망치꾼",
+		"cam": "fp", "frames": 160, "ev": {25: "skill:mark", 115: "special"}},
+	"fp_pistol": {"map": "d", "me": "pistol", "skills": ["blink", "double_jump"], "style": "gale", "color": 3, "opp": "격투가",
+		"cam": "fp", "frames": 160, "ev": {90: "skill:blink", 120: "special"}},
+	"fp_kusa": {"map": "c", "me": "kusarigama", "skills": ["wall", "double_jump"], "style": "shadow", "color": 4, "opp": "궁수",
+		"cam": "fp", "frames": 170, "ev": {100: "special"}},
+	"squad": {"map": "c", "me": "greatsword", "skills": ["iron_guard", "sprint"], "style": "heavy", "color": 0, "opp": "암살자",
+		"squad": 3, "cam": "fp", "frames": 210, "ev": {120: "special"}},
+	"fly_a": {"map": "a", "me": "sword", "skills": [], "style": "guard", "color": 0, "cam": "fly", "frames": 100},
+	"fly_b": {"map": "b", "me": "sword", "skills": [], "style": "guard", "color": 0, "cam": "fly", "frames": 100},
+	"fly_c": {"map": "c", "me": "sword", "skills": [], "style": "guard", "color": 0, "cam": "fly", "frames": 100},
+	"fly_d": {"map": "d", "me": "sword", "skills": [], "style": "guard", "color": 0, "cam": "fly", "frames": 100},
+	"fly_p": {"map": "a", "me": "sword", "skills": [], "style": "guard", "color": 0, "cam": "fly", "frames": 100, "practice": true},
+	"lineup": {"map": "a", "me": "sword", "skills": [], "style": "guard", "color": 0, "cam": "lineup", "frames": 160},
+	"editor": {"map": "a", "me": "sword", "skills": ["wall", "blink"], "style": "guard", "color": 0, "cam": "editor", "frames": 210},
+	"finish": {"map": "a", "me": "spear", "skills": ["wall", "double_jump"], "style": "lancer", "color": 0, "opp": "수리검사",
+		"cam": "fp", "frames": 250, "finish": true},
+}
+
+var _shot := "fp_sword"
+var _res := Vector2i(1920, 1080)
+var _cfg: Dictionary
+var _game: Node
+var _f := 0
+var _cam: Camera3D
+var _yaw := 0.0
+var _pitch := -4.0
+var _orbit := 0.0
+var _hold := 0
+var _rng := RandomNumberGenerator.new()
+
+
+func _initialize() -> void:
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("shot="):
+			_shot = a.substr(5)
+		elif a.begins_with("res="):
+			var r := a.substr(4).split("x")
+			_res = Vector2i(int(r[0]), int(r[1]))
+	_cfg = SHOTS[_shot]
+	_rng.seed = hash(_shot)
+	seed(hash(_shot))
+	GameSettings.ensure_loaded()
+	GameSettings.resolution = _res
+	GameSettings.window_mode = "windowed"
+	Game.record_results = false
+	Game.map_choice = _cfg.map
+	Game.mix_override = 1
+	Game.rounds_override = 1
+	Game.difficulty = "normal"
+	var me := CharacterBuild.new()
+	me.name = "바운드"
+	me.weapon = _cfg.me
+	me.skills = _cfg.skills.duplicate()
+	me.color = _cfg.color
+	me.wear_set(_cfg.style)
+	me.parts["back"] = "cape" if OutfitGear.BACK_ORDER.has("cape") else me.parts["back"]
+	Game.test_player_build = me
+	if _cfg.has("opp"):
+		Game.opponent_mode = "preset"
+		Game.opponent_preset = _cfg.opp
+		Game.current_opponent = CharacterBuild.preset(_cfg.opp)
+	Game.squad_size = int(_cfg.get("squad", 1))
+	Game.current_squad = []
+	Game.next_mode = "practice" if _cfg.cam in ["editor", "fly", "lineup"] else "duel"
+	Game.test_practice_map = _cfg.get("practice", false)
+	_game = GAME.instantiate()
+	root.add_child(_game)
+
+
+func _process(_delta: float) -> bool:
+	_f += 1
+	# 숫자 세기를 건너뛴다 (처음 몇 프레임만 시간을 빨리 돌린다)
+	if _f == 1 and Game.next_mode == "duel":
+		Engine.time_scale = 12.0
+	if _f == 12:
+		Engine.time_scale = 1.0
+	if _f >= _cfg.frames:
+		quit()
+		return false
+	if _cfg.cam == "editor":
+		_editor_step()
+		return false
+	if _cfg.cam == "fly":
+		_fly_step()
+		return false
+	if _cfg.cam == "lineup":
+		_lineup_step()
+		return false
+	var p: Player = _game.player
+	if _f == 2:
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+		p.max_hp = 100000
+		p.hp = 100000
+	if _f < 12:
+		_face(p, 1.0)
+		return false
+	var ai: Duelist = _nearest(p)
+	if ai == null:
+		return false
+	if _cfg.get("finish", false):
+		_finish_step(p, ai)
+	else:
+		_pilot(p, ai)
+		var ev: Dictionary = _cfg.get("ev", {})
+		if ev.has(_f):
+			_event(p, str(ev[_f]))
+	if _cfg.cam != "fp":
+		_third_person(p, ai)
+	return false
+
+
+func _nearest(p: Player) -> Duelist:
+	var best: Duelist = null
+	for d in _game.duelists:
+		if is_instance_valid(d) and not d.dead:
+			if best == null or d.global_position.distance_to(p.global_position) < best.global_position.distance_to(p.global_position):
+				best = d
+	if best == null and is_instance_valid(_game.duelist):
+		best = _game.duelist
+	return best
+
+
+func _event(p: Player, e: String) -> void:
+	if e == "special":
+		p.gauge = Weapons.GAUGE_MAX
+		p.try_special()
+	elif e.begins_with("skill:"):
+		p.use_skill(e.substr(6))
+
+
+func _face(p: Player, k: float) -> void:
+	var ai: Duelist = _nearest(p)
+	if ai == null:
+		return
+	var to := ai.global_position + Vector3.UP * 1.1 - p.camera.global_position
+	var yaw := rad_to_deg(atan2(-to.x, -to.z))
+	var pitch := rad_to_deg(atan2(to.y, Vector2(to.x, to.z).length()))
+	while yaw - _yaw > 180.0:
+		yaw -= 360.0
+	while yaw - _yaw < -180.0:
+		yaw += 360.0
+	_yaw = lerpf(_yaw, yaw, k)
+	_pitch = lerpf(_pitch, clampf(pitch, -25.0, 15.0), k)
+	p.rotation.y = deg_to_rad(_yaw)
+	p.head.rotation.x = deg_to_rad(_pitch)
+
+
+## 공격적인 자동 조종: 다가가서 베고, 상대가 칼을 들면 막아 튕겨낸다
+func _pilot(p: Player, ai: Duelist) -> void:
+	_face(p, 0.25)
+	var to := ai.global_position - p.global_position
+	to.y = 0.0
+	var dist := to.length()
+	var w: Dictionary = Weapons.get_weapon(p.weapon)
+	var ranged: bool = w.get("ranged", false) or p.weapon in ["bow", "pistol", "magic", "shuriken"]
+	var want := 7.0 if ranged else 2.0
+	if dist > want + 0.6:
+		Input.action_press("move_forward")
+		Input.action_release("move_back")
+	elif ranged and dist < want - 2.5:
+		Input.action_press("move_back")
+		Input.action_release("move_forward")
+	else:
+		Input.action_release("move_forward")
+		Input.action_release("move_back")
+	# 옆걸음으로 움직임을 준다
+	if _f % 90 < 30:
+		Input.action_press("move_left")
+	else:
+		Input.action_release("move_left")
+	var threat: bool = ai.state == "windup" and (ai._windup_len - ai._state_t) < 0.16 and dist < 3.4
+	if threat:
+		p.set_guard(ai.attack_dir() if ai.attack_dir() != "" else "side")
+		Input.action_press("block")
+		return
+	elif p.blocking and ai.state != "strike":
+		Input.action_release("block")
+	if _hold > 0:
+		_hold -= 1
+		if _hold == 0:
+			p.attack_released()
+		return
+	var reach := 9.5 if ranged else 2.8
+	if dist < reach and p.sm.state in ["free", "attack"] and _f % (14 if not ranged else 18) == 0:
+		var dirs := ["left", "right", "up", "down", "mid"]
+		p.attack_pressed(dirs[_rng.randi_range(0, dirs.size() - 1)], _rng.randf_range(-1, 1))
+		_hold = 10 if p.weapon == "bow" else 2
+
+
+## 마지막 한 방: 상대 체력을 거의 비워 두고 베면 느린 화면 + 승리
+func _finish_step(p: Player, ai: Duelist) -> void:
+	if _f == 110:
+		ai.hp = 1
+	_pilot(p, ai)
+
+
+func _third_person(p: Player, ai: Duelist) -> void:
+	if _cam == null:
+		_cam = Camera3D.new()
+		_cam.fov = 62
+		_game.add_child(_cam)
+		_game.hud.visible = false
+	if _game._cine_cam != null and is_instance_valid(_game._cine_cam):
+		return
+	_cam.make_current()
+	p._weapon_root.visible = false
+	var mid := (p.global_position + ai.global_position) * 0.5 + Vector3.UP * 1.0
+	var want: Vector3
+	if _cfg.cam == "orbit":
+		_orbit += 0.006
+		var ang: float = _game.arena.yaw(0.0) + 0.9 + _orbit
+		want = mid + Vector3(sin(ang), 0.0, cos(ang)) * 5.2 + Vector3.UP * 0.5
+	else:
+		# 내 등 뒤 위에서 상대들을 본다
+		var back := p.global_transform.basis.z
+		back.y = 0.0
+		want = p.global_position + back.normalized() * 4.2 + Vector3.UP * 2.6 + p.global_transform.basis.x * 1.2
+		mid = p.global_position.lerp(ai.global_position, 0.6) + Vector3.UP * 0.9
+	var space: PhysicsDirectSpaceState3D = _game.get_world_3d().direct_space_state
+	var hit: Dictionary = space.intersect_ray(PhysicsRayQueryParameters3D.create(mid, want, 1))
+	if not hit.is_empty():
+		want = mid.lerp(hit.position, 0.85)
+	_cam.global_position = want if _f < 12 else _cam.global_position.lerp(want, 0.12)
+	_cam.look_at(mid)
+
+
+## 캐릭터 만들기 화면: 무기·옷·색을 바꿔 가며 보여준다
+var _ed: Node
+
+
+func _editor_step() -> void:
+	if _f == 3:
+		_game.hud.open_build_editor(_game.player.build)
+	if _f == 6:
+		for n in _game.hud.find_children("*", "", true, false):
+			if n.has_method("_on_weapon") and n.has_method("_on_part"):
+				_ed = n
+				break
+	if _ed == null:
+		return
+	var seq := {30: ["w", "greatsword"], 45: ["p", "torso"], 60: ["l", "color", 3], 75: ["w", "kusarigama"],
+		90: ["p", "head"], 105: ["s", "str", 1], 112: ["s", "str", 1], 120: ["l", "color", 6], 135: ["w", "magic"],
+		150: ["p", "back"], 165: ["p", "legs"], 180: ["w", "hammer"], 192: ["l", "color", 1]}
+	if seq.has(_f):
+		var s: Array = seq[_f]
+		match s[0]:
+			"w":
+				_ed._on_weapon(s[1])
+			"p":
+				_ed._on_part(s[1], 1)
+			"l":
+				_ed._on_look(s[1], s[2])
+			"s":
+				_ed._change(s[1], s[2])
+
+
+## 경기장 날아서 둘러보기: 높고 먼 곳에서 내려오며 가운데를 본다
+func _fly_step() -> void:
+	if _f == 3:
+		_game.hud.visible = false
+		_game.player.visible = false
+		_game.player._weapon_root.visible = false
+		for d in _game.get_children():
+			if d is TrainingDummy:
+				d.visible = false
+		_cam = Camera3D.new()
+		_cam.fov = 64
+		_game.add_child(_cam)
+	if _cam == null:
+		return
+	_cam.make_current()
+	var a: Arena = _game.arena
+	var t := clampf((_f - 3) / float(_cfg.frames - 6), 0.0, 1.0)
+	t = t * t * (3.0 - 2.0 * t)
+	var from := Vector3(-20, 15, 26)
+	var to := Vector3(9, 4.5, 15)
+	var look_from := Vector3(2, 0, -4)
+	var look_to := Vector3(-1, 2.5, -6)
+	_cam.global_position = a.place(from.lerp(to, t))
+	_cam.look_at(a.place(look_from.lerp(look_to, t)))
+
+
+## 결투사 줄 세우기: 옷·무기·색이 다른 여섯 명을 카메라가 훑는다
+var _rigs: Array[BodyRig] = []
+var _holders: Array[Node3D] = []
+
+
+func _lineup_step() -> void:
+	if _f == 3:
+		_game.hud.hide_menu()
+		_game.hud.visible = false
+		_game.player.visible = false
+		_game.player._weapon_root.visible = false
+		for d in _game.get_children():
+			if d is TrainingDummy:
+				d.visible = false
+		var looks := [["guard", "sword", 0, "cape"], ["gale", "daggers", 2, "scarf"], ["mech", "hammer", 1, "none"],
+			["pilgrim", "magic", 6, "tails"], ["shadow", "kusarigama", 4, "scarf"], ["lancer", "spear", 5, "cape"]]
+		for i in looks.size():
+			var l: Array = looks[i]
+			var b := CharacterBuild.new()
+			b.weapon = l[1]
+			b.color = l[2]
+			b.skin = i % CharacterBuild.SKINS.size()
+			b.hair = i % CharacterBuild.HAIRS.size()
+			b.wear_set(l[0])
+			b.parts["back"] = l[3]
+			b.parts["head"] = FaceGear.ORDER[(i * 2 + 1) % FaceGear.ORDER.size()]
+			var h := Node3D.new()
+			_game.add_child(h)
+			h.global_position = _game.arena.place(Vector3(-3.6 + i * 1.8, 0.1, 2.0 - absf(i - 2.5) * 0.3))
+			h.rotation.y = _game.arena.yaw(0.0) + PI + deg_to_rad(18.0 - i * 7.0)
+			var r := BodyRig.new()
+			r.build = b
+			r.weapon = b.weapon
+			h.add_child(r)
+			r.set_pose(MoveSet.BODY_POSES.guard, 30.0)
+			_rigs.append(r)
+			_holders.append(h)
+		_cam = Camera3D.new()
+		_cam.fov = 36
+		_game.add_child(_cam)
+	if _cam == null:
+		return
+	for d in _game.get_children():
+		if d is TrainingDummy or d is Duelist:
+			d.visible = false
+	for r in _rigs:
+		r.animate(1.0 / 30.0, Vector3.ZERO)
+	# 한가운데 무렵 모두 공격 자세로
+	if _f == 95:
+		var moves := ["slash1", "slash3", "heavy", "heavy", "spin", "thrust"]
+		for i in _rigs.size():
+			var m := Weapons.move(_rigs[i].weapon, moves[i])
+			if m.has("body"):
+				_rigs[i].set_pose(m.body.strike, 40.0, str(m.get("hand", "")))
+	_cam.make_current()
+	var a: Arena = _game.arena
+	var t := clampf((_f - 3) / float(_cfg.frames - 6), 0.0, 1.0)
+	t = t * t * (3.0 - 2.0 * t)
+	_cam.global_position = a.place(Vector3(lerpf(-5.5, 5.5, t), lerpf(1.25, 1.5, t), lerpf(7.2, 7.8, t)))
+	_cam.look_at(a.place(Vector3(lerpf(-2.5, 3.0, t), 1.05, 1.5)))
