@@ -1870,3 +1870,110 @@ func add_vertical_help() -> void:
 	_help2.add_theme_color_override("font_color", Color(1.0, 0.9, 0.7, 0.92))
 	_help2.add_theme_constant_override("outline_size", 5)
 	_help_col.add_child(_help2)
+
+
+# ---------------- 불러오는 화면 ----------------
+## 경기 시작·다음 라운드·메뉴로 돌아갈 때: 버튼을 누르자마자 이 화면을 띄우고, 그 뒤에서 경기장을 만든다.
+## 새 장면도 이 화면을 켠 채 시작해서, 화면이 안정될 때(처음 그릴 때 멈칫하는 것이 끝날 때)까지 뒤에서 준비한 뒤 부드럽게 걷는다.
+## 그래서 준비하는 동안 멈춘 경기 화면이 뚝뚝 끊겨 보이지 않는다.
+
+## 다시 불러오기 직전에 켰나 (장면이 바뀌어도 남는다 → 새 HUD 도 켠 채 시작)
+static var loading_carry := false
+
+var _loading: Control
+var _loading_title: Label
+var _loading_bar: ColorRect
+var _loading_tween: Tween
+var _warm_texts := false
+
+
+func show_loading(title := "") -> void:
+	loading_carry = true
+	if _loading == null:
+		_loading = Control.new()
+		_loading.set_anchors_preset(Control.PRESET_FULL_RECT)
+		_loading.mouse_filter = Control.MOUSE_FILTER_STOP
+		var bg := ColorRect.new()
+		bg.color = UiStyle.NAVY_DEEP
+		bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+		_loading.add_child(bg)
+		var deco := Backdrop.new()
+		deco.set_anchors_preset(Control.PRESET_FULL_RECT)
+		_loading.add_child(deco)
+		var center := CenterContainer.new()
+		center.set_anchors_preset(Control.PRESET_FULL_RECT)
+		_loading.add_child(center)
+		var col := VBoxContainer.new()
+		col.alignment = BoxContainer.ALIGNMENT_CENTER
+		col.add_theme_constant_override("separation", 14)
+		center.add_child(col)
+		_loading_title = Label.new()
+		_loading_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		_loading_title.add_theme_font_override("font", UiStyle.display())
+		_loading_title.add_theme_font_size_override("font_size", 46)
+		_loading_title.add_theme_color_override("font_color", Color(1, 1, 1, 0.95))
+		col.add_child(_loading_title)
+		# 금색 줄: 가운데에서 좌우로 천천히 오가는 짧은 빛
+		var track := Control.new()
+		track.custom_minimum_size = Vector2(260, 4)
+		col.add_child(track)
+		var rail := ColorRect.new()
+		rail.color = Color(1, 1, 1, 0.12)
+		rail.set_anchors_preset(Control.PRESET_FULL_RECT)
+		track.add_child(rail)
+		_loading_bar = ColorRect.new()
+		_loading_bar.color = UiStyle.GOLD
+		_loading_bar.size = Vector2(70, 4)
+		track.add_child(_loading_bar)
+		var hint := Label.new()
+		hint.text = "불러오는 중"
+		hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		hint.add_theme_font_size_override("font_size", 18)
+		hint.add_theme_color_override("font_color", Color(0.86, 0.9, 1.0, 0.8))
+		col.add_child(hint)
+		_root.add_child(_loading)
+	_loading_title.text = title if title != "" else " "
+	_root.move_child(_loading, -1)
+	_loading.visible = true
+	_loading.modulate.a = 1.0
+	if _loading_tween and _loading_tween.is_valid():
+		_loading_tween.kill()
+	_loading_tween = create_tween().set_loops()
+	_loading_tween.tween_property(_loading_bar, "position:x", 190.0, 0.7).from(0.0).set_trans(Tween.TRANS_SINE)
+	_loading_tween.tween_property(_loading_bar, "position:x", 0.0, 0.7).set_trans(Tween.TRANS_SINE)
+
+
+func is_loading() -> bool:
+	return _loading != null and _loading.visible
+
+
+## 불러오는 화면을 부드럽게 걷는다
+func hide_loading(fade := 0.35) -> void:
+	loading_carry = false
+	end_warm_texts()
+	if not is_loading():
+		return
+	var tw := create_tween()
+	tw.tween_property(_loading, "modulate:a", 0.0, fade).set_trans(Tween.TRANS_SINE)
+	tw.tween_callback(func():
+		_loading.visible = false
+		if _loading_tween and _loading_tween.is_valid():
+			_loading_tween.kill())
+
+
+## 처음 쓰는 큰 글자는 그 순간 글자 모양을 만드느라 멈칫한다 ("3·2·1·싸워라!").
+## 불러오는 화면 뒤에서 미리 한 번 그려 둔다.
+func begin_warm_texts() -> void:
+	_warm_texts = true
+	_big_label.text = "321 싸워라! 결승 라운드"
+	_big_label.modulate = Color(1, 1, 1, 1)
+	_big_sub.text = "0123456789 : "
+	_big_sub.modulate = Color(1, 1, 1, 1)
+
+
+func end_warm_texts() -> void:
+	if not _warm_texts:
+		return
+	_warm_texts = false
+	_big_label.modulate.a = 0.0
+	_big_sub.modulate.a = 0.0
