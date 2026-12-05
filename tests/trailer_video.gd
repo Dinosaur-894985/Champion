@@ -33,6 +33,21 @@ const SHOTS := {
 	"fly_d": {"map": "d", "me": "sword", "skills": [], "style": "guard", "color": 0, "cam": "fly", "frames": 100},
 	"fly_p": {"map": "a", "me": "sword", "skills": [], "style": "guard", "color": 0, "cam": "fly", "frames": 100, "practice": true},
 	"lineup": {"map": "a", "me": "sword", "skills": [], "style": "guard", "color": 0, "cam": "lineup", "frames": 160},
+	# 보여주기용 플레이 영상 (자막 없음)
+	"sk_grapple": {"map": "a", "me": "spear", "skills": ["grapple", "double_jump"], "style": "lancer", "color": 5, "opp": "검객",
+		"cam": "fp", "frames": 220, "ev": {40: "skill:grapple", 135: "skill:grapple", 185: "special"}},
+	"sk_blink": {"map": "b", "me": "sword", "skills": ["blink", "rewind"], "style": "guard", "color": 0, "opp": "광전사",
+		"cam": "fp", "frames": 230, "ev": {50: "skill:blink", 140: "skill:rewind", 190: "skill:blink"}},
+	"sk_decoy": {"map": "d", "me": "daggers", "skills": ["decoy", "time_slow"], "style": "shadow", "color": 4, "opp": "탱커",
+		"cam": "fp", "frames": 220, "ev": {40: "skill:time_slow", 120: "skill:decoy", 170: "special"}},
+	"sk_reflect": {"map": "c", "me": "staff", "skills": ["reflect", "sprint"], "style": "monk", "color": 6, "opp": "궁수",
+		"cam": "fp", "frames": 220, "ev": {30: "skill:sprint", 90: "skill:reflect", 160: "special"}},
+	"duo": {"map": "b", "me": "sword", "skills": ["wall", "haste"], "style": "gale", "color": 0, "opp": "사슬꾼", "squad": 2,
+		"cam": "fp", "frames": 240, "ev": {60: "skill:haste", 150: "special"}},
+	"duel_long": {"map": "d", "me": "greatsword", "skills": ["iron_guard", "sprint"], "style": "mech", "color": 1, "opp": "사냥꾼",
+		"cam": "fp", "frames": 360, "ev": {120: "skill:sprint", 240: "special"}},
+	"train": {"map": "a", "me": "sword", "skills": ["wall", "blink"], "style": "guard", "color": 0, "cam": "dummy", "frames": 260,
+		"practice": true, "ev": {150: "special"}},
 	"editor": {"map": "a", "me": "sword", "skills": ["wall", "blink"], "style": "guard", "color": 0, "cam": "editor", "frames": 210},
 	"finish": {"map": "a", "me": "spear", "skills": ["wall", "double_jump"], "style": "lancer", "color": 0, "opp": "수리검사",
 		"cam": "fp", "frames": 250, "finish": true},
@@ -83,7 +98,7 @@ func _initialize() -> void:
 		Game.current_opponent = CharacterBuild.preset(_cfg.opp)
 	Game.squad_size = int(_cfg.get("squad", 1))
 	Game.current_squad = []
-	Game.next_mode = "practice" if _cfg.cam in ["editor", "fly", "lineup"] else "duel"
+	Game.next_mode = "practice" if _cfg.cam in ["editor", "fly", "lineup", "dummy"] else "duel"
 	Game.test_practice_map = _cfg.get("practice", false)
 	_game = GAME.instantiate()
 	root.add_child(_game)
@@ -107,6 +122,9 @@ func _process(_delta: float) -> bool:
 		return false
 	if _cfg.cam == "lineup":
 		_lineup_step()
+		return false
+	if _cfg.cam == "dummy":
+		_dummy_step()
 		return false
 	var p: Player = _game.player
 	if _f == 2:
@@ -362,3 +380,47 @@ func _lineup_step() -> void:
 	t = t * t * (3.0 - 2.0 * t)
 	_cam.global_position = a.place(Vector3(lerpf(-5.5, 5.5, t), lerpf(1.25, 1.5, t), lerpf(7.2, 7.8, t)))
 	_cam.look_at(a.place(Vector3(lerpf(-2.5, 3.0, t), 1.05, 1.5)))
+
+
+## 연습장: 가까운 허수아비에게 달려가 벤다 (피해 숫자가 뜬다)
+func _dummy_step() -> void:
+	var p: Player = _game.player
+	if _f == 2:
+		_game.hud.hide_menu()
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+		p.controls_enabled = true
+	if _f < 4:
+		return
+	var best: Node3D = null
+	for d in _game.find_children("*", "TrainingDummy", true, false):
+		if d.visible and (best == null or d.global_position.distance_to(p.global_position) < best.global_position.distance_to(p.global_position)):
+			best = d
+	if best == null:
+		return
+	var to := best.global_position + Vector3.UP * 1.1 - p.camera.global_position
+	var yaw := rad_to_deg(atan2(-to.x, -to.z))
+	while yaw - _yaw > 180.0:
+		yaw -= 360.0
+	while yaw - _yaw < -180.0:
+		yaw += 360.0
+	_yaw = lerpf(_yaw, yaw, 0.2)
+	_pitch = lerpf(_pitch, clampf(rad_to_deg(atan2(to.y, Vector2(to.x, to.z).length())), -25.0, 15.0), 0.2)
+	p.rotation.y = deg_to_rad(_yaw)
+	p.head.rotation.x = deg_to_rad(_pitch)
+	var flat := best.global_position - p.global_position
+	flat.y = 0.0
+	if flat.length() > 2.0:
+		Input.action_press("move_forward")
+	else:
+		Input.action_release("move_forward")
+	var ev: Dictionary = _cfg.get("ev", {})
+	if ev.has(_f):
+		_event(p, str(ev[_f]))
+	if _hold > 0:
+		_hold -= 1
+		if _hold == 0:
+			p.attack_released()
+	elif flat.length() < 2.8 and p.sm.state in ["free", "attack"] and _f % 13 == 0:
+		var dirs := ["left", "right", "up", "down", "mid"]
+		p.attack_pressed(dirs[_rng.randi_range(0, dirs.size() - 1)], _rng.randf_range(-1, 1))
+		_hold = 2

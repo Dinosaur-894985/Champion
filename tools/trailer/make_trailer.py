@@ -2,6 +2,7 @@
 """소개영상 합치기: 장면 avi + 글자 그림(png) + 배경음악 → mp4 (핸드폰에서 보기 좋은 1080p H.264).
 
 쓰는 법: python3 tools/trailer/make_trailer.py <장면 avi 폴더> <글자 png 폴더> <결과.mp4>
+       python3 tools/trailer/make_trailer.py play <장면 avi 폴더> <결과.mp4>   (자막 없는 플레이 영상)
  - 장면 avi: tests/trailer_video.gd 로 찍는다 (파일 이름 = 장면 이름)
  - 글자 png: tools/trailer/captions.py 로 만든다 (title_bg, title_logo, end_logo, c_*)
 """
@@ -27,6 +28,13 @@ CUTS = [
     ("squad", 90, 110, "c_squad"),
     ("fly_p", 20, 60, "c_practice"),
     ("finish", 128, 112, None),
+]
+# 보여주기용 플레이 영상: 자막·로고 없이 게임 화면만 길게 (-- play)
+PLAY_CUTS = [
+    ("duel_long", 12, 348), ("fp_sword", 15, 175), ("sk_blink", 12, 218), ("fp_daggers", 15, 165),
+    ("sk_grapple", 12, 208), ("fp_hammer", 15, 155), ("sk_reflect", 12, 208), ("fp_magic", 15, 155),
+    ("sk_decoy", 12, 208), ("fp_kusa", 15, 155), ("fp_bow", 15, 95), ("fp_pistol", 15, 75),
+    ("duo", 12, 228), ("squad", 12, 198), ("train", 100, 160), ("finish", 12, 228),
 ]
 TITLE = 75     # 처음 로고 (프레임)
 ENDING = 120   # 끝 로고
@@ -64,7 +72,28 @@ def cut(avi_dir, png_dir, out, name, start, length, cap):
     run(["ffmpeg", "-y", *ins, "-filter_complex", fc, "-map", "[v]", "-map", "[a]", *ENC, out])
 
 
+def play(avi_dir, out):
+    work = out + ".parts"
+    os.makedirs(work, exist_ok=True)
+    parts = []
+    for i, (name, start, length) in enumerate(PLAY_CUTS):
+        p = f"{work}/{i:02d}_{name}.mp4"
+        cut(avi_dir, None, p, name, start, length, None)
+        parts.append(p)
+    with open(f"{work}/list.txt", "w") as f:
+        for p in parts:
+            f.write(f"file '{os.path.abspath(p)}'\n")
+    total = sum(c[2] for c in PLAY_CUTS) / FPS
+    run(["ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", f"{work}/list.txt", "-c:v", "copy",
+         "-af", f"afade=t=out:st={total - 1.5}:d=1.5,alimiter=limit=0.95", "-c:a", "aac", "-b:a", "192k",
+         "-movflags", "+faststart", out])
+    print(f"=> {out} ({total:.1f}s)")
+
+
 def main():
+    if sys.argv[1] == "play":
+        play(sys.argv[2], sys.argv[3])
+        return
     avi_dir, png_dir, out = sys.argv[1], sys.argv[2], sys.argv[3]
     root = os.path.dirname(os.path.abspath(__file__))
     music = os.path.join(root, "..", "..", "audio", "music", "arena.ogg")
