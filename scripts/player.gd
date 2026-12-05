@@ -3414,7 +3414,6 @@ func add_gauge(amount: float) -> void:
 	if gauge != before:
 		gauge_changed.emit(gauge, Weapons.GAUGE_MAX)
 		if before < Weapons.GAUGE_MAX and gauge >= Weapons.GAUGE_MAX:
-			combat_event.emit("필살기 준비!  V", Color(1.0, 0.85, 0.3))
 			_play("special_ready")
 
 
