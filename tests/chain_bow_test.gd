@@ -3,9 +3,9 @@ extends SceneTree
 ##  1) 활 Q (속사): 10m 앞 AI 에게 화살이 날아가 맞는다 (화살 모양으로)
 ##  2) 활 시위 끝까지 당기기: 빠른 한 발보다 훨씬 세고, 막기를 깨뜨린다
 ##  3) 사슬낫 Q (사슬 끌어오기): 5.5m 앞 AI 를 맞혀 내 앞까지 끌어온다
-##  4) 사슬낫 필살기 낚아채기: 8m 앞 AI 를 끌어와 바로 벤다 (큰 피해)
-##  5) 낚아채기가 빗나가면 한동안 빈틈 (필살기 상태가 오래 이어진다)
-##  6) 활 필살기 유도 화살: 옆으로 비껴 선 AI 도 쫓아가 여러 발 맞는다
+##  4) 사슬낫 필살기 사슬 소용돌이: 5m 앞 AI 를 끌어당기고 끝에 벤다
+##  5) 활 필살기 별빛 저격: 누르고 있으면 확대되고, 오래 조준할수록 세다
+##  6) 별빛 저격은 막고 있는 상대도 꿰뚫는다 (빨리 놓은 한 발)
 ##  7) AI 사슬낫: 중간 거리에서 사슬을 던져 나를 끌어온다
 ##  8) AI 활: 멀리서 스스로 쏜다
 ##  9) 사슬 걸기: 공중에서 Q 로 벽/지붕에 사슬을 걸고 날아간다
@@ -32,9 +32,9 @@ func _initialize() -> void:
 
 func _weapon_for(part: int) -> Array:
 	match part:
-		1, 2, 6:
+		1, 2, 5, 6:
 			return ["bow", "sword"]
-		3, 4, 5, 9:
+		3, 4, 9:
 			return ["kusarigama", "sword"]
 		7:
 			return ["sword", "kusarigama"]
@@ -117,9 +117,9 @@ func _process(_delta: float) -> bool:
 		1: _quick_shot(p, ai)
 		2: _full_draw(p, ai)
 		3: _chain_pull(p, ai)
-		4: _yank(p, ai)
-		5: _yank_miss(p, ai)
-		6: _volley(p, ai)
+		4: _vortex(p, ai)
+		5: _snipe_hold(p, ai)
+		6: _snipe_block(p, ai)
 		7: _ai_chain(p, ai)
 		8: _ai_bow(p, ai)
 		9: _hook(p, ai)
@@ -195,49 +195,58 @@ func _chain_pull(p: Player, ai: Duelist) -> void:
 		_next()
 
 
-# 4) 낚아채기
-func _yank(p: Player, ai: Duelist) -> void:
+# 4) 사슬 소용돌이: 끌어당기고 끝에 벤다
+func _vortex(p: Player, ai: Duelist) -> void:
 	if _f == 2:
 		_hold_ai(ai)
-		_place(p, ai, 8.0)
+		_place(p, ai, 5.0)
 		p.gauge = Weapons.GAUGE_MAX
 	if _f == 5:
 		p.try_special()
-	if _f == 90:
+	if _f == 160:
+		# 끝 베기 전: 끌려와 있다
+		_v.d = Vector2(ai.global_position.x - p.global_position.x, ai.global_position.z - p.global_position.z).length()
+	if _f == 240:
 		var lost := _ai_lost(ai)
-		var d := Vector2(ai.global_position.x - p.global_position.x, ai.global_position.z - p.global_position.z).length()
-		_check("yank", lost >= 25 and p._yank_done, "lost=%d slashed=%s dist=%.1f" % [lost, p._yank_done, d])
+		_check("vortex", lost >= 20 and float(_v.d) < 3.0 and p.sm.state != "special", "lost=%d dist_before_end=%.1f state=%s" % [lost, _v.d, p.sm.state])
 		_next()
 
 
-# 5) 낚아채기 빗나감: 빈틈
-func _yank_miss(p: Player, ai: Duelist) -> void:
+# 5) 별빛 저격: 누르고 있으면 확대, 오래 조준하면 세다
+func _snipe_hold(p: Player, ai: Duelist) -> void:
 	if _f == 2:
 		_hold_ai(ai)
-		_place(p, ai, 8.0)
-		p.rotation.y = PI * 0.5   # 옆을 본다
+		_place(p, ai, 20.0)
 		p.gauge = Weapons.GAUGE_MAX
 	if _f == 5:
+		Input.action_press("special")
 		p.try_special()
-	if _f > 5 and p.sm.state == "special":
-		_v.sp_frames = int(_v.get("sp_frames", 0)) + 1
-	if _f == 150:
-		var t := float(_v.get("sp_frames", 0)) / 60.0
-		_check("yank_miss", _ai_lost(ai) == 0 and p._yank_missed and t > 1.5, "missed=%s special_time=%.2fs" % [p._yank_missed, t])
+	if _f == 95:
+		_v.fov = p.camera.fov
+		_v.still = p.sm.state == "special" and p._sp_phase == "windup"
+	if _f == 110:
+		Input.action_release("special")
+	if _f == 160:
+		var lost := _ai_lost(ai)
+		_check("snipe_hold", lost >= 25 and float(_v.fov) < 60.0 and _v.still, "lost=%d fov_while_aiming=%.0f still_aiming=%s" % [lost, _v.fov, _v.still])
 		_next()
 
 
-# 6) 유도 화살: 앞에서 4m 비껴 선 상대도 쫓는다
-func _volley(p: Player, ai: Duelist) -> void:
+# 6) 별빛 저격은 막기를 꿰뚫는다
+func _snipe_block(p: Player, ai: Duelist) -> void:
 	if _f == 2:
 		_hold_ai(ai)
-		_place(p, ai, 14.0, 4.0)
+		_place(p, ai, 12.0)
+		ai.active = true
+		ai.guard_dir = "high"
+		ai.sm.go("block")
+		ai.active = false
 		p.gauge = Weapons.GAUGE_MAX
 	if _f == 5:
 		p.try_special()
-	if _f == 170:
-		var n := int(ai.stats.get("got_hit", 0))
-		_check("volley", n >= 3, "arrows_hit=%d lost=%d" % [n, _ai_lost(ai)])
+	if _f == 60:
+		var lost := _ai_lost(ai)
+		_check("snipe_block", lost >= 10 and int(ai.stats.get("got_blocked", 0)) == 0, "lost=%d ai_state=%s" % [lost, ai.state])
 		_next()
 
 

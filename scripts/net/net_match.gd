@@ -57,6 +57,7 @@ func _ready() -> void:
 	player.attack_started.connect(func(kind: String): _send_attack.call_deferred(kind))
 	player.charge_started.connect(func(): net.send({"t": "charge"}))
 	player.feinted.connect(func(): net.send({"t": "feint"}))
+	player.ult_event.connect(func(kind: String): net.send({"t": "ult", "k": kind}))
 	player.died.connect(_on_local_died)
 	player.skills.used.connect(_send_skill)
 	player.skills.ended.connect(func(sk: String):
@@ -202,6 +203,10 @@ func _on_msg(m: Dictionary) -> void:
 			puppet.net_charge()
 		"feint":
 			puppet.net_feint()
+		"ult":
+			var k := str(m.get("k", ""))
+			if k in ["release", "orbit_fire"]:
+				puppet.net_ult(k)
 		"sk":
 			var sk := str(m.get("s", ""))
 			if sk in ["decoy", "time_slow", "reflect", "rewind", "mark", "mark_end", "sprint", "sprint_off", "cloak_off",

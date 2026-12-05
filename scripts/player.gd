@@ -764,7 +764,7 @@ func _physics_process(delta: float) -> void:
 	if _crouching:
 		speed *= float(MoveSet.RUN.crouch_mult)
 
-	if not sm.is_in(["dash", "climb", "wallrun", "grapple", "plunge", "hang", "zip", "slide"]):
+	if not sm.is_in(["dash", "climb", "wallrun", "grapple", "plunge", "hang", "zip", "slide"]) and not _ult_drive:
 		var target := dir * speed
 		var hv := Vector2(velocity.x, velocity.z)
 		var accel := AIR_ACCEL
@@ -1035,6 +1035,8 @@ func _move_mult() -> float:
 			return 0.55
 		"stagger":
 			return 0.35 if _stun_kind != "flinch" else 0.6
+		"special":
+			return float(_sp.get("move_mult", 1.0)) if _sp_phase in ["windup", "active"] else 1.0
 	return 1.0
 
 
@@ -1872,6 +1874,9 @@ func _resolve_attack(info: Dictionary, attacker: Node3D) -> String:
 	_hit_weapon = str(attacker.get("weapon")) if attacker.get("weapon") != null else "sword"
 	var to_attacker := attacker.global_position - global_position
 	to_attacker.y = 0
+	var ug := _ult_guard(info, attacker)
+	if ug != "":
+		return ug
 	if _iframes > 0.0:
 		combat_event.emit("회피!", Color(0.6, 0.9, 1.0))
 		if _since_dash <= PERFECT_DODGE:
@@ -2180,7 +2185,9 @@ func _update_camera(delta: float, on_floor: bool, sprinting: bool) -> void:
 	camera.rotation = _kick + Vector3(0, 0, _roll + _tilt)
 	# 달리거나 대시할 때 시야가 넓어짐
 	var target_fov := 78.0
-	if sm.state == "dash":
+	if sm.state == "special" and float(_ult.get("zoom", 0.0)) > 0.0:
+		target_fov = lerpf(70.0, 32.0, float(_ult.zoom))   # 활 '별빛 저격': 조준하며 확대
+	elif sm.state == "dash":
 		target_fov = 90.0
 	elif sm.state == "wallrun":
 		target_fov = 92.0
@@ -3395,10 +3402,8 @@ func on_pickup(kind: String) -> void:
 # ---------------- 필살기 (기본 R) ----------------
 # 무기마다 하나. 게이지(gauge)가 다 차야 쓸 수 있다. 수치는 scripts/combat/weapons.gd 의 special.
 # 게이지는 때리고, 맞고, 막고, 튕겨내고, 아슬하게 피할 때 찬다.
-#   whirl  회오리 베기 (한손검): 둘레를 모두 벤다
-#   quake  대지 가르기 (대검): 뛰어올라 앞쪽 넓게 내리찍는다
-#   shadow 그림자 습격 (쌍단검): 상대 등 뒤로 순간이동해 두 번 찌른다
-#   rush   돌진 찌르기 (창): 앞으로 내달리며 꿰뚫는다
+#   무기마다 효과(effect)가 다르다 → 아래 '무기별 필살기 (2026-12 개편)' 와 UltKit.
+#   whirl/quake/shadow/rush/flurry/storm/yank/volley 는 옛 필살기 (지금 무기 표에서는 안 쓰지만 효과로 남겨 둠)
 
 var _sp := {}
 var _sp_phase := ""
@@ -3422,6 +3427,9 @@ func special_ready() -> bool:
 
 
 func try_special() -> void:
+	if _can_act() and is_instance_valid(_ult_orbit) and not _ult_orbit.fired:
+		_orbit_fire()   # 수리검 '칼날 궤도': 다시 누르면 날린다
+		return
 	if not _can_act() or sm.state == "special":
 		return
 	if not special_ready():
@@ -3458,10 +3466,12 @@ func _special_enter(_d: Dictionary) -> void:
 		velocity.y = 5.5    # 뛰어오른다
 		velocity.x *= 0.3
 		velocity.z *= 0.3
+	_ult_enter()
 	attack_started.emit("special")
 
 
 func _special_exit() -> void:
+	_ult_cleanup()
 	_sp_phase = ""
 	_move = ""
 	_blade_mat.emission = Color(1.0, 0.72, 0.3)
@@ -3478,7 +3488,9 @@ func _special_update(delta: float) -> void:
 			var k := 1.0 - clampf(_attack_timer / maxf(float(_sp.windup), 0.01), 0.0, 1.0)
 			_blade_mat.emission_energy_multiplier = 0.6 + k * 3.0
 			_tremble = k * 0.6
-			if _attack_timer <= 0.0:
+			if str(_sp.effect) in HOLD_ULTS:
+				_ult_hold_update(delta)
+			elif _attack_timer <= 0.0:
 				_special_active(fwd)
 		"active":
 			match _sp.effect:
@@ -3498,6 +3510,8 @@ func _special_update(delta: float) -> void:
 					_special_multi()
 				"yank":
 					_yank_update(delta)
+				"vow", "colossus", "dance", "javelin", "spinwall", "orbit", "meteor", "vortex", "snipe", "leap", "gundance":
+					_ult_update(delta, fwd)
 				"shadow":
 					# 두 번째 찌르기
 					if _sp_hits == 1 and _attack_timer <= float(_sp.active) * 0.45:
@@ -3512,6 +3526,8 @@ func _special_update(delta: float) -> void:
 					# 사슬이 빗나갔다: 감아 들이는 동안 한참 빈틈
 					_attack_timer = float(_sp.miss_recover)
 					combat_event.emit("사슬을 감아 들인다… 빈틈!", Color(1.0, 0.55, 0.4))
+				if _sp.effect == "meteor" and str(_ult.get("stage", "")) == "miss":
+					_attack_timer = float(_sp.miss_recover)
 				_tremble = 0.0
 				_tween_back(float(_sp.recover))
 		"recover":
@@ -3566,6 +3582,8 @@ func _special_active(fwd: Vector3) -> void:
 			_yank_start()
 		"bolt":
 			_cast_bolt(fwd)
+		"vow", "colossus", "dance", "javelin", "spinwall", "orbit", "meteor", "vortex", "snipe", "leap", "gundance":
+			_ult_begin(fwd)
 
 
 ## 마법 지팡이 필살기: 가까운 상대 발밑에 낙뢰 고리 (없으면 앞쪽 땅에)
@@ -3578,6 +3596,546 @@ func _cast_bolt(fwd: Vector3) -> void:
 			float(_sp.delay), float(_sp.radius), float(_sp.get("track", 0.3)), build.accent().lightened(0.25))
 	Fx.sparks(get_parent(), _blade_tip.global_position, Vector3.UP, 24, build.accent().lightened(0.4))
 	_shake = maxf(_shake, 0.3)
+
+
+# ---------------- 무기별 필살기 (2026-12 개편) ----------------
+# vow 맹세의 반격(한손검) · colossus 거인의 칼(대검) · dance 그림자 연무(쌍단검) · javelin 비상 투창(창)
+# spinwall 회전 방벽(봉) · orbit 칼날 궤도(수리검) · meteor 백열 연권(맨몸) · vortex 사슬 소용돌이(사슬낫)
+# snipe 별빛 저격(활) · leap 천둥 낙하(망치) · gundance 총잡이의 춤(권총). 공용 효과는 UltKit.
+
+const HOLD_ULTS := ["colossus", "snipe"]   # 누르고 있는 동안 모으는 필살기
+
+## 온라인: 누르던 필살기를 놓았다, 수리검을 날렸다 (NetMatch 가 상대에게 보낸다)
+signal ult_event(kind: String)
+
+var _ult := {}
+var _ult_drive := false          # 필살기가 몸 움직임을 직접 정한다 (걷기 힘을 섞지 않는다)
+var _ult_orbit: UltKit.Orbit
+var _ult_blade: MeshInstance3D   # 거인의 칼 빛 칼날
+var _ult_disc: MeshInstance3D    # 회전 방벽 원판
+
+
+func _ult_info(dmg: float, extra := {}) -> Dictionary:
+	var info := _sp_info(dmg, extra)
+	info.knockdown = bool(extra.get("knockdown", _sp.get("knockdown", false)))
+	return info
+
+
+## UltKit 이 때린 뒤 부른다: 맞은 느낌
+func _ult_landed(r: String, body: Node3D, info: Dictionary) -> void:
+	if UltKit.landed(r) and is_instance_valid(body):
+		Fx.impact(get_parent(), body.global_position + Vector3(0, 1.2, 0), Vector3.UP, Color(0.75, 0.1, 0.08), 12)
+		if str(info.get("react", "")) == "stagger":
+			_on_hit_landed(true)
+		else:
+			_shake = maxf(_shake, 0.2)
+
+
+func _ult_fwd() -> Vector3:
+	var f := -transform.basis.z
+	f.y = 0
+	return f.normalized()
+
+
+## 조준점 가까이 있는 상대 (화면 가운데에서 cone 안)
+func _ult_aimed(max_range: float, cone := 0.8) -> Node3D:
+	var look := -camera.global_transform.basis.z
+	var best: Node3D = null
+	var best_dot := cone
+	for b in UltKit.foes(self, max_range):
+		var to: Vector3 = (b as Node3D).global_position + Vector3.UP * 1.1 - camera.global_position
+		var d := look.dot(to.normalized())
+		if d > best_dot:
+			best = b
+			best_dot = d
+	return best
+
+
+## 준비 시작 (_special_enter 끝에서)
+func _ult_enter() -> void:
+	_ult = {}
+	_ult_drive = false
+	match str(_sp.effect):
+		"colossus":
+			_ult_blade = UltKit.make_giant_blade(_blade_tip, UltKit.C_GIANT)
+			_ult_blade.rotation_degrees = Vector3(0, 0, 0)
+		"snipe":
+			_ult.zoom = 0.0
+	if str(_sp.effect) in HOLD_ULTS:
+		_attack_timer = 99.0   # 상대 화면은 놓을 때까지 기다린다 (ult_event "release")
+
+
+## 모으는 필살기의 준비: 놓거나 다 모으면 쏜다
+func _ult_hold_update(delta: float) -> void:
+	var t := sm.time
+	var hold_max := float(_sp.hold_max)
+	var k := clampf((t - float(_sp.windup)) / maxf(hold_max - float(_sp.windup), 0.01), 0.0, 1.0)
+	_ult.k = k
+	var held := _can_act() and Input.is_action_pressed("special")
+	match str(_sp.effect):
+		"colossus":
+			var lv := int(floor(k * 3.0 + 0.001))
+			if lv > int(_ult.get("lv", 0)):
+				_ult.lv = lv
+				_play("charge_ready" if lv >= 3 else "swing", 1.0 + lv * 0.1, -2.0)
+				Fx.sparks(get_parent(), _blade_tip.global_position, Vector3.UP, 10 + lv * 6, UltKit.C_GIANT)
+				_shake = maxf(_shake, 0.15 * lv)
+			if is_instance_valid(_ult_blade):
+				var len := 0.6 + 2.2 * k
+				_ult_blade.scale = _ult_blade.scale.lerp(Vector3(1.0 + k, len, 1.0), clampf(delta * 14.0, 0.0, 1.0))
+			_blade_mat.emission_energy_multiplier = 1.0 + k * 4.0
+			_tremble = 0.2 + k * 0.6
+		"snipe":
+			_ult.zoom = k
+			_tremble = 0.0
+	if t >= float(_sp.windup) and (not held or t >= hold_max):
+		ult_event.emit("release")
+		_special_active(_ult_fwd())
+
+
+## 휘두르는 순간 (_special_active 에서)
+func _ult_begin(fwd: Vector3) -> void:
+	match str(_sp.effect):
+		"vow":
+			_ult.stance = true
+			_blade_mat.emission = UltKit.C_VOW
+			_blade_mat.emission_energy_multiplier = 3.0
+			SkillFx.ring(get_parent(), global_position + Vector3.UP * 0.05, UltKit.C_VOW, 1.6, 0.4)
+			combat_event.emit("받아칠 준비…", UltKit.C_VOW)
+		"colossus":
+			var k := float(_ult.get("k", 0.0))
+			var length := lerpf(float(_sp.len_min), float(_sp.len_max), k)
+			var big := k >= 0.66
+			var info := _ult_info(lerpf(float(_sp.damage), float(_sp.damage_max), k),
+					{"guard": "unblockable" if big else "break", "knockdown": big, "push": 6.0 + 6.0 * k})
+			for b in UltKit.in_band(self, global_position, fwd, length, 1.3 + 0.5 * k):
+				UltKit.strike(self, b, info)
+			UltKit.ground_slash(get_parent(), global_position + fwd * 0.6, fwd, length, 1.6 + 0.8 * k, UltKit.C_GIANT)
+			velocity += fwd * float(_sp.lunge)
+			_shake = 0.6 + k * 0.7
+			_kick.x += deg_to_rad(-5.0 - 4.0 * k)
+			_play("slam", 0.9 - k * 0.1)
+			if is_instance_valid(_ult_blade):
+				var tw := _ult_blade.create_tween()
+				tw.tween_property(_ult_blade, "scale", Vector3(0.2, _ult_blade.scale.y, 1), 0.25)
+		"dance":
+			_ult.i = 0
+			_ult.next = 0.0
+			_ult.targets = UltKit.foes(self, float(_sp.jump))
+			_iframes = maxf(_iframes, float(_sp.active) + 0.15)
+			_ult_drive = true
+			if (_ult.targets as Array).is_empty():
+				blink_toward(fwd)
+				_special_sweep(2.4, 0.2)
+				_attack_timer = 0.0
+		"javelin":
+			var dir := -camera.global_transform.basis.z
+			var from := camera.global_position + dir * 0.6 + transform.basis.x * 0.2
+			UltKit.javelin(self, from, dir, _ult_info(float(_sp.damage)), true, float(_sp.throw_dist))
+			_weapon_root.visible = false
+			_play(_wsnd("swing_heavy"), 0.8)
+			_kick.x += deg_to_rad(-3.0)
+			_ult.flying = false
+		"spinwall":
+			_ult.tick = 0.0
+			_ult_drive = true
+			_ult_disc = UltKit.make_disc(camera, 0.55, UltKit.C_STAFF)
+			_ult_disc.position = Vector3(0, -0.12, -0.75)
+			_kill_weapon_tween()
+		"orbit":
+			if is_instance_valid(_ult_orbit):
+				_ult_orbit.queue_free()
+			_ult_orbit = UltKit.orbit(self, _ult_info(float(_sp.tick_damage), {"guard": "normal", "react": "flinch", "push": 1.0, "lift": 1.0}),
+					_ult_info(float(_sp.shot_damage), {"projectile": false}), true, float(_sp.life))
+			combat_event.emit("다시 누르면 날린다", UltKit.C_BLADE)
+		"meteor":
+			_ult.stage = "rush"
+			_ult_drive = true
+			camera.fov += 8.0
+		"vortex":
+			var tick := _ult_info(float(_sp.tick_damage), {"guard": "unblockable", "react": "flinch", "push": -float(_sp.pull_speed), "lift": 1.2, "knockdown": false})
+			var final := _ult_info(float(_sp.damage))
+			UltKit.vortex(self, tick, final, true, float(_sp.life))
+		"snipe":
+			var k := float(_ult.get("k", 0.0))
+			var dir := -camera.global_transform.basis.z
+			var from := camera.global_position + dir * 0.5
+			var to := from + dir * float(_sp.range)
+			var info := _ult_info(lerpf(float(_sp.damage), float(_sp.damage_max), k), {"knockdown": k >= 0.8, "push": 4.0 + 6.0 * k})
+			for b in UltKit.foes(self, float(_sp.range)):
+				if UltKit.body_line_dist(b, from, to) < 0.55:
+					UltKit.strike(self, b, info, dir)
+			var wall := UltKit.wall_hit(self, from, to)
+			var beam_from := _blade_tip.global_position
+			UltKit.snipe_beam(get_parent(), beam_from, to, k)
+			if not wall.is_empty():
+				Fx.sparks(get_parent(), wall.position, wall.normal, 14, UltKit.C_SNIPE)
+			_bow_nock_t = 0.12
+			_kick.x += deg_to_rad(-3.0 - 4.0 * k)
+			_shake = 0.3 + 0.4 * k
+			_play("arrow_release", 0.8)
+			_play("bolt_strike", 1.4, -6.0)
+		"leap":
+			var spot := global_position + fwd * 8.0
+			var t := _ult_aimed(float(_sp.leap_range), 0.85)
+			if t != null:
+				spot = t.global_position
+			else:
+				var look := -camera.global_transform.basis.z
+				var hit := UltKit.wall_hit(self, camera.global_position, camera.global_position + look * float(_sp.leap_range))
+				if not hit.is_empty():
+					spot = hit.position + hit.normal * 0.6
+				else:
+					spot = camera.global_position + look * float(_sp.leap_range)
+				var down := UltKit.wall_hit(self, spot + Vector3.UP * 0.5, spot + Vector3.DOWN * 12.0)
+				if not down.is_empty():
+					spot = down.position
+			var flat := Vector3(spot.x - global_position.x, 0, spot.z - global_position.z)
+			var tt := clampf(flat.length() / 14.0, 0.5, 0.85)
+			var dy := spot.y - global_position.y
+			velocity = flat / tt + Vector3.UP * ((dy + 0.5 * _gravity * tt * tt) / tt)
+			_ult_drive = true
+			_ult.t = 0.0
+			_ult.air = tt
+			_play("jump", 0.8)
+			SkillFx.ring(get_parent(), global_position + Vector3.UP * 0.05, UltKit.C_LEAP, 1.4, 0.3)
+			combat_event.emit(str(_sp.name) + "!", UltKit.C_LEAP)
+		"gundance":
+			_ult.i = -1
+			_ult_drive = true
+
+
+func _ult_update(delta: float, fwd: Vector3) -> void:
+	match str(_sp.effect):
+		"vow":
+			if _ult.has("counter"):
+				_ult.counter_t = float(_ult.counter_t) - delta
+				if float(_ult.counter_t) <= 0.0 and not _ult.get("struck", false):
+					_ult.struck = true
+					_vow_counter(_ult.counter)
+			elif _attack_timer <= 0.0:
+				# 아무도 안 쳤다: 초승달 검기
+				var dir := -camera.global_transform.basis.z
+				dir.y = clampf(dir.y, -0.25, 0.25)
+				UltKit.crescent(get_parent(), self, camera.global_position + dir * 0.8 + Vector3.DOWN * 0.3, dir.normalized(),
+						_ult_info(float(_sp.damage)), true, float(_sp.wave_speed), float(_sp.wave_life))
+				_play(_wsnd("swing_heavy"), 1.1)
+				_play("sp_whirl", 1.2, -4.0)
+				_kill_weapon_tween()
+				_weapon_tween = create_tween()
+				_tween_pose(_weapon_tween, Weapons.fp_pose(weapon, "rest") if not _sp.has("fp") else _sp.fp.strike, 0.1, Tween.TRANS_EXPO, Tween.EASE_OUT)
+				_roll = deg_to_rad(8.0)
+		"dance":
+			velocity = Vector3.ZERO
+			var n := int(_sp.strikes)
+			var gap := float(_sp.active) / float(n)
+			var elapsed := float(_sp.active) - _attack_timer
+			while int(_ult.i) < n and elapsed >= gap * float(_ult.i):
+				var i := int(_ult.i)
+				_ult.i = i + 1
+				var list: Array = (_ult.targets as Array).filter(func(b): return is_instance_valid(b) and not bool(b.get("dead")))
+				if list.is_empty():
+					_attack_timer = 0.0
+					break
+				var t: Node3D = list[i % list.size()]
+				var start := global_position
+				var ang := UltKit.yaw_to(t.global_position, global_position) + PI + float(i) * 2.51
+				var spot := UltKit.spot_around(self, t, ang, 1.35)
+				global_position = spot
+				rotation.y = UltKit.yaw_to(spot, t.global_position)
+				head.rotation.x = deg_to_rad(-6.0)
+				SkillFx.beam(get_parent(), start + Vector3.UP * 1.1, spot + Vector3.UP * 1.1, UltKit.C_SHADOW, 0.06, 0.25)
+				Fx.sparks(get_parent(), spot + Vector3.UP, Vector3.UP, 10, UltKit.C_SHADOW)
+				var last := i == n - 1
+				var extra := {"react": "stagger", "push": 5.0, "lift": 3.0} if last else {}
+				UltKit.strike(self, t, _ult_info(float(_sp.last_damage) if last else float(_sp.damage), extra))
+				_kill_weapon_tween()
+				_weapon_tween = create_tween()
+				_tween_pose(_weapon_tween, _sp.fp.strike if i % 2 == 0 else _sp.fp.windup, gap * 0.8, Tween.TRANS_EXPO, Tween.EASE_OUT)
+				_roll = deg_to_rad(7.0) * (1.0 if i % 2 == 0 else -1.0)
+				_play(_wsnd("swing"), 1.1 + i * 0.05, -1.0)
+				_shake = maxf(_shake, 0.25)
+		"javelin":
+			if _ult.get("flying", false):
+				var dest: Vector3 = _ult.dest
+				var tb = _ult.get("body")
+				if tb is Node3D and is_instance_valid(tb):
+					# 꽂힌 상대가 밀려나도 따라간다
+					var away := global_position - (tb as Node3D).global_position
+					away.y = 0
+					dest = (tb as Node3D).global_position + away.normalized() * 1.2 + Vector3.UP * 0.2
+				var to := dest - global_position
+				_ult.ft = float(_ult.ft) + delta
+				if to.length() < 1.0 or float(_ult.ft) > 0.7 or (is_on_wall() and float(_ult.ft) > 0.1):
+					_ult.flying = false
+					_ult_drive = false
+					velocity = Vector3(velocity.x * 0.15, minf(velocity.y, -4.0), velocity.z * 0.15)
+					var info := _ult_info(float(_sp.slam_damage), {"knockdown": false, "push": 5.0, "lift": 3.0})
+					for b in UltKit.in_radius(self, global_position, float(_sp.slam_radius)):
+						UltKit.strike(self, b, info)
+					SkillFx.ring(get_parent(), global_position + Vector3.UP * 0.1, UltKit.C_SPEAR, float(_sp.slam_radius), 0.35)
+					_slam_fx(1.4)
+					_play("slam", 1.1)
+					_weapon_root.visible = true
+					_attack_timer = 0.0
+				else:
+					velocity = to.normalized() * 28.0
+			elif _attack_timer < 0.1 and not _ult.has("dest"):
+				_attack_timer = 0.1   # 창이 아직 날아가는 중
+		"spinwall":
+			var walk := fwd * float(_sp.walk)
+			velocity.x = walk.x
+			velocity.z = walk.z
+			if is_instance_valid(_ult_disc):
+				_ult_disc.rotate_object_local(Vector3.UP, delta * 22.0)
+			_weapon_pivot.rotation = Vector3(deg_to_rad(-10.0), 0, sm.time * 24.0)
+			_weapon_pivot.position = Vector3(-0.15, 0.05, -0.15)
+			_ult.tick = float(_ult.tick) - delta
+			if float(_ult.tick) <= 0.0:
+				_ult.tick = float(_sp.tick)
+				var info := _ult_info(float(_sp.tick_damage), {"guard": "normal", "react": "flinch", "push": 3.0, "lift": 1.0, "knockdown": false})
+				for b in UltKit.in_radius(self, global_position, 2.5, fwd, 0.3):
+					UltKit.strike(self, b, info)
+				_play(_wsnd("swing"), 1.3, -6.0)
+			if _attack_timer <= 0.0:
+				# 끝: 쳐올리기
+				for b in UltKit.in_radius(self, global_position, float(_sp.reach), fwd, 0.2):
+					UltKit.strike(self, b, _ult_info(float(_sp.damage)))
+				_play(_wsnd("swing_heavy"), 0.9)
+				_kick.x += deg_to_rad(6.0)
+				Fx.sparks(get_parent(), global_position + fwd * 1.5 + Vector3.UP, Vector3.UP, 20, UltKit.C_STAFF)
+				SkillFx.ring(get_parent(), global_position + fwd * 1.5 + Vector3.UP * 0.1, UltKit.C_STAFF, 2.0, 0.3)
+		"meteor":
+			_meteor_update(delta, fwd)
+		"leap":
+			_ult.t = float(_ult.t) + delta
+			if (is_on_floor() and float(_ult.t) > 0.15) or float(_ult.t) > float(_ult.air) + 0.6:
+				_ult_drive = false
+				velocity.x *= 0.1
+				velocity.z *= 0.1
+				var info := _ult_info(float(_sp.damage))
+				for b in UltKit.in_radius(self, global_position, float(_sp.radius), Vector3.ZERO, -1.0, 2.2, true):
+					UltKit.strike(self, b, info)
+				_slam_fx(2.2)
+				SkillFx.wave(get_parent(), global_position, UltKit.C_LEAP, float(_sp.radius) * 1.1, 0.5)
+				SkillFx.ring(get_parent(), global_position + Vector3.UP * 0.08, UltKit.C_LEAP, float(_sp.radius), 0.45)
+				_play("sp_quake")
+				_shake = 1.2
+				_kick.x += deg_to_rad(-6.0)
+				_attack_timer = 0.0
+			else:
+				_attack_timer = maxf(_attack_timer, 0.05)
+		"gundance":
+			var rt := float(_sp.roll_time)
+			var elapsed := float(_sp.active) - _attack_timer
+			var i := mini(int(elapsed / rt), int(_sp.rolls) - 1)
+			if i != int(_ult.i):
+				_ult.i = i
+				_ult.shot = false
+				var input := Input.get_vector("move_left", "move_right", "move_forward", "move_back") if _can_act() else Vector2.ZERO
+				var side := transform.basis.x
+				side.y = 0
+				var d := (transform.basis * Vector3(input.x, 0, input.y)) if input.length() > 0.2 else side * (1.0 if i % 2 == 0 else -1.0)
+				d.y = 0
+				_ult.dir = d.normalized()
+				_iframes = maxf(_iframes, 0.18)
+				_roll = deg_to_rad(12.0) * (1.0 if side.dot(d) > 0.0 else -1.0)
+				_play("dash", 1.1, -3.0)
+			var rd: Vector3 = _ult.dir
+			var k := fmod(elapsed, rt) / rt
+			var sp := float(_sp.roll_speed) * (1.0 - k * 0.6)
+			velocity.x = rd.x * sp
+			velocity.z = rd.z * sp
+			if not _ult.shot and k >= 0.55:
+				_ult.shot = true
+				_gundance_shots()
+
+
+## 한손검: 받아친 상대 등 뒤로 넘어가 X 자로 벤다
+func _vow_counter(attacker: Node3D) -> void:
+	if not is_instance_valid(attacker) or attacker.global_position.distance_to(global_position) > 14.0:
+		_attack_timer = 0.0
+		return
+	var start := global_position
+	_teleport_behind(attacker)
+	SkillFx.beam(get_parent(), start + Vector3.UP * 1.1, global_position + Vector3.UP * 1.1, UltKit.C_VOW, 0.07, 0.25)
+	var info := _ult_info(float(_sp.counter_damage), {"guard": "unblockable", "react": "stagger", "knockdown": true, "push": 6.0, "lift": 3.0})
+	UltKit.strike(self, attacker, info)
+	UltKit.cross_slash(get_parent(), attacker.global_position + Vector3.UP * 1.1, attacker.global_position - global_position)
+	_kill_weapon_tween()
+	_weapon_tween = create_tween()
+	_tween_pose(_weapon_tween, _sp.fp.strike, 0.08, Tween.TRANS_EXPO, Tween.EASE_OUT)
+	_tween_pose(_weapon_tween, _sp.fp.windup, 0.1, Tween.TRANS_EXPO, Tween.EASE_OUT)
+	_play(_wsnd("swing_heavy"), 1.2)
+	_play("sp_shadow", 1.1, -3.0)
+	combat_event.emit("맹세의 반격!", UltKit.C_VOW)
+	_attack_timer = 0.0
+
+
+## 맨몸: 파고들기 → 띄우기 → 공중 연타 → 내리꽂기
+func _meteor_update(delta: float, fwd: Vector3) -> void:
+	match str(_ult.stage):
+		"rush":
+			velocity.x = fwd.x * float(_sp.rush_speed)
+			velocity.z = fwd.z * float(_sp.rush_speed)
+			var hit := UltKit.in_radius(self, global_position, float(_sp.reach), fwd, 0.35)
+			if not hit.is_empty():
+				var t: Node3D = hit[0]
+				_ult.t = t
+				_ult.stage = "air"
+				_ult.i = 0
+				_ult.next = float(_sp.gap)
+				UltKit.strike(self, t, _ult_info(float(_sp.open_damage), {"react": "stagger", "push": 0.5, "lift": 7.5}))
+				velocity = Vector3(0, 7.5, 0)
+				_play("sp_takedown", 1.2, -2.0)
+				_attack_timer = float(_sp.gap) * (int(_sp.strikes) + 2) + 0.2
+				_shake = 0.5
+			elif _attack_timer <= 0.0:
+				_ult.stage = "miss"
+				_ult_drive = false
+				_attack_timer = 0.0
+				combat_event.emit("빗나감… 빈틈!", Color(1.0, 0.55, 0.4))
+		"air":
+			var t: Node3D = _ult.t
+			if not is_instance_valid(t):
+				_attack_timer = 0.0
+				return
+			# 상대를 따라 공중에 머문다
+			var want: Vector3 = t.global_position - _ult_fwd_to(t) * 1.1
+			var to := want - global_position
+			velocity = Vector3(to.x * 12.0, to.y * 10.0 + 1.0, to.z * 12.0)
+			rotation.y = UltKit.yaw_to(global_position, t.global_position)
+			_ult.next = float(_ult.next) - delta
+			if float(_ult.next) <= 0.0:
+				var i := int(_ult.i)
+				_ult.i = i + 1
+				_ult.next = float(_sp.gap)
+				var last := i >= int(_sp.strikes)
+				var info := _ult_info(float(_sp.last_damage) if last else float(_sp.damage),
+						{"react": "stagger", "push": 8.0, "lift": 2.5} if last else {})
+				if t.global_position.distance_to(global_position) < 3.2:
+					UltKit.strike(self, t, info)
+				Fx.sparks(get_parent(), t.global_position + Vector3.UP * 1.1, -_ult_fwd_to(t), 8 if not last else 24, UltKit.C_FIST)
+				_kill_weapon_tween()
+				_weapon_tween = create_tween()
+				var pose: Array = MoveSet.MOVES.slash1.fp.strike if i % 2 == 0 else MoveSet.MOVES.slash2.fp.strike
+				_tween_pose(_weapon_tween, Weapons.fp_pose(weapon, "rest") if last else pose, float(_sp.gap) * 0.8, Tween.TRANS_EXPO, Tween.EASE_OUT)
+				_play(_wsnd("hit") if not last else "slam", 1.0 + i * 0.06, -3.0)
+				_roll = deg_to_rad(5.0) * (1.0 if i % 2 == 0 else -1.0)
+				if last:
+					SkillFx.ring(get_parent(), t.global_position + Vector3.UP * 0.1, UltKit.C_FIST, 2.2, 0.35)
+					_shake = 0.8
+					_ult_drive = false
+					velocity = Vector3(0, -6.0, 0)
+					_attack_timer = 0.0
+
+
+func _ult_fwd_to(t: Node3D) -> Vector3:
+	var d := t.global_position - global_position
+	d.y = 0
+	return d.normalized() if d.length() > 0.01 else _ult_fwd()
+
+
+## 권총: 구를 때마다 가장 가까운(벽에 안 가린) 상대에게 두 발
+func _gundance_shots() -> void:
+	var muzzle := _blade_tip.global_position
+	var target: Node3D = null
+	for b in UltKit.foes(self, float(_sp.reach)):
+		if UltKit.clear(self, camera.global_position, (b as Node3D).global_position + Vector3.UP * 1.1):
+			target = b
+			break
+	_play("gun_shot", 1.05)
+	_kick.x += deg_to_rad(-1.2)
+	if target == null:
+		var look := -camera.global_transform.basis.z
+		UltKit.tracer(get_parent(), muzzle, muzzle + look * 20.0)
+		return
+	# 마지막 구르기의 두 발은 막기를 깬다
+	var info := _ult_info(float(_sp.damage), {"guard": "break"} if int(_ult.get("i", 0)) >= int(_sp.rolls) - 1 else {})
+	for s in 2:
+		var aim := target.global_position + Vector3.UP * (1.0 + 0.3 * s)
+		UltKit.tracer(get_parent(), muzzle, aim)
+		UltKit.strike(self, target, info)
+
+
+## 수리검: 돌고 있는 날을 조준한 곳으로 날린다
+func _orbit_fire() -> void:
+	if not is_instance_valid(_ult_orbit) or _ult_orbit.fired:
+		return
+	var t := _ult_aimed(30.0, 0.9)
+	var look := -camera.global_transform.basis.z
+	var aim := camera.global_position + look * 25.0
+	if t != null:
+		aim = t.global_position + Vector3.UP * 1.1
+	_ult_orbit.fire(aim)
+	ult_event.emit("orbit_fire")
+	_kick.x += deg_to_rad(-1.5)
+
+
+## 창이 꽂혔다 (UltKit.Javelin): 그 자리로 날아간다
+func _ult_javelin_landed(at: Vector3, body: Node3D) -> void:
+	if sm.state != "special" or str(_sp.get("effect", "")) != "javelin":
+		return
+	var dest := at
+	if body != null and is_instance_valid(body):
+		dest = body.global_position - _ult_fwd_to(body) * 1.3 + Vector3.UP * 0.2
+	else:
+		var d := (at - global_position)
+		dest = at - d.normalized() * 0.8
+	_ult.dest = dest
+	_ult.body = body if body != null and is_instance_valid(body) else null
+	_ult.flying = true
+	_ult.ft = 0.0
+	_ult_drive = true
+	_attack_timer = 1.0
+	_play("dash", 0.8)
+	camera.fov += 10.0
+
+
+## 맞으려는 순간 필살기가 대신 받는다: 한손검 받아치기, 봉 회전 방벽. 아니면 "" (보통대로)
+func _ult_guard(info: Dictionary, attacker: Node3D) -> String:
+	if sm.state != "special" or _sp_phase != "active" or str(info.get("guard", "")) == "grab":
+		return ""
+	match str(_sp.effect):
+		"vow":
+			if _ult.get("stance", false) and not _ult.has("counter") and _attack_timer > 0.0:
+				_ult.counter = attacker
+				_ult.counter_t = 0.1
+				_attack_timer = maxf(_attack_timer, 0.3)
+				_play("parry", 1.2)
+				_slow_motion(0.2, 0.3)
+				Fx.sparks(get_parent(), _blade_tip.global_position, Vector3.UP, 30, UltKit.C_VOW)
+				return "parried"
+			if _ult.has("counter"):
+				return "dodged"
+		"spinwall":
+			var to := attacker.global_position - global_position
+			to.y = 0
+			if _ult_fwd().dot(to.normalized()) > 0.0:
+				Fx.sparks(get_parent(), global_position + Vector3.UP * 1.2 + _ult_fwd() * 0.8, to.normalized(), 16, UltKit.C_STAFF)
+				_play(_wsnd("clash"), 1.2)
+				if info.get("projectile", false):
+					return "reflected"
+				return "blocked"
+	return ""
+
+
+func _ult_cleanup() -> void:
+	_ult_drive = false
+	_weapon_root.visible = true
+	if is_instance_valid(_ult_blade):
+		_ult_blade.queue_free()
+	_ult_blade = null
+	if is_instance_valid(_ult_disc):
+		_ult_disc.queue_free()
+	_ult_disc = null
+	_ult.erase("zoom")
+
+
+## 사슬 소용돌이가 끝났다
+func _ult_vortex_done() -> void:
+	if sm.state == "special" and str(_sp.get("effect", "")) == "vortex":
+		_attack_timer = 0.0
 
 
 ## 필살기가 닿는 상대들. min_dot: 앞쪽 몇 도까지 (-1 = 사방, 0 = 앞쪽 반원). 맞힌 수를 돌려준다.
