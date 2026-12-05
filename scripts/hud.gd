@@ -45,6 +45,7 @@ var _stats_panel: Control
 var _help: Label
 var _help_panel: Control
 var _help_col: VBoxContainer
+var _help_baked: BakedPanel
 var _help_chip: Control
 var _big_sub: Label
 var _home_button: Button
@@ -380,9 +381,11 @@ func _ready() -> void:
 	_help_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_help_panel.add_theme_stylebox_override("panel", UiStyle.panel_box(Color(UiStyle.NAVY_DEEP, 0.55), Color(1, 1, 1, 0.08), 1, 8, 14))
 	_fight.add_child(_help_panel)
-	_help_col = VBoxContainer.new()
+	# 긴 조작법 글은 한 번만 그려 그림 한 장으로 붙여 둔다 (글자마다 따로 그리면 매 화면 천 번 넘게 그린다)
+	_help_baked = BakedPanel.new(_root.theme)
+	_help_panel.add_child(_help_baked)
+	_help_col = _help_baked.content as VBoxContainer
 	_help_col.add_theme_constant_override("separation", 6)
-	_help_panel.add_child(_help_col)
 	var help_head := _label("조작법   ·   F1 접기", 14)
 	help_head.add_theme_color_override("font_color", UiStyle.GOLD)
 	help_head.add_theme_font_override("font", UiStyle.body(800))
@@ -1262,6 +1265,7 @@ func refresh_keys() -> void:
 	_help.text = GameSettings.fill(HELP_TEXT)
 	if _help2:
 		_help2.text = GameSettings.fill(HELP2_TEXT)
+	_help_baked.refresh()
 	if _player:
 		set_player_slots()
 

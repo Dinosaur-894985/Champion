@@ -101,12 +101,14 @@ static func ensure_loaded() -> void:
 	_loaded = true
 	var cfg := ConfigFile.new()
 	if cfg.load(PATH) != OK:
+		quality = auto_quality()
 		return
 	mouse_sens = clampf(float(cfg.get_value("controls", "mouse_sens", 1.0)), SENS_MIN, SENS_MAX)
 	invert_y = bool(cfg.get_value("controls", "invert_y", false))
 	fov = clampf(float(cfg.get_value("controls", "fov", FOV_DEFAULT)), FOV_MIN, FOV_MAX)
-	var q := str(cfg.get_value("graphics", "quality", "high"))
-	quality = q if QUALITY.has(q) else "high"
+	# 화질을 한 번도 안 골랐으면 이 컴퓨터에 맞춰 고른다
+	var q := str(cfg.get_value("graphics", "quality", ""))
+	quality = q if QUALITY.has(q) else auto_quality()
 	var wm := str(cfg.get_value("display", "window_mode", ""))
 	if wm == "":
 		# 예전 설정 파일: 전체 화면 켜기/끄기 하나뿐이었다
@@ -342,6 +344,14 @@ static func register_world(env: Environment, sun: DirectionalLight3D, fill: Dire
 	_sun = sun
 	_fill = fill
 	apply_graphics()
+
+
+## 처음 켤 때 고를 화질 (설정에서 언제든 바꿀 수 있다). 기본은 '높음' (2026-12-05 사용자: 퀄리티 우선).
+## 그래픽 카드 없이 CPU 로 그리는 컴퓨터만 '낮음'으로 시작한다 (높음은 거의 멈춘 듯 느리다)
+static func auto_quality() -> String:
+	if DisplayServer.get_name() != "headless" and RenderingServer.get_video_adapter_type() == RenderingDevice.DEVICE_TYPE_CPU:
+		return "low"
+	return "high"
 
 
 static func is_compat() -> bool:
