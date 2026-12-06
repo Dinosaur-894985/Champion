@@ -211,7 +211,7 @@ func _ready() -> void:
 		_trail_leg = SwingTrail.attach(null, self, rig.foot_tip, rig.foot_base, weapon)
 	for n in ["idle", "approach", "circle"]:
 		sm.add(n, Callable(), _neutral_update)
-	sm.add("windup", _windup_enter, _windup_update) \
+	sm.add("windup", _windup_enter, _windup_update, _windup_exit) \
 		.add("strike", _strike_enter, _strike_update) \
 		.add("recover", _recover_enter, _recover_update) \
 		.add("block", _block_enter, _block_update) \
@@ -986,6 +986,13 @@ func _windup_enter(_d: Dictionary) -> void:
 		_play("warn_heavy" if data.warn == "heavy" else "warn_light")
 
 
+## 준비가 끊기면 (맞거나 피하거나) 활 시위를 놓는다
+func _windup_exit() -> void:
+	if not rig.bow_model.is_empty() and sm.state != "strike":
+		Weapons.set_bow_draw(rig.bow_model, 0.0)
+	rig.bow_draw = 0.0
+
+
 func _windup_update(_delta: float) -> void:
 	var data: Dictionary = _mv(_attack)
 	_turn_speed = WINDUP_TURN_SPEED
@@ -995,7 +1002,9 @@ func _windup_update(_delta: float) -> void:
 	rig.glow(rig.blade_mat.emission, k * k * 3.5)
 	if not rig.bow_model.is_empty():
 		# 활: 시위를 당긴다
-		Weapons.set_bow_draw(rig.bow_model, k * (1.0 if _attack == "charge" else 0.6) if data.has("projectile") or _attack == "special" else 0.0)
+		var dk := k * (1.0 if _attack == "charge" else 0.6) if data.has("projectile") or _attack == "special" else 0.0
+		rig.bow_draw = dk
+		Weapons.set_bow_draw(rig.bow_model, dk)
 	if _attack == "charge":
 		# 힘을 모으며 천천히 다가온다
 		rig.tremble = k
@@ -1127,6 +1136,7 @@ func _strike_enter(_d: Dictionary) -> void:
 	_kick_pose(data, 1.0)
 	if not rig.bow_model.is_empty():
 		Weapons.set_bow_draw(rig.bow_model, 0.0)
+		rig.bow_draw = 0.0
 	rig.tremble = 0.0
 	if _attack == "special":
 		_play("sp_" + str(data.effect))

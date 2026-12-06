@@ -1158,7 +1158,8 @@ static func set_bow_draw(model: Dictionary, amt: float, nocked := true) -> void:
 		var d := nock.position - e
 		var l := maxf(d.length(), 0.01)
 		s.transform = Transform3D(Basis.looking_at(d / l, Vector3.RIGHT), (e + nock.position) * 0.5)
-		s.scale = Vector3(1, 1, l)
+		var w := float(bp.get("string_w", 1.0))   # 1인칭은 시위가 눈앞을 지나니 가늘게
+		s.scale = Vector3(w, w, l)
 
 
 ## 유도 화살: 상대가 가까우면 덜 퍼지고 덜 솟고 더 세게 꺾여 날아든다 (가까운 상대 머리 위로 넘어가지 않게).

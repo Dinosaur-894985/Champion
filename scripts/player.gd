@@ -378,6 +378,7 @@ func _build_sword() -> void:
 		_bow_model = model
 		_bow_node = sword
 		_bow_rest_xf = sword.transform
+		model.bow.string_w = 0.45
 		var nock: Node3D = model.bow.nock
 		var g: StandardMaterial3D = hm.glove
 		if skinned:
@@ -738,7 +739,8 @@ func _physics_process(delta: float) -> void:
 	# 이중 점프는 점프 키를 한 번 뗐다가 다시 눌러야 나간다 (같은 누름으로 두 번 뛰지 않게)
 	if not Input.is_action_pressed("jump"):
 		_jump_released = true
-	if _can_act() and not sm.is_in(["dash", "climb", "wallrun", "grapple", "plunge", "hang", "zip", "slide"]) and Input.is_action_just_pressed("jump"):
+	if _can_act() and not sm.is_in(["dash", "climb", "wallrun", "grapple", "plunge", "hang", "zip", "slide"]) and Input.is_action_just_pressed("jump") \
+			and _super_jump_frame != Engine.get_physics_frames():
 		_jump_buffer = JUMP_BUFFER
 		# 이중 점프: 공중에서 한 번 더
 		if _coyote <= 0.0 and _jump_released and skills.try_double_jump(JUMP_VELOCITY * 0.95):
@@ -2734,7 +2736,7 @@ func _grapple_target() -> Vector3:
 
 
 ## 갈고리 그네: 머리 위 높은 곳(밑면, 또는 공중에서 벽)에 줄을 걸면 끌려가지 않고 줄 길이를 지키며 그네처럼 휙 날아간다.
-## 방향키로 밀어 흔들고, 점프나 스킬 키를 한 번 더 누르면 줄을 놓고 그 빠르기 그대로 날아간다.
+## 방향키로 밀어 흔들고, 스킬 키를 한 번 더 누르면 줄을 놓고 그 빠르기 그대로 날아간다 (점프 키로는 놓이지 않는다).
 const SWING_MIN_UP := 2.2        # 걸린 곳이 이만큼 높아야 그네 (낮으면 예전처럼 끌려간다)
 const SWING_STEER := 11.0        # 방향키로 미는 힘
 ## 2026-12-04: 줄은 걸린 순간부터 점점 짧아진다 (감는 빠르기가 시간이 갈수록 빨라져 휘며 끌려 들어간다)
@@ -2895,8 +2897,8 @@ func _orbit_update(delta: float) -> void:
 	rotation.y += step
 	# 줄은 기둥을 감아 몸 쪽 옆면에 걸린 것처럼 보인다
 	_grap_point = _orbit_c + out * _orbit_pr
-	if (_can_act() and Input.is_action_just_pressed("jump")):
-		_orbit_release(true)
+	if _ground and _can_act() and Input.is_action_just_pressed("jump"):
+		_super_jump()   # 땅에 박은 줄: 점프 = 줄을 박차고 높이 튀어 오른다
 	elif _orbit_turn > ORBIT_MAX_TURN or sm.time > ORBIT_MAX_T:
 		_orbit_release(false)
 	elif sm.time > 0.3 and get_real_velocity().length() < 2.0:
@@ -2949,9 +2951,7 @@ func _swing_update(delta: float) -> void:
 		velocity = velocity.normalized() * SWING_TOP_SPEED
 	var above := body.y > anchor.y - 0.6
 	var landed := is_on_floor() and sm.time > 0.35
-	if (_can_act() and Input.is_action_just_pressed("jump")):
-		_swing_release(true)
-	elif _swing_len <= SWING_MIN_LEN + 0.01 and body.distance_to(anchor) < SWING_MIN_LEN + 0.6:
+	if _swing_len <= SWING_MIN_LEN + 0.01 and body.distance_to(anchor) < SWING_MIN_LEN + 0.6:
 		# 다 감겼다: 걸린 곳 쪽으로 살짝 튀어 올라 그 위(다리·들보 위)로 올라설 수 있게 놓는다
 		var flat := Vector3(anchor.x - body.x, 0, anchor.z - body.z).normalized()
 		velocity = Vector3(velocity.x, 0, velocity.z) * 0.6 + flat * 3.0 + Vector3.UP * 6.0
@@ -2981,7 +2981,7 @@ func _grapple_update(_delta: float) -> void:
 	if _hooking:
 		spd = float(Weapons.get_weapon(weapon).hook.speed)
 	var stalled := sm.time > 0.25 and get_real_velocity().length() < 2.0
-	if dist < stop or sm.time > GRAPPLE_MAX_T or stalled or (_can_act() and Input.is_action_just_pressed("jump")):
+	if dist < stop or sm.time > GRAPPLE_MAX_T or stalled:
 		if _grap_body:
 			velocity = to.normalized() * 4.0
 		else:
@@ -3003,7 +3003,10 @@ func _ground_update(delta: float) -> void:
 	var flat := to / dist if dist > 0.01 else -transform.basis.z
 	var passed := Vector3(velocity.x, 0, velocity.z).dot(flat) < -0.5 and sm.time > 0.1
 	var stalled := sm.time > 0.3 and get_real_velocity().length() < 2.0
-	if dist < 1.0 or passed or stalled or sm.time > GRAPPLE_MAX_T or (_can_act() and Input.is_action_just_pressed("jump")):
+	if _can_act() and Input.is_action_just_pressed("jump"):
+		_super_jump()   # 땅에 박은 줄: 점프 = 줄을 박차고 높이 튀어 오른다
+		return
+	if dist < 1.0 or passed or stalled or sm.time > GRAPPLE_MAX_T:
 		var keep := Vector3(velocity.x, 0, velocity.z) * GROUND_FLING
 		velocity = keep + Vector3.UP * 4.0
 		_flying = keep.length() > 6.0
@@ -3015,6 +3018,22 @@ func _ground_update(delta: float) -> void:
 	if is_on_floor():
 		vy = maxf(vy, -1.0)
 	velocity = Vector3(flat.x * spd, vy, flat.z * spd)
+
+
+## 갈고리 슈퍼 점프: 땅에 박은 줄을 박차고 높이 튀어 오른다 (달리던 빠르기는 조금 남긴다)
+const GRAPPLE_SUPER_JUMP := 11.0
+var _super_jump_frame := -1      # 같은 프레임의 보통 점프가 덮어쓰지 않게
+func _super_jump() -> void:
+	_super_jump_frame = Engine.get_physics_frames()
+	var keep := Vector3(velocity.x, 0, velocity.z) * 0.8
+	velocity = keep + Vector3.UP * GRAPPLE_SUPER_JUMP
+	_flying = keep.length() > 6.0
+	_fly_grace = 0.25
+	SkillFx.ring(get_parent(), global_position + Vector3.UP * 0.05, SkillFx.C_WEB, 1.3, 0.35)
+	Fx.sparks(get_parent(), global_position + Vector3.UP * 0.1, Vector3.UP, 14, SkillFx.C_WEB)
+	_play("jump")
+	_orbit = false
+	sm.go("free")
 
 
 func _grapple_exit() -> void:
@@ -4537,13 +4556,16 @@ func is_pulled() -> bool:
 
 # ---------------- 활: 시위 당기기 ----------------
 
-## 겨눌 때 활 손잡이 자리와 기울기 (카메라 기준). 조준점 아래 왼쪽에서 활을 왼쪽으로 크게 눕혀,
-## 화면 가운데·위쪽은 비워 둔다 (위 활대는 왼쪽 위로, 아래 활대는 화면 밖 오른쪽 아래로)
-const BOW_AIM_POS := Vector3(-0.1, -0.16, -0.62)
-const BOW_AIM_ROT := Vector3(0, 6, 48)
-## 끝까지 당겼을 때 오늬(시위 쥔 손)가 오는 자리 (카메라 기준): 턱 아래, 화면 아래 끝.
-## 화살은 늘 보는 쪽과 나란해서, 오늬와 손잡이의 화면 위치가 같은 줄에 있어야 화살이 활에 얹힌다
-const BOW_ANCHOR := Vector3(-0.1, -0.175, -0.25)
+## 겨눌 때 활 손잡이 자리와 기울기 (카메라 기준). 국궁 자세처럼 활을 거의 곧게 세우고(위쪽만 살짝 오른쪽으로)
+## 앞팔을 쭉 뻗어 조준점 조금 왼쪽 아래에 든다
+const BOW_AIM_POS := Vector3(-0.085, -0.09, -0.4)
+const BOW_AIM_ROT := Vector3(0, 12, -6)
+## 끝까지 당겼을 때 오늬(시위 쥔 손)가 오는 자리 (카메라 기준): 얼굴 옆을 지나 오른쪽 귀 뒤까지 (화면 밖)
+const BOW_ANCHOR := Vector3(0.13, -0.06, 0.05)
+## 끝까지 당겼을 때 화살 꼬리가 보이는 자리 (뺨 아래). 화살은 여기서 활 손잡이 위(화살 받침)를 지나 앞을 향한다
+const ARROW_TAIL := Vector3(0.025, -0.085, -0.02)
+## 활 기준 화살 받침 자리 (손잡이 바로 위, 활대 옆)
+const ARROW_REST := Vector3(0.025, 0.05, 0.0)
 
 func _update_bow(delta: float) -> void:
 	if _bow_model.is_empty():
@@ -4572,15 +4594,28 @@ func _update_bow(delta: float) -> void:
 		_bow_node.transform = _bow_rest_xf.interpolate_with(aim, k)
 	else:
 		_bow_node.transform = _bow_rest_xf
-	# 시위는 화면 가운데가 아니라 턱 아래(BOW_ANCHOR)로 당긴다: 당기는 손은 화면 아래 끝에 걸친다.
-	# 처음엔 쭉 당겨지다 끝(뺨)에 가까울수록 천천히 (활이 무거워지는 느낌)
+	# 시위는 얼굴 옆을 지나 귀 뒤(BOW_ANCHOR)까지 당긴다: 당기는 손은 화면 밖으로 빠진다.
+	# 처음엔 쭉 당겨지다 끝(귀)에 가까울수록 천천히 (활이 무거워지는 느낌)
 	var nock: Node3D = _bow_model.bow.nock
 	_bow_model.bow.pull_to = (nock.get_parent() as Node3D).to_local(camera.global_transform * BOW_ANCHOR)
 	var e := 1.0 - (1.0 - _bow_draw) * (1.0 - _bow_draw)
 	Weapons.set_bow_draw(_bow_model, e, not released and (ammo > 0 or ammo_max <= 0))
-	# 건 화살은 비스듬한 활과 상관없이 화면 가운데(조준점)를 향한다
+	# 화살: 들고만 있을 땐 화면 앞을 향하고, 당기면 꼬리가 뺨 아래로 오고 화살 받침(활 손잡이 위)에 얹혀 앞을 향한다
 	var arrow: Node3D = _bow_model.bow.arrow
-	arrow.global_basis = camera.global_basis.scaled(arrow.global_basis.get_scale())
+	var asc := arrow.global_basis.get_scale()
+	var plain := Transform3D(camera.global_basis.scaled(asc), nock.global_position)
+	if _bow_aim > 0.001:
+		var rest_w := _bow_node.global_transform * ARROW_REST
+		var tail := nock.global_position.lerp(camera.global_transform * ARROW_TAIL, e)
+		var dir := rest_w - tail
+		if dir.length() > 0.05:
+			var aimed := Transform3D(Basis.looking_at(dir.normalized(), camera.global_basis.y).scaled(asc), tail)
+			var ka := _bow_aim * _bow_aim * (3.0 - 2.0 * _bow_aim)
+			arrow.global_transform = plain.interpolate_with(aimed, ka)
+		else:
+			arrow.global_transform = plain
+	else:
+		arrow.global_transform = plain
 	_bow_hand.visible = _bow_draw > 0.04
 
 

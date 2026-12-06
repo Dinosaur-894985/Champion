@@ -10,7 +10,7 @@ extends SceneTree
 ##  8~11) AI 가 새 스킬을 스스로 쓴다 (표식·질주, 시간 감속·되감기, 분신, 반사)
 ##  12) 갈고리 그네: 머리 위 높은 곳에 걸면 줄 길이를 지키며 앞으로 휙 날아가고, 한 번 더 누르면 빠르기 그대로 놓는다
 ##  13) 기둥 돌기: 달리다 옆 기둥에 걸면 끌려가지 않고 빠르기를 지킨 채 기둥을 휘어 돌고, 돌고 난 쪽으로 날아간다
-##  14) 땅에 걸기: 서서 앞 땅에 걸면 미끄러지듯 끌려가 튕겨 나가고, 달리며 옆 땅에 걸면 그 점을 축으로 휘어 돈다
+##  14) 땅에 걸기: 서서 앞 땅에 걸면 미끄러지듯 끌려가 튕겨 나가고, 달리며 옆 땅에 걸면 그 점을 축으로 휘어 돈다. 박고 점프하면 슈퍼 점프
 ##  15) 가는 기둥: 조준이 살짝 빗나가도 가는 기둥(조형물)에 걸린다
 ##  16) 낙하 피해 없음: 날려져 높은 곳에서 떨어져도 체력이 그대로
 ## 실행: godot --headless --fixed-fps 60 -s res://tests/new_skills_test.gd
@@ -485,6 +485,28 @@ func _ground_grapple(p: Player, ai: Duelist) -> void:
 	if _f == 220:
 		_check("ground_orbit", _v.used2 and _v.orbit and float(_v.get("turn", 0.0)) > deg_to_rad(120.0) and _v.rmin < _v.r0 - 1.0,
 				"used=%s orbit=%s r %.1f -> %.1f turn=%.0f" % [_v.used2, _v.orbit, _v.r0, _v.rmin, rad_to_deg(float(_v.get("turn", 0.0)))])
+		# 다) 땅에 박고 점프: 줄이 풀리지 않고 끌려가다가, 점프를 누르면 높이 튀어 오른다 (슈퍼 점프)
+		p.sm.go("free")
+		p.global_position = Vector3(0, 60.1, 10.0)
+		p.velocity = Vector3.ZERO
+		p.rotation.y = 0.0
+		p.skills._cd["grapple"] = 0.0
+		p.stamina = p.max_stamina
+		p.head.rotation.x = -atan2(1.6, 9.0)
+	if _f == 226:
+		_v.used3 = p.use_skill("grapple") and p._ground
+		_v.top = p.global_position.y
+	if _f == 234:
+		_v.held = p.sm.state == "grapple"
+		Input.action_press("jump")
+	if _f == 236:
+		Input.action_release("jump")
+		_v.jumped = p.sm.state != "grapple" and p.velocity.y > 8.0
+	if _f > 226 and _f < 330:
+		_v.top = maxf(_v.top, p.global_position.y)
+	if _f == 330:
+		_check("ground_super_jump", _v.used3 and _v.held and _v.jumped and _v.top > 60.1 + 4.0,
+				"used=%s held=%s jumped=%s rise=%.1f" % [_v.used3, _v.held, _v.jumped, _v.top - 60.1])
 		_next()
 
 
