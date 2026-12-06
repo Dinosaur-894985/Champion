@@ -89,7 +89,7 @@ static func launch_for(info: Dictionary) -> Vector2:
 	if mv == "charge" and info.get("guard", "") != "break":
 		v *= 0.55   # 끝까지 모으지 않은 차지 베기는 조금만
 	# 무기 필살기는 날려 보내는 힘을 직접 정한다. 무기 동작은 더 세게 밀 수 있다 (Weapons 표)
-	if float(info.get("push", 0.0)) > 0.0:
+	if float(info.get("push", 0.0)) != 0.0:   # 음수 = 끌어당김 (사슬 소용돌이)
 		v = Vector2(float(info.push), float(info.get("lift", 2.0)))
 	elif float(info.get("push_add", 0.0)) > 0.0:
 		v += Vector2(float(info.push_add), float(info.push_add) * 0.35)

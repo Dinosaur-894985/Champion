@@ -109,6 +109,10 @@ func _ready() -> void:
 	hud.set_player(player)
 	hud.set_stamina(player.stamina, player.max_stamina)
 	hud.set_player_hp(player.hp, player.max_hp)
+	# 앞 장면에서 불러오는 화면을 켜고 왔으면 그대로 켠 채 시작한다 (준비가 끝나면 _reveal 이 걷는다)
+	if HUD_SCRIPT.loading_carry:
+		var m: Dictionary = Arena.MAPS.get(arena_map(), {}) if mode in ["duel", "aim"] else {}
+		hud.show_loading(str(m.get("name", "")))
 
 	if mode == "duel":
 		_setup_duel()
@@ -189,6 +193,8 @@ func _setup_aim() -> void:
 
 
 func _aim_countdown() -> void:
+	if _revealing:
+		await revealed
 	player.controls_enabled = false
 	for t in ["3", "2", "1"]:
 		hud.show_big(t, Color(1, 1, 1))
@@ -632,8 +638,16 @@ static func make_opponent(how: String, mine: CharacterBuild) -> CharacterBuild:
 	return CharacterBuild.random_build()
 
 
+## 불러오는 화면이 떠 있는 동안 (또는 짧은 가림막 뒤에서) 처음 그릴 때 멈칫하는 것들을 미리 그린다
+signal revealed
+var _revealing := false
+
+
 func _warmup() -> void:
-	hud.cover(0.5)
+	if hud.is_loading():
+		_reveal()
+	else:
+		hud.cover(0.5)
 	var cam := player.camera
 	var p := cam.global_position - cam.global_transform.basis.z * 2.5
 	Fx.sparks(self, p, Vector3.UP, 4)
@@ -650,6 +664,8 @@ func _warmup() -> void:
 
 func _countdown() -> void:
 	player.controls_enabled = false
+	if _revealing:
+		await revealed
 	Audio.music("arena", 0.6)
 	var need := wins_needed()
 	if need > 1:
@@ -972,6 +988,9 @@ func _exit_tree() -> void:
 		net.disconnected.disconnect(_on_net_failed)
 
 
+var _restarting := false
+
+
 func restart(new_mode: String) -> void:
 	next_mode = new_mode
 	if not _continue_match:
@@ -980,6 +999,13 @@ func restart(new_mode: String) -> void:
 	Engine.time_scale = 1.0
 	get_tree().paused = false
 	if get_tree().current_scene == self:
+		if _restarting:
+			return
+		_restarting = true
+		# 누르자마자 불러오는 화면을 먼저 그린 뒤에 무거운 일을 한다 (멈춘 화면이 뚝뚝 끊겨 보이지 않게)
+		hud.show_loading()
+		await get_tree().process_frame
+		await get_tree().process_frame
 		get_tree().reload_current_scene()
 	else:
 		print("Game.restart(%s): 점검에서 직접 띄운 게임이라 다시 불러오지 않음" % new_mode)
@@ -1097,3 +1123,73 @@ func _build_environment(theme: String) -> void:
 	add_child(fill)
 	# 화질 설정(그림자, 구석 그늘, 빛 번짐, 테두리 매끄럽게)을 적용한다
 	GameSettings.register_world(env, sun, fill)
+
+
+## 화면이 안정될 때까지 불러오는 화면 뒤에서 기다린다.
+## 처음 몇 화면은 그림 재료(셰이더)를 만드느라 길게 멈춘다. 그동안 카메라를 한 바퀴 돌려 뒤쪽 경기장도 한 번 그리고,
+## 휘두르기 빛 자취 재질과 큰 글자도 미리 그린다. 연달아 6화면이 빠르면(또는 2.5초가 지나면) 부드럽게 걷는다.
+func _reveal() -> void:
+	_revealing = true
+	hud.begin_warm_texts()
+	var cam := player.camera
+	var sweep := Camera3D.new()
+	sweep.fov = cam.fov
+	add_child(sweep)
+	sweep.global_transform = cam.global_transform
+	sweep.current = true
+	var quads := _warm_material_quads(sweep)
+	var t0 := Time.get_ticks_msec()
+	var last := Time.get_ticks_usec()
+	var calm := 0
+	var best := INF
+	var f := 0
+	while true:
+		await get_tree().process_frame
+		if not is_inside_tree():
+			return
+		f += 1
+		var now := Time.get_ticks_usec()
+		var ms := (now - last) / 1000.0
+		last = now
+		if f <= 4:
+			sweep.rotate_y(PI * 0.5)   # 네 방향을 한 번씩
+			continue
+		if f == 5:
+			for q in quads:
+				q.queue_free()
+			sweep.queue_free()
+			cam.current = true
+		# 느린 컴퓨터는 평소 화면도 40ms 를 넘으니, 지금까지 가장 빠른 화면의 1.5배 안이면 '평소'로 본다
+		best = minf(best, ms)
+		calm = calm + 1 if ms < maxf(40.0, best * 1.5) else 0
+		var waited := Time.get_ticks_msec() - t0
+		if (calm >= 6 and waited > 400) or waited > 2500:
+			break
+	hud.hide_loading()
+	_revealing = false
+	revealed.emit()
+
+
+## 카메라 앞 작은 판에 아직 화면에 없는 재질(빛 자취)을 붙여 한 번 그리게 한다
+func _warm_material_quads(cam: Camera3D) -> Array:
+	var mats := {}
+	var stack: Array = [self]
+	while not stack.is_empty():
+		var n: Node = stack.pop_back()
+		if n is SwingTrail and (n as GeometryInstance3D).material_override:
+			mats[(n as GeometryInstance3D).material_override] = true
+		stack.append_array(n.get_children())
+	var out := []
+	var i := 0
+	for m in mats:
+		var q := MeshInstance3D.new()
+		var qm := QuadMesh.new()
+		qm.size = Vector2(0.05, 0.05)
+		q.mesh = qm
+		q.material_override = m
+		q.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		cam.add_child(q)
+		q.position = Vector3(-0.2 + 0.06 * (i % 8), -0.1, -1.0)
+		out.append(q)
+		i += 1
+	return out

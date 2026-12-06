@@ -45,6 +45,7 @@ var _stats_panel: Control
 var _help: Label
 var _help_panel: Control
 var _help_col: VBoxContainer
+var _help_baked: BakedPanel
 var _help_chip: Control
 var _big_sub: Label
 var _home_button: Button
@@ -92,35 +93,58 @@ class Crosshair extends Control:
 
 ## 필살기 게이지: 둥근 고리가 차오르고, 다 차면 빛나며 누를 키를 보여 준다
 class UltMeter extends Control:
+	## 필살기 게이지 (아래 가운데 동그라미).
+	## 가득 차면 글씨 대신 게이지 자체가 반짝인다: 터지는 고리 → 금빛으로 찬 원 + 빛 번짐 +
+	## 비스듬히 지나가는 반짝임 + 도는 빛 꼬리 두 개 + 튀어 오르는 불티.
+	## 그리는 횟수를 아끼려고 꾸밈은 삼각형 묶음 두 번(_tris)으로 한꺼번에 그린다.
+	const SPARKS := 12
 	var ratio := 0.0
-	var charged := false
 	var key := "R"
+	var charged := false:
+		set(v):
+			if v and not charged:
+				_full_at = Time.get_ticks_msec() / 1000.0
+			charged = v
+	var _full_at := -10.0
+	var _pts := PackedVector2Array()
+	var _cols := PackedColorArray()
 
 	func _init() -> void:
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	func _tri(a: Vector2, b: Vector2, c: Vector2, ca: Color, cb: Color, cc: Color) -> void:
+		_pts.append_array([a, b, c])
+		_cols.append_array([ca, cb, cc])
+
+	## 두 원 사이 띠 (안쪽 색 → 바깥 색으로 부드럽게)
+	func _band(c: Vector2, r0: float, r1: float, c0: Color, c1: Color, seg := 32) -> void:
+		for i in seg:
+			var a0 := TAU * i / seg
+			var a1 := TAU * (i + 1) / seg
+			var d0 := Vector2(cos(a0), sin(a0))
+			var d1 := Vector2(cos(a1), sin(a1))
+			_tri(c + d0 * r0, c + d1 * r0, c + d1 * r1, c0, c0, c1)
+			_tri(c + d0 * r0, c + d1 * r1, c + d0 * r1, c0, c1, c1)
+
+	func _flush() -> void:
+		if _pts.is_empty():
+			return
+		var idx := PackedInt32Array()
+		idx.resize(_pts.size())
+		for i in _pts.size():
+			idx[i] = i
+		RenderingServer.canvas_item_add_triangle_array(get_canvas_item(), idx, _pts, _cols)
+		_pts = PackedVector2Array()
+		_cols = PackedColorArray()
 
 	func _draw() -> void:
 		var c := size / 2.0
 		var r := minf(size.x, size.y) / 2.0 - 4.0
 		var t := Time.get_ticks_msec() / 1000.0
 		var gold := UiStyle.GOLD
-		# 바탕 원과 고리 자리
-		draw_circle(c, r, Color(0.02, 0.03, 0.08, 0.6))
-		draw_arc(c, r - 5.0, 0.0, TAU, 48, Color(1, 1, 1, 0.12), 6.0, true)
-		if charged:
-			var pulse := 0.5 + 0.5 * sin(t * 7.0)
-			draw_circle(c, r + 3.0 + pulse * 3.0, Color(gold, 0.18 + pulse * 0.12))
-			draw_arc(c, r - 5.0, 0.0, TAU, 48, gold.lerp(Color.WHITE, pulse * 0.4), 6.0, true)
-			# 돌아가는 눈금 네 개
-			for i in 4:
-				var a := t * 2.0 + i * TAU / 4.0
-				draw_arc(c, r + 1.0, a, a + 0.35, 6, Color(1, 1, 1, 0.8), 2.0, true)
-			var f := UiStyle.display()
-			var fs := 40
-			var sz := f.get_string_size(key, HORIZONTAL_ALIGNMENT_LEFT, -1, fs)
-			draw_string_outline(f, c + Vector2(-sz.x / 2.0, fs * 0.36), key, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 8, Color(0.1, 0.06, 0.0, 0.8))
-			draw_string(f, c + Vector2(-sz.x / 2.0, fs * 0.36), key, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(1, 0.95, 0.8))
-		else:
+		if not charged:
+			draw_circle(c, r, Color(0.02, 0.03, 0.08, 0.6))
+			draw_arc(c, r - 5.0, 0.0, TAU, 48, Color(1, 1, 1, 0.12), 6.0, true)
 			if ratio > 0.0:
 				draw_arc(c, r - 5.0, -PI / 2.0, -PI / 2.0 + TAU * ratio, 48, gold, 6.0, true)
 			var f2 := UiStyle.display()
@@ -128,6 +152,91 @@ class UltMeter extends Control:
 			var fs2 := 24
 			var sz2 := f2.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs2)
 			draw_string(f2, c + Vector2(-sz2.x / 2.0, fs2 * 0.36), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs2, Color(1, 1, 1, 0.9))
+			return
+
+		var since := t - _full_at
+		var burst := clampf(1.0 - since / 0.7, 0.0, 1.0)      # 막 찬 순간 0.7초
+		var pulse := 0.5 + 0.5 * sin(t * 7.0)
+		var hot := Color(1.0, 0.97, 0.85)
+		# 막 찬 순간엔 '퐁' 하고 커졌다가 돌아온다
+		var pop := 1.0 + 0.22 * burst * burst
+		draw_set_transform(c * (1.0 - pop), 0.0, Vector2(pop, pop))
+
+		# 1) 빛 번짐 + 금빛으로 꽉 찬 원 + 비스듬히 지나가는 반짝임
+		_band(c, r - 2.0, r + 12.0 + pulse * 6.0 + burst * 10.0, Color(gold, 0.45 + pulse * 0.2), Color(gold, 0.0))
+		_band(c, 0.0, r, Color(0.55, 0.32, 0.04, 0.85), Color(gold.lerp(hot, 0.15 + pulse * 0.2), 0.95), 24)
+		var sweep := fposmod(t * 0.8, 1.6) - 0.3          # 1.6초마다 한 번 (나머지는 쉼)
+		if sweep < 1.0:
+			var dir := Vector2(1, -1).normalized()
+			var nrm := Vector2(1, 1).normalized()
+			var off := lerpf(-r * 1.4, r * 1.4, sweep)
+			var w := r * 0.28
+			var band := PackedVector2Array([c + nrm * (off - w) - dir * r * 2.0, c + nrm * (off - w) + dir * r * 2.0,
+					c + nrm * (off + w) + dir * r * 2.0, c + nrm * (off + w) - dir * r * 2.0])
+			var circ := PackedVector2Array()
+			for i in 24:
+				circ.append(c + Vector2.from_angle(TAU * i / 24.0) * (r - 1.0))
+			for poly in Geometry2D.intersect_polygons(circ, band):
+				var tr := Geometry2D.triangulate_polygon(poly)
+				for j in range(0, tr.size(), 3):
+					_tri(poly[tr[j]], poly[tr[j + 1]], poly[tr[j + 2]], Color(1, 1, 1, 0.38), Color(1, 1, 1, 0.38), Color(1, 1, 1, 0.38))
+		# 막 찬 순간 원 전체가 하얗게 번쩍
+		if burst > 0.0:
+			_band(c, 0.0, r, Color(1, 1, 1, burst * 0.75), Color(1, 1, 1, burst * 0.4), 24)
+		_flush()
+
+		# 2) 테두리: 금빛 ↔ 흰빛으로 맥박치듯
+		draw_arc(c, r - 3.0, 0.0, TAU, 48, gold.lerp(Color.WHITE, pulse * 0.6), 4.0 + pulse * 2.0, true)
+
+		# 3) 테두리를 도는 빛 꼬리 두 개
+		for h in 2:
+			var head := t * 4.2 + h * PI
+			var n := 10
+			for i in n:
+				var a0 := head - 1.1 * float(i) / n
+				var a1 := head - 1.1 * float(i + 1) / n
+				var k0 := 1.0 - float(i) / n
+				var k1 := 1.0 - float(i + 1) / n
+				var d0 := Vector2.from_angle(a0)
+				var d1 := Vector2.from_angle(a1)
+				var ca := Color(hot, k0 * 0.95)
+				var cb := Color(hot, k1 * 0.95)
+				var w0 := 1.0 + 2.5 * k0
+				var w1 := 1.0 + 2.5 * k1
+				_tri(c + d0 * (r - 3.0 - w0), c + d0 * (r - 3.0 + w0), c + d1 * (r - 3.0 + w1), ca, ca, cb)
+				_tri(c + d0 * (r - 3.0 - w0), c + d1 * (r - 3.0 + w1), c + d1 * (r - 3.0 - w1), ca, cb, cb)
+
+		# 4) 불티: 테두리에서 바깥 위로 튀어 오르며 사라진다 (난수 대신 번호로 정한 값 → 게임 난수와 무관)
+		for i in SPARKS:
+			var seed := float(i) * 0.6180339
+			var life := 0.9 + fposmod(seed * 3.7, 0.5)
+			var ph := fposmod(t / life + seed, 1.0)
+			var a := TAU * fposmod(seed * 1.9, 1.0) + ph * 0.6
+			var p := c + Vector2.from_angle(a) * (r + 2.0 + ph * (16.0 + 10.0 * fposmod(seed * 5.3, 1.0))) + Vector2(0, -ph * 14.0)
+			var s := (4.2 + 2.0 * fposmod(seed * 7.1, 1.0)) * (1.0 - ph * 0.6)
+			var col := Color(hot if i % 3 == 0 else gold, (1.0 - ph) * 0.95)
+			_tri(p + Vector2(0, -s * 1.6), p + Vector2(s * 0.6, 0), p + Vector2(0, s * 1.6), col, col, col)
+			_tri(p + Vector2(0, -s * 1.6), p + Vector2(0, s * 1.6), p + Vector2(-s * 0.6, 0), col, col, col)
+
+		# 5) 막 찬 순간 퍼져 나가는 충격 고리 두 겹
+		if burst > 0.0:
+			for q in 2:
+				var b := clampf(1.0 - (since - q * 0.12) / 0.6, 0.0, 1.0)
+				if b <= 0.0 or b >= 1.0:
+					continue
+				var rr := r + (1.0 - b) * (46.0 + q * 18.0)
+				_band(c, rr - 2.0 - 4.0 * b, rr, Color(hot, 0.0), Color(hot, b * 0.9), 32)
+				_band(c, rr, rr + 2.0, Color(hot, b * 0.9), Color(gold, 0.0), 32)
+		_flush()
+
+		# 6) 가운데 키 글자
+		var f := UiStyle.display()
+		var fs := 40
+		var sz := f.get_string_size(key, HORIZONTAL_ALIGNMENT_LEFT, -1, fs)
+		var tp := c + Vector2(-sz.x / 2.0, fs * 0.36)
+		draw_string_outline(f, tp, key, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 8, Color(0.25, 0.12, 0.0, 0.9))
+		draw_string(f, tp, key, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(1, 1, 1))
+		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 
 ## 점수판 (위 가운데): [내 이름 ◆◇] [2 라운드] [◇◆ 상대 이름]
@@ -380,9 +489,11 @@ func _ready() -> void:
 	_help_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_help_panel.add_theme_stylebox_override("panel", UiStyle.panel_box(Color(UiStyle.NAVY_DEEP, 0.55), Color(1, 1, 1, 0.08), 1, 8, 14))
 	_fight.add_child(_help_panel)
-	_help_col = VBoxContainer.new()
+	# 긴 조작법 글은 한 번만 그려 그림 한 장으로 붙여 둔다 (글자마다 따로 그리면 매 화면 천 번 넘게 그린다)
+	_help_baked = BakedPanel.new(_root.theme)
+	_help_panel.add_child(_help_baked)
+	_help_col = _help_baked.content as VBoxContainer
 	_help_col.add_theme_constant_override("separation", 6)
-	_help_panel.add_child(_help_col)
 	var help_head := _label("조작법   ·   F1 접기", 14)
 	help_head.add_theme_color_override("font_color", UiStyle.GOLD)
 	help_head.add_theme_font_override("font", UiStyle.body(800))
@@ -1262,6 +1373,7 @@ func refresh_keys() -> void:
 	_help.text = GameSettings.fill(HELP_TEXT)
 	if _help2:
 		_help2.text = GameSettings.fill(HELP2_TEXT)
+	_help_baked.refresh()
 	if _player:
 		set_player_slots()
 
@@ -1345,7 +1457,7 @@ func set_gauge(value: float, max_value: float) -> void:
 	_ult.key = GameSettings.key_label("special")
 	if _player:
 		var sp: Dictionary = Weapons.get_weapon(_player.weapon).special
-		_gauge_label.text = ("%s  준비!" if _gauge_ready else "필살기  %s") % sp.name
+		_gauge_label.text = "필살기  %s" % sp.name
 
 
 func set_ammo(value: int, max_value: int) -> void:
@@ -1758,3 +1870,110 @@ func add_vertical_help() -> void:
 	_help2.add_theme_color_override("font_color", Color(1.0, 0.9, 0.7, 0.92))
 	_help2.add_theme_constant_override("outline_size", 5)
 	_help_col.add_child(_help2)
+
+
+# ---------------- 불러오는 화면 ----------------
+## 경기 시작·다음 라운드·메뉴로 돌아갈 때: 버튼을 누르자마자 이 화면을 띄우고, 그 뒤에서 경기장을 만든다.
+## 새 장면도 이 화면을 켠 채 시작해서, 화면이 안정될 때(처음 그릴 때 멈칫하는 것이 끝날 때)까지 뒤에서 준비한 뒤 부드럽게 걷는다.
+## 그래서 준비하는 동안 멈춘 경기 화면이 뚝뚝 끊겨 보이지 않는다.
+
+## 다시 불러오기 직전에 켰나 (장면이 바뀌어도 남는다 → 새 HUD 도 켠 채 시작)
+static var loading_carry := false
+
+var _loading: Control
+var _loading_title: Label
+var _loading_bar: ColorRect
+var _loading_tween: Tween
+var _warm_texts := false
+
+
+func show_loading(title := "") -> void:
+	loading_carry = true
+	if _loading == null:
+		_loading = Control.new()
+		_loading.set_anchors_preset(Control.PRESET_FULL_RECT)
+		_loading.mouse_filter = Control.MOUSE_FILTER_STOP
+		var bg := ColorRect.new()
+		bg.color = UiStyle.NAVY_DEEP
+		bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+		_loading.add_child(bg)
+		var deco := Backdrop.new()
+		deco.set_anchors_preset(Control.PRESET_FULL_RECT)
+		_loading.add_child(deco)
+		var center := CenterContainer.new()
+		center.set_anchors_preset(Control.PRESET_FULL_RECT)
+		_loading.add_child(center)
+		var col := VBoxContainer.new()
+		col.alignment = BoxContainer.ALIGNMENT_CENTER
+		col.add_theme_constant_override("separation", 14)
+		center.add_child(col)
+		_loading_title = Label.new()
+		_loading_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		_loading_title.add_theme_font_override("font", UiStyle.display())
+		_loading_title.add_theme_font_size_override("font_size", 46)
+		_loading_title.add_theme_color_override("font_color", Color(1, 1, 1, 0.95))
+		col.add_child(_loading_title)
+		# 금색 줄: 가운데에서 좌우로 천천히 오가는 짧은 빛
+		var track := Control.new()
+		track.custom_minimum_size = Vector2(260, 4)
+		col.add_child(track)
+		var rail := ColorRect.new()
+		rail.color = Color(1, 1, 1, 0.12)
+		rail.set_anchors_preset(Control.PRESET_FULL_RECT)
+		track.add_child(rail)
+		_loading_bar = ColorRect.new()
+		_loading_bar.color = UiStyle.GOLD
+		_loading_bar.size = Vector2(70, 4)
+		track.add_child(_loading_bar)
+		var hint := Label.new()
+		hint.text = "불러오는 중"
+		hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		hint.add_theme_font_size_override("font_size", 18)
+		hint.add_theme_color_override("font_color", Color(0.86, 0.9, 1.0, 0.8))
+		col.add_child(hint)
+		_root.add_child(_loading)
+	_loading_title.text = title if title != "" else " "
+	_root.move_child(_loading, -1)
+	_loading.visible = true
+	_loading.modulate.a = 1.0
+	if _loading_tween and _loading_tween.is_valid():
+		_loading_tween.kill()
+	_loading_tween = create_tween().set_loops()
+	_loading_tween.tween_property(_loading_bar, "position:x", 190.0, 0.7).from(0.0).set_trans(Tween.TRANS_SINE)
+	_loading_tween.tween_property(_loading_bar, "position:x", 0.0, 0.7).set_trans(Tween.TRANS_SINE)
+
+
+func is_loading() -> bool:
+	return _loading != null and _loading.visible
+
+
+## 불러오는 화면을 부드럽게 걷는다
+func hide_loading(fade := 0.35) -> void:
+	loading_carry = false
+	end_warm_texts()
+	if not is_loading():
+		return
+	var tw := create_tween()
+	tw.tween_property(_loading, "modulate:a", 0.0, fade).set_trans(Tween.TRANS_SINE)
+	tw.tween_callback(func():
+		_loading.visible = false
+		if _loading_tween and _loading_tween.is_valid():
+			_loading_tween.kill())
+
+
+## 처음 쓰는 큰 글자는 그 순간 글자 모양을 만드느라 멈칫한다 ("3·2·1·싸워라!").
+## 불러오는 화면 뒤에서 미리 한 번 그려 둔다.
+func begin_warm_texts() -> void:
+	_warm_texts = true
+	_big_label.text = "321 싸워라! 결승 라운드"
+	_big_label.modulate = Color(1, 1, 1, 1)
+	_big_sub.text = "0123456789 : "
+	_big_sub.modulate = Color(1, 1, 1, 1)
+
+
+func end_warm_texts() -> void:
+	if not _warm_texts:
+		return
+	_warm_texts = false
+	_big_label.modulate.a = 0.0
+	_big_sub.modulate.a = 0.0

@@ -95,6 +95,11 @@ jobs:
           godot --headless --fixed-fps 60 -s res://tests/chain_bow_test.gd 2>&1 | grep -vE 'Parameter "m" is null|mesh_get_surface_count' | tee chainbow.log
           grep -q "CHAINBOW => OK" chainbow.log
 
+      - name: "자동 점검 (무기별 필살기)"
+        run: |
+          godot --headless --fixed-fps 60 -s res://tests/ult_test.gd 2>&1 | grep -vE 'Parameter "m" is null|mesh_get_surface_count' | tee ult.log
+          grep -q "ULT => OK" ult.log
+
       - name: "자동 점검 (망치, 권총, 마법 지팡이)"
         run: |
           godot --headless --fixed-fps 60 -s res://tests/hammer_gun_magic_test.gd 2>&1 | grep -vE 'Parameter "m" is null|mesh_get_surface_count' | tee hgm.log
@@ -129,6 +134,11 @@ jobs:
         run: |
           godot --headless --fixed-fps 60 -s res://tests/practice_test.gd 2>&1 | grep -vE 'Parameter "m" is null|mesh_get_surface_count' | tee practice.log
           grep -q "PRACTICE => OK" practice.log
+
+      - name: "자동 점검 (불러오는 화면)"
+        run: |
+          godot --headless --fixed-fps 60 -s res://tests/loading_test.gd 2>&1 | grep -vE 'Parameter "m" is null|mesh_get_surface_count' | tee loading.log
+          grep -q "LOADING => OK" loading.log
 
       - name: "자동 점검 (캐릭터 3개 저장)"
         run: |

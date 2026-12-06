@@ -249,9 +249,53 @@ static func prism(size: Vector3) -> PrismMesh:
 ## 그래서 따로 움직이지 않는 장식은 합쳐서 물체 수를 줄인다.
 ##   deep: 손자 노드 아래까지 합친다 (false 면 바로 아래 자식만)
 ##   skip: 합치지 않을 것 (나중에 따로 다루는 것)
+##   bake: 색만 다른 재질을 한 덩어리로 (색을 꼭짓점에 칠한다). 게임 중에 재질 색을 바꾸지 않는 곳에서만.
 ## 그림자를 끈 것, 숨긴 것, 자식이 달린 것은 그대로 둔다. 합친 MeshInstance3D 를 돌려준다.
-static func merge_children(node: Node3D, deep := true, skip: Array = []) -> MeshInstance3D:
-	var groups := {}       # 재질 -> [꼭짓점, 법선]
+static func merge_children(node: Node3D, deep := true, skip: Array = [], bake := false) -> MeshInstance3D:
+	return _merge(node, 1 if deep else 0, skip, bake)
+
+
+## 움직이지 않는 것만 골라 깊이 합친다 (경기장 고리처럼 통째로만 움직이는 곳).
+## 스크립트가 붙은 것(발판·승강기·부서지는 기둥 등), 움직이는 몸체, 숨긴 것, meta "no_merge" 가 붙은 것은
+## 안으로 들어가지 않는다. 색만 다른 재질은 한 덩어리로 묶고(bake), 그림자를 끈 장식도 따로 한 덩어리로 묶는다.
+## 게임 중에 재질을 바꾸는 것(깜빡임 등)은 skip 에 넣거나 meta "no_merge" 를 붙일 것.
+static func merge_static(node: Node3D, skip: Array = []) -> MeshInstance3D:
+	return _merge(node, 2, skip, true)
+
+
+## 들어가서 합쳐도 되는 '가만히 있는' 노드인가 (merge_static 용)
+static func _static_holder(n: Node3D) -> bool:
+	return n.get_script() == null and n.visible and not n.has_meta("no_merge") \
+			and not (n is AnimatableBody3D or n is RigidBody3D or n is CharacterBody3D or n is Skeleton3D \
+				or n is GPUParticles3D or n is CPUParticles3D or n is Camera3D)
+
+
+## 색을 꼭짓점에 칠해 합칠 수 있는 재질인가 (불투명, 그림 없음, 이미 꼭짓점 색을 쓰지 않음)
+static func _bakeable(m: Material) -> bool:
+	var b := m as BaseMaterial3D
+	return b != null and b.transparency == BaseMaterial3D.TRANSPARENCY_DISABLED and b.albedo_texture == null \
+			and not b.vertex_color_use_as_albedo and b.albedo_color.a >= 0.999 and b.next_pass == null
+
+
+## 겉모습이 같은 재질끼리 같은 열쇠. no_color: 색은 빼고 비교 (색은 꼭짓점에 칠한다)
+static func _look_key(m: Material, no_color: bool) -> Variant:
+	if not (m is BaseMaterial3D):
+		return m
+	var parts := PackedStringArray()
+	for pr in m.get_property_list():
+		if not (pr.usage & PROPERTY_USAGE_STORAGE) or pr.name in ["resource_name", "resource_path", "resource_local_to_scene", "script"]:
+			continue
+		if no_color and pr.name == "albedo_color":
+			continue
+		var v: Variant = m.get(pr.name)
+		parts.append(str(v.get_instance_id()) if v is Object else var_to_str(v))
+	return "|".join(parts)
+
+
+## mode 0: 바로 아래 자식만, 1: 메시가 아닌 노드 안까지 모두, 2: 가만히 있는 노드 안까지 (+ 그림자 끈 것도 따로 합침)
+static func _merge(node: Node3D, mode: int, skip: Array, bake: bool) -> MeshInstance3D:
+	var groups := {}       # 열쇠 -> [꼭짓점, 법선, 색(또는 null), 재질, 그림자]
+	var looks := {}        # 재질 -> 겉모습 열쇠 (한 번만 계산)
 	var order: Array = []
 	var stack: Array = [[node, Transform3D.IDENTITY]]
 	var parts: Array = []
@@ -263,46 +307,81 @@ static func merge_children(node: Node3D, deep := true, skip: Array = []) -> Mesh
 				continue
 			var xf: Transform3D = it[1] * n3.transform
 			var mi := c as MeshInstance3D
+			var shadow := mi != null and mi.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 			if mi != null and mi.mesh != null and mi.get_child_count() == 0 and mi.visible \
-					and mi.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_ON and not skip.has(mi) \
-					and _plain(mi.mesh):
+					and (shadow or (mode == 2 and mi.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF)) \
+					and mi.material_overlay == null and not skip.has(mi) and _plain(mi.mesh):
 				parts.append(mi)
 				var basis_n := xf.basis.inverse().transposed()
 				for s in mi.mesh.get_surface_count():
 					var m: Material = mi.material_override if mi.material_override else mi.mesh.surface_get_material(s)
-					if not groups.has(m):
-						groups[m] = [PackedVector3Array(), PackedVector3Array()]
-						order.append(m)
+					var colored := bake and _bakeable(m)
+					var key: Variant = m
+					if bake:
+						if not looks.has(m):
+							looks[m] = _look_key(m, colored)
+						key = [looks[m], colored, shadow]
+					if not groups.has(key):
+						groups[key] = [PackedVector3Array(), PackedVector3Array(), PackedColorArray() if colored else null, m, shadow]
+						order.append(key)
 					var arr := mi.mesh.surface_get_arrays(s)
 					var vs: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
 					var ns: PackedVector3Array = arr[Mesh.ARRAY_NORMAL]
 					var idx: PackedInt32Array = arr[Mesh.ARRAY_INDEX] if arr[Mesh.ARRAY_INDEX] != null else PackedInt32Array()
-					var g: Array = groups[m]
+					var g: Array = groups[key]
+					var col := (m as BaseMaterial3D).albedo_color if colored else Color.WHITE
 					if idx.is_empty():
 						for i in vs.size():
 							g[0].append(xf * vs[i])
 							g[1].append((basis_n * ns[i]).normalized())
+							if colored:
+								g[2].append(col)
 					else:
 						for i in idx:
 							g[0].append(xf * vs[i])
 							g[1].append((basis_n * ns[i]).normalized())
-			elif deep and mi == null:
+							if colored:
+								g[2].append(col)
+			elif mi == null and (mode == 1 or (mode == 2 and _static_holder(n3) and not skip.has(c))):
 				stack.append([c, xf])
-	var out := ArrayMesh.new()
-	for m in order:
-		var a := []
-		a.resize(Mesh.ARRAY_MAX)
-		a[Mesh.ARRAY_VERTEX] = groups[m][0]
-		a[Mesh.ARRAY_NORMAL] = groups[m][1]
-		out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a)
-		out.surface_set_material(out.get_surface_count() - 1, m)
+	var res := MeshInstance3D.new()
+	res.mesh = _build(groups, order, true)
+	node.add_child(res)
+	var off := _build(groups, order, false)
+	if off.get_surface_count() > 0:
+		var res_off := MeshInstance3D.new()
+		res_off.mesh = off
+		res_off.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		node.add_child(res_off)
 	for p in parts:
 		p.get_parent().remove_child(p)
 		p.free()
-	var res := MeshInstance3D.new()
-	res.mesh = out
-	node.add_child(res)
 	return res
+
+
+## 모은 조각으로 도형 하나 (shadow: 그림자 드리우는 것만 / 안 드리우는 것만)
+static func _build(groups: Dictionary, order: Array, shadow: bool) -> ArrayMesh:
+	var out := ArrayMesh.new()
+	for key in order:
+		var g: Array = groups[key]
+		if g[4] != shadow:
+			continue
+		var a := []
+		a.resize(Mesh.ARRAY_MAX)
+		a[Mesh.ARRAY_VERTEX] = g[0]
+		a[Mesh.ARRAY_NORMAL] = g[1]
+		var m: Material = g[3]
+		if g[2] != null:
+			a[Mesh.ARRAY_COLOR] = g[2]
+			# 색은 꼭짓점에서: 재질은 흰색 + 꼭짓점 색 (꼭짓점 색은 sRGB 로 읽어야 원래 색과 같다)
+			var bm := (m as BaseMaterial3D).duplicate() as BaseMaterial3D
+			bm.albedo_color = Color.WHITE
+			bm.vertex_color_use_as_albedo = true
+			bm.vertex_color_is_srgb = true
+			m = bm
+		out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a)
+		out.surface_set_material(out.get_surface_count() - 1, m)
+	return out
 
 
 ## 꼭짓점과 법선만 있는 삼각형 도형인가 (색, 무늬 좌표가 있으면 합치지 않는다)

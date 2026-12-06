@@ -442,9 +442,11 @@ func _ready() -> void:
 	_build_backdrop()
 	_build_sky_life()
 	_build_nav()
-	# 고리마다 움직이지 않는 장식을 재질별로 합친다 (웹 버전이 그릴 물체 수를 줄인다)
+	# 고리마다 움직이지 않는 구조물·장식을 겉모습(재질)별로 한 덩어리로 합친다.
+	# 고리는 무너질 때 통째로 떨어지니 안쪽 조각은 따로 움직이지 않는다. 발판·승강기·부서지는 기둥처럼
+	# 스크립트가 붙은 것은 그대로 둔다. 그리는 횟수가 줄어 내장 그래픽·웹에서 가벼워진다 (tests/perf_test.gd)
 	for r in _rings:
-		LowPoly.merge_children(r, false, _ring_warn.values())
+		LowPoly.merge_static(r, _ring_warn.values())
 	director = ArenaDirector.new()
 	director.arena = self
 	add_child(director)
@@ -1681,7 +1683,7 @@ func _build_harbor() -> void:
 			LowPoly.part(scenery, LowPoly.cyl(1.9 - b * 0.2, 2.0 - b * 0.2, 2.2, 12), _mats.coral, p + Vector3.UP * (8.0 + b * 9.0))
 		LowPoly.part(scenery, LowPoly.cyl(1.7, 1.7, 2.4, 12), _mats.tech_glow, p + Vector3.UP * 36.2)
 		LowPoly.part(scenery, LowPoly.cyl(0.3, 2.0, 1.6, 12), _mats.navy, p + Vector3.UP * 38.2)
-	LowPoly.merge_children(scenery, true)
+	LowPoly.merge_static(scenery)
 	_no_shadow(scenery)
 
 
@@ -1857,7 +1859,7 @@ func _build_peaks() -> void:
 			_temple(scenery, base + Vector3.UP * (h * 0.62), a)
 	if temple_at < 0:
 		_temple(scenery, Vector3(cos(0.3) * 60.0, -8.0, sin(0.3) * 60.0), 0.3)
-	LowPoly.merge_children(scenery, true)
+	LowPoly.merge_static(scenery)
 
 
 ## 봉우리에 얹힌 작은 사원: 돌 단, 붉은 기둥, 두 겹 검푸른 지붕(눈 덮임), 빛나는 창
@@ -1998,7 +2000,7 @@ func _build_lake() -> void:
 		LowPoly.part(scenery, LowPoly.cyl(w * 0.75, w * 0.85, 0.4, 7), moss, p + Vector3.UP * 1.1, Vector3.ZERO, 0.15, i + 120)
 		for k in (1 if w < 4.0 else 2):
 			_blossom_tree(scenery, p + Vector3(k * w * 0.4, 1.3, -k * w * 0.2), rng.randf_range(1.2, 1.9), i * 3 + k, bark, petals)
-	LowPoly.merge_children(scenery, true)
+	LowPoly.merge_static(scenery)
 
 
 ## 노을 정원 하늘: 둥실 떠오르는 종이 등불 (안에서 빛난다), 꽃나무 바위섬 셋. 충돌 없음.
