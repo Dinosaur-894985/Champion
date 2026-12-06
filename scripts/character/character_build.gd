@@ -45,7 +45,7 @@ const SKILLS := {
 	},
 	"grapple": {
 		"name": "갈고리", "cost": 2, "active": true, "cooldown": 7.0, "stamina": 12.0,
-		"range": 24.0, "speed": 24.0,
+		"range": 27.6, "speed": 24.0,
 		"desc": "조준한 곳(벽, 지붕, 땅, 작은 기둥·조형물, 상대)에 줄을 건다. 걸린 순간부터 줄이 점점 짧아져 휘며 끌려간다",
 	},
 	"haste": {
@@ -76,8 +76,8 @@ const SKILLS := {
 	},
 	"rewind": {
 		"name": "되감기", "cost": 3, "active": true, "cooldown": 15.0, "stamina": 10.0,
-		"back": 3.0, "heal": 0.5, "travel": 2.0,
-		"desc": "시간을 거슬러 3초 전 자리로 2초 동안 감겨 돌아가고, 그동안 잃은 체력의 절반을 되찾는다. 되감는 동안은 맞지 않는다",
+		"back": 3.0, "heal": 0.5, "travel": 1.8,
+		"desc": "시간을 거슬러 3초 전 자리로 1.8초 만에 감겨 돌아가고, 그동안 잃은 체력의 절반을 되찾는다. 되감는 동안은 맞지 않는다",
 	},
 	"mark": {
 		"name": "표식", "cost": 2, "active": true, "cooldown": 10.0, "stamina": 8.0,

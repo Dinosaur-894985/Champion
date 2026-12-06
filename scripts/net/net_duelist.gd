@@ -239,10 +239,10 @@ func _net_web(delta: float) -> void:
 		if global_position.distance_to(_blink_from) > 2.0:
 			SkillFx.blink_smear(get_parent(), rig, _blink_from, global_position)
 			_blink_wait = 0.0
-	if _rope.visible and not _hooking:
+	if _rope.attached and not _hooking:
 		_web_t += delta
 		if _web_t > 0.3 and _snap_state != "grapple":
-			_rope.visible = false
+			_rope.release()
 
 
 ## 상대가 스킬을 썼다 (NetMatch 가 넣는다). 효과가 이 화면에서도 보이게 한다.
@@ -312,7 +312,6 @@ func net_skill(skill: String, m: Dictionary) -> void:
 				_grap_point = Vector3(float(p[0]), float(p[1]), float(p[2]))
 				_grap_on_target = false
 				_hooking = false
-				_rope.visible = true
 				_web_t = 0.0
 				_web_shot_fx(_grap_point)
 				_play("grapple")

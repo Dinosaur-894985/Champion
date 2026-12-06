@@ -4,7 +4,7 @@ extends SceneTree
 ##  2) AI 분신: 내가 AI 분신을 베면 내가 휘청이고 분신이 깨진다
 ##  3) 시간 감속: AI 의 이동·공격이 3초 동안 느려졌다 돌아온다. AI 가 쏜 것도 느리게 난다
 ##  4) 반사 방벽: 날아온 화살이 AI 에게 되돌아가 맞는다. 칼은 한 번 막고 방벽이 깨진다
-##  5) 되감기: 3초 전 자리로 2초 동안 감겨 돌아가고 (무기는 손에서 떨어졌다 끌려온다) 잃은 체력의 절반을 되찾는다
+##  5) 되감기: 3초 전 자리로 1.8초 만에 감겨 돌아가고 (무기는 손에서 떨어져 가까이 떠 있다 끌려온다) 잃은 체력의 절반을 되찾는다
 ##  6) 표식: 붙인 상대가 벽 너머로 보이고(xray), 다음 한 방이 35% 세다. 한 번 쓰면 사라진다
 ##  7) 질주 모드: 켜면 30% 빠르다. 스스로 끄면 1초 느려짐, 켠 채 맞으면 1.5배 피해 + 크게 느려짐 + 5초 쿨타임
 ##  8~11) AI 가 새 스킬을 스스로 쓴다 (표식·질주, 시간 감속·되감기, 분신, 반사)
@@ -265,7 +265,7 @@ func _rewind(p: Player, ai: Duelist) -> void:
 		var w: Array = p._fp_weapon_nodes()
 		_v.dropped = not w.is_empty() and not (w[0] as Node3D).visible and is_instance_valid(p._rw_weapon)
 	if _f == 260:
-		_v.still = p.rewind_run != null   # 2초 동안 감는다: 아직 감는 중
+		_v.still = p.rewind_run != null   # 1.8초 동안 감는다: 아직 감는 중
 	if _f == 305:
 		_v.back = p.global_position.distance_to(_v.pos0)
 		var w: Array = p._fp_weapon_nodes()

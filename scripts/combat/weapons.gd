@@ -327,8 +327,8 @@ const WEAPONS := {
 					"damage": 9, "cost": 5.0, "reach": 40.0, "lunge": 0.0, "dir": "mid", "react": "flinch",
 					"guard": "normal", "warn": "light", "next": "",
 					"projectile": {"count": 1, "spread": 0.0, "speed": 46.0, "homing": 1.2},
-					"fp": {"windup": [Vector3(0, 0, -6), Vector3(0.02, 0.0, 0.06)],
-							"strike": [Vector3(4, 0, -4), Vector3(0.0, 0.0, -0.03)]},
+					"fp": {"windup": [Vector3(0, 0, 0), Vector3(0.0, 0.0, 0.0)],
+							"strike": [Vector3(3, 0, 0), Vector3(0.0, 0.0, 0.03)]},
 					"body": {"windup": [Vector3(90, 0, 0), Vector3(0, 0, 0), -0.3, 0.0],
 							"strike": [Vector3(92, 0, 0), Vector3(0, 0, 0), -0.2, 0.05]}},
 			# 길게 눌러 시위 당기기: 오래 당길수록 세고 빠르다. 끝까지 당기면 막기를 깨고 크게 휘청이게 한다
@@ -337,8 +337,8 @@ const WEAPONS := {
 					"cost": 8.0, "lunge": 0.0, "reach": 40.0, "react": "flinch", "react_full": "stagger",
 					"ai_guard": "normal", "warn": "heavy",
 					"projectile": {"count": 1, "spread": 0.0, "speed": 36.0, "speed_max": 72.0, "homing": 0.6},
-					"fp": {"windup": [Vector3(0, 0, -8), Vector3(0.0, 0.02, 0.1)],
-							"strike": [Vector3(4, 0, -4), Vector3(0.0, 0.0, -0.03)]},
+					"fp": {"windup": [Vector3(0, 0, 0), Vector3(0.0, 0.0, 0.0)],
+							"strike": [Vector3(3, 0, 0), Vector3(0.0, 0.0, 0.03)]},
 					"body": {"windup": [Vector3(90, 0, 0), Vector3(0, 0, 0), -0.35, 0.0],
 							"strike": [Vector3(92, 0, 0), Vector3(0, 0, 0), -0.2, 0.05]}},
 			"grab": {"damage_mult": 1.3, "reach_add": 0.25},
@@ -1147,7 +1147,10 @@ static func set_bow_draw(model: Dictionary, amt: float, nocked := true) -> void:
 		return
 	var bp: Dictionary = model.bow
 	var nock: Node3D = bp.nock
-	nock.position = Vector3(0, 0, float(bp.rest_z) + 0.005 + amt * 0.5)
+	var rest := Vector3(0, 0, float(bp.rest_z) + 0.005)
+	# pull_to: 끝까지 당겼을 때 오늬 자리 (활 기준). 없으면 활 면에 곧게 0.5 뒤로 (3인칭)
+	var full: Vector3 = bp.get("pull_to", rest + Vector3(0, 0, 0.5))
+	nock.position = rest.lerp(full, amt)
 	(bp.arrow as Node3D).visible = nocked
 	for pair in [[bp.s1, bp.top], [bp.s2, bp.bot]]:
 		var s: MeshInstance3D = pair[0]
