@@ -402,6 +402,24 @@ func _special_strike(_data: Dictionary) -> void:
 	pass
 
 
+## 무기별 필살기: 이 몸은 보이기만 한다 (맞았는지는 상대 컴퓨터가 정한다, 몸은 받은 위치로)
+func _ult_live() -> bool:
+	return false
+
+
+## 상대가 누르던 필살기를 놓았다 / 돌던 수리검을 날렸다 (NetMatch "ult")
+func net_ult(kind: String) -> void:
+	if dead:
+		return
+	match kind:
+		"release":
+			if _attack == "special" and state == "windup":
+				_windup_len = minf(_windup_len, _state_t)
+		"orbit_fire":
+			if is_instance_valid(_ult_orbit) and target:
+				_ult_orbit.fire(target.global_position + Vector3.UP * 1.1)
+
+
 ## 내가 이 몸을 때렸다: 상대 컴퓨터에 맞았는지 물어본다. 결과는 곧 돌아온다 ("pending").
 ## 수리검처럼 날아가는 것은 상대 화면에도 똑같이 날아가 거기서 정해지니 여기서는 그냥 지나간다.
 func take_hit(info: Dictionary, dir: Vector3, attacker: Node3D = null) -> String:

@@ -124,6 +124,7 @@ var state: String:
 	get: return sm.state
 var _state_t: float:
 	get: return sm.time
+	set(v): sm.time = v
 
 var _think_t := 0.0
 var _strafe_dir := 1.0
@@ -326,7 +327,8 @@ func _physics_process(delta: float) -> void:
 	if _pull_t > 0.0:
 		_pull_tick(delta)
 	var mv := _move + _push
-	if not _flying:
+	_ult_tick()
+	if not _flying and not _ult_drive:
 		var acc := 12.0 * (arena.grip(global_position) if arena and is_on_floor() else 1.0)   # 얼음 위는 미끄럽다
 		velocity.x = lerpf(velocity.x, mv.x, clampf(delta * acc, 0, 1))
 		velocity.z = lerpf(velocity.z, mv.z, clampf(delta * acc, 0, 1))
@@ -974,6 +976,8 @@ func _windup_enter(_d: Dictionary) -> void:
 		col = Color(0.8, 0.35, 1.0)   # 보랏빛 = 잡기: 막지 말고 때리거나 피하라
 		rig.reach = 1.0
 	rig.glow(col, 0.0)
+	if _is_ult(data):
+		_ult_windup_enter(data)
 	if _attack == "special":
 		_play("warn_special")
 	elif _attack == "grab":
@@ -985,6 +989,8 @@ func _windup_enter(_d: Dictionary) -> void:
 func _windup_update(_delta: float) -> void:
 	var data: Dictionary = _mv(_attack)
 	_turn_speed = WINDUP_TURN_SPEED
+	if _is_ult(data):
+		_ult_windup_update(data, _delta)
 	var k := clampf(_state_t / (_windup_len if tutor else data.ai_windup * _atk_mult()), 0.0, 1.0)
 	rig.glow(rig.blade_mat.emission, k * k * 3.5)
 	if not rig.bow_model.is_empty():
@@ -1116,6 +1122,8 @@ func _strike_enter(_d: Dictionary) -> void:
 	if _attack == "special":
 		_special_strike(data)
 	rig.set_pose(data.body.strike, 30.0, str(data.get("hand", "")))
+	if _is_ult(data):
+		_ult_strike(data)
 	_kick_pose(data, 1.0)
 	if not rig.bow_model.is_empty():
 		Weapons.set_bow_draw(rig.bow_model, 0.0)
@@ -1151,12 +1159,14 @@ func _strike_update(_delta: float) -> void:
 		_special_multi(data)
 	if _attack == "special" and data.effect == "yank":
 		_yank_update(data)
+	if _is_ult(data):
+		_ult_strike_update(data, _delta)
 	if not _hit_done:
 		if _attack == "grab":
 			_try_grab(data)
 		else:
 			_try_hit(data)
-	if _state_t >= data.active:
+	if _state_t >= data.active and not _ult_hold:
 		if not _hit_done:
 			# 빗나갔다 — 막 대시로 피한 거라면 플레이어에게 반격 기회
 			if target.notify_whiff(self):
@@ -1180,7 +1190,9 @@ func _recover_update(delta: float) -> void:
 		nxt = MoveSet.combo_next(data, mind.choose_dir(guard_now))
 	var rec: float = data.ai_recover * _atk_mult()
 	if _attack == "special" and _yank_miss:
-		rec = float(data.get("ai_miss_recover", rec))   # 사슬이 빗나갔다: 감아 들이는 동안 빈틈
+		rec = float(data.get("ai_miss_recover", rec))
+	if _attack == "special" and str(_ult.get("stage", "")) == "miss":
+		rec = float(data.get("ai_miss_recover", rec))   # 백열 연권 빗나감: 빈틈   # 사슬이 빗나갔다: 감아 들이는 동안 빈틈
 	if _combo_left > 0 and nxt != "" and _state_t >= rec * 0.35 and _dist < float(data.reach) + 0.9:
 		_combo_left -= 1
 		_start_attack(nxt)
@@ -1581,12 +1593,15 @@ func take_hit(info: Dictionary, dir: Vector3, _attacker: Node3D = null) -> Strin
 func _take_hit(info: Dictionary, dir: Vector3) -> String:
 	if dead:
 		return "none"
+	var ug := _ult_guard_ai(info, dir)
+	if ug != "":
+		return ug
 	# 표식이 붙었거나 질주 모드를 켠 채면 더 아프다
 	var damage: int = int(round(float(info.damage) * _taken_scale * skills.damage_taken_mult() * (float(CharacterBuild.SKILLS.mark.bonus) if skills.is_marked() else 1.0)))
 	var big: bool = info.react == "stagger"
 	if _iframes > 0.0:
-		# 옆으로 피했다 → 대시가 끝나면 반격
-		_counter_ready = true
+		# 옆으로 피했다 → 대시가 끝나면 반격 (필살기의 무적은 피하기가 아니라 반격 없음)
+		_counter_ready = not (_attack == "special" and state in ["windup", "strike"])
 		combat_event.emit("상대가 피했다!", Color(1.0, 0.7, 0.4))
 		return "dodged"
 	if skills.barrier_up() and (-global_transform.basis.z).dot(-dir) > 0.1 and info.guard != "grab":
@@ -1677,7 +1692,7 @@ func _take_hit(info: Dictionary, dir: Vector3) -> String:
 	_hits_in_row += 1
 	_hits_reset = 1.2
 	if not dead:
-		if _hits_in_row >= 3 and not big:
+		if _hits_in_row >= 3 and not big and str(info.get("move", "")) != "special":
 			# 연속으로 세 번 맞으면 뒤로 빠져서 연타에 갇히지 않는다
 			_hits_in_row = 0
 			_dash_dir(-1.0, 0.5)
@@ -2937,6 +2952,29 @@ func _try_special() -> bool:
 			ok = _dist > 4.0 and _dist < 30.0
 		"bolt":
 			ok = _dist > 2.5 and _dist < float(sp.reach) and _clear_line_to_target()
+		"vow":
+			# 상대가 휘두르려 할 때 받아치거나, 떨어져 있으면 검기
+			ok = (_dist < 4.0 and target.attack_threat()) or (_dist > 3.0 and _dist < 12.0 and _clear_line_to_target())
+		"colossus":
+			ok = _dist < float(sp.len_min) + 2.0 and _clear_line_to_target()
+		"dance":
+			ok = _dist > 2.2 and _dist < float(sp.jump)   # 떨어져 있을 때 번개처럼 파고든다
+		"javelin":
+			ok = _dist > 3.5 and _dist < float(sp.throw_dist) - 2.0 and _clear_line_to_target()
+		"spinwall":
+			ok = _dist < 4.5 or (target.attack_threat() and _dist < 7.0)
+		"orbit":
+			ok = _dist < 8.0 and not is_instance_valid(_ult_orbit)
+		"meteor":
+			ok = _dist > 1.2 and _dist < float(sp.rush_speed) * float(sp.rush_time) + 1.0
+		"vortex":
+			ok = _dist < float(sp.pull_radius) - 1.0
+		"snipe":
+			ok = _dist > 4.0 and _dist < 40.0 and _clear_line_to_target()
+		"leap":
+			ok = _dist > 2.0 and _dist < float(sp.leap_range) - 1.0
+		"gundance":
+			ok = _dist > 2.0 and _dist < 20.0 and _clear_line_to_target()
 	if not ok or absf(_dy) > 1.2:
 		return false
 	gauge = 0.0
@@ -2995,6 +3033,454 @@ func _special_strike(data: Dictionary) -> void:
 				Fx.sparks(get_parent(), global_position - global_transform.basis.z * 1.6 + Vector3(cos(a), 0.1, sin(a)) * 1.4,
 						Vector3(cos(a), 0.6, sin(a)), 8, Color(1.0, 0.75, 0.35))
 
+
+
+# ---------------- 무기별 필살기 (2026-12 개편, 플레이어와 같은 것) ----------------
+# 공용 효과·판정은 UltKit. 온라인 상대 몸(NetDuelist)은 _ult_live() 가 false: 보이기만 하고 맞히거나 몸을 옮기지 않는다.
+
+const ULT_EFFECTS := ["vow", "colossus", "dance", "javelin", "spinwall", "orbit", "meteor", "vortex", "snipe", "leap", "gundance"]
+
+var _ult := {}
+var _ult_drive := false          # 필살기가 몸 움직임을 직접 정한다
+var _ult_hold := false           # 휘두르기가 정해진 시간으로 끝나지 않는다 (날아가는 중 등)
+var _ult_orbit: UltKit.Orbit
+var _ult_blade: MeshInstance3D
+var _ult_disc: MeshInstance3D
+var _ult_laser: UltKit.Laser
+
+
+func _ult_live() -> bool:
+	return true
+
+
+func _is_ult(data: Dictionary) -> bool:
+	return _attack == "special" and str(data.get("effect", "")) in ULT_EFFECTS
+
+
+func _ult_ai_info(data: Dictionary, dmg: float, extra := {}) -> Dictionary:
+	var info := {"move": "special", "react": data.react, "guard": data.guard, "dir": data.dir,
+			"damage": int(round(dmg * build.damage_mult() * vkit.damage_mult() * _damage_scale)),
+			"pressure": build.guard_pressure() * 2.0, "power": vkit.powered(),
+			"push": float(data.get("push", 0.0)), "lift": float(data.get("lift", 2.0)),
+			"knockdown": bool(data.get("knockdown", false))}
+	info.merge(extra, true)
+	return info
+
+
+func _ult_landed(r: String, body: Node3D, info: Dictionary) -> void:
+	stats["res_" + r] = stats.get("res_" + r, 0) + 1
+	if UltKit.landed(r) and is_instance_valid(body):
+		Fx.impact(get_parent(), body.global_position + Vector3(0, 1.2, 0), Vector3.UP, Color(0.75, 0.1, 0.08), 12)
+		if str(info.get("react", "")) == "stagger":
+			Fx.hitstop(self, Weapons.hitstop_time(weapon, true) * 0.8)
+
+
+## 준비 시작 (_windup_enter 끝)
+func _ult_windup_enter(data: Dictionary) -> void:
+	_ult = {}
+	_ult_drive = false
+	_ult_hold = false
+	match str(data.effect):
+		"colossus":
+			# 얼마나 모을지 판마다 다르다 → 언제 놓을지 보고 피해야 한다
+			_windup_len *= randf_range(0.75, 1.35)
+			if rig.blade_tip != null:
+				_ult_blade = UltKit.make_giant_blade(rig.blade_tip, UltKit.C_GIANT)
+		"snipe":
+			_ult.aim = target.global_position + Vector3.UP * 1.1 if target else global_position
+			_ult_laser = UltKit.laser(self)
+
+
+func _ult_windup_update(data: Dictionary, delta: float) -> void:
+	match str(data.effect):
+		"colossus":
+			var k := clampf(_state_t / maxf(float(data.hold_max), 0.1), 0.0, 1.0)
+			if is_instance_valid(_ult_blade):
+				_ult_blade.scale = _ult_blade.scale.lerp(Vector3(1.0 + k, 0.6 + 2.2 * k, 1.0), clampf(delta * 14.0, 0.0, 1.0))
+			rig.tremble = 0.3 + k * 0.6
+		"snipe":
+			# 조준점이 상대를 조금 늦게 따라간다 → 마지막에 옆으로 비켜서면 빗나간다
+			if target:
+				var want := target.global_position + Vector3.UP * 1.1
+				_ult.aim = (_ult.aim as Vector3).lerp(want, clampf(delta * 3.2, 0.0, 1.0))
+			if is_instance_valid(_ult_laser):
+				var eye := global_position + Vector3.UP * 1.45
+				var dir: Vector3 = ((_ult.aim as Vector3) - eye).normalized()
+				var k := clampf(_state_t / maxf(_windup_len, 0.1), 0.0, 1.0)
+				_ult_laser.set_line(eye + dir * 0.6, eye + dir * 40.0, 0.05 + 0.06 * k, 0.45 + 0.5 * k)
+			_face = (_ult.aim as Vector3) - global_position
+
+
+## 휘두르는 순간 (_strike_enter)
+func _ult_strike(data: Dictionary) -> void:
+	_hit_done = true   # 보통 휘두르기 판정은 쓰지 않는다
+	var live := _ult_live()
+	var fwd := -global_transform.basis.z
+	fwd.y = 0
+	fwd = fwd.normalized()
+	match str(data.effect):
+		"vow":
+			_ult.stance = true
+			rig.glow(UltKit.C_VOW, 3.0)
+			SkillFx.ring(get_parent(), global_position + Vector3.UP * 0.05, UltKit.C_VOW, 1.6, 0.4)
+		"colossus":
+			var k := clampf(_windup_len / maxf(float(data.hold_max), 0.1), 0.0, 1.0)   # 오래 모았을수록
+			var length := lerpf(float(data.len_min), float(data.len_max), k)
+			var big := k >= 0.66
+			if live:
+				var info := _ult_ai_info(data, lerpf(float(data.damage), float(data.damage_max), k),
+						{"guard": "unblockable" if big else "break", "knockdown": big, "push": 6.0 + 6.0 * k})
+				for b in UltKit.in_band(self, global_position, fwd, length, 1.3 + 0.5 * k):
+					UltKit.strike(self, b, info)
+				_push = fwd * float(data.lunge)
+			UltKit.ground_slash(get_parent(), global_position + fwd * 0.6, fwd, length, 1.6 + 0.8 * k, UltKit.C_GIANT)
+			_play("slam")
+			if is_instance_valid(_ult_blade):
+				_ult_blade.create_tween().tween_property(_ult_blade, "scale", Vector3(0.2, _ult_blade.scale.y, 1), 0.25)
+		"dance":
+			_ult.i = 0
+			_ult_drive = live
+		"javelin":
+			var from := global_position + Vector3.UP * 1.5 + fwd * 0.5
+			var aim := target.global_position + Vector3.UP * 1.1 if target else from + fwd * 10.0
+			if target:
+				var tt := from.distance_to(aim) / 46.0
+				aim += Vector3(target.velocity.x, 0, target.velocity.z) * tt * 0.5
+			UltKit.javelin(self, from, (aim - from).normalized(), _ult_ai_info(data, float(data.damage)), live, float(data.throw_dist))
+			_ult_hold = true
+			_ult.flying = false
+			_play(_wsnd("swing_heavy"))
+		"spinwall":
+			_ult.tick = 0.0
+			_ult_disc = UltKit.make_disc(self, 0.9, UltKit.C_STAFF)
+			_ult_disc.position = Vector3(0, 1.2, -0.75)
+		"orbit":
+			if is_instance_valid(_ult_orbit):
+				_ult_orbit.queue_free()
+			_ult_orbit = UltKit.orbit(self, _ult_ai_info(data, float(data.tick_damage), {"guard": "normal", "react": "flinch", "push": 1.0, "lift": 1.0}),
+					_ult_ai_info(data, float(data.shot_damage)), live, float(data.life))
+		"meteor":
+			_ult.stage = "rush"
+			_ult_drive = live
+			_ult_hold = true
+		"vortex":
+			var tick := _ult_ai_info(data, float(data.tick_damage), {"guard": "unblockable", "react": "flinch", "push": -float(data.pull_speed), "lift": 1.2, "knockdown": false})
+			UltKit.vortex(self, tick, _ult_ai_info(data, float(data.damage)), live, float(data.life))
+			_ult_hold = true
+		"snipe":
+			var eye := global_position + Vector3.UP * 1.45
+			var aim: Vector3 = _ult.get("aim", eye + fwd * 10.0)
+			var dir := (aim - eye).normalized()
+			var to := eye + dir * float(data.range)
+			var k := clampf(_windup_len / maxf(float(data.hold_max), 0.1), 0.0, 1.0)
+			if live:
+				var info := _ult_ai_info(data, lerpf(float(data.damage), float(data.damage_max), k), {"knockdown": k >= 0.8, "push": 4.0 + 6.0 * k})
+				for b in UltKit.foes(self, float(data.range)):
+					if UltKit.body_line_dist(b, eye, to) < 0.55:
+						UltKit.strike(self, b, info, dir)
+			UltKit.snipe_beam(get_parent(), rig.blade_tip.global_position if rig.blade_tip else eye, to, k)
+			_play("arrow_release")
+			_play("bolt_strike", -6.0)
+		"leap":
+			if live:
+				var spot := target.global_position + Vector3(target.velocity.x, 0, target.velocity.z) * 0.3 if target else global_position + fwd * 6.0
+				var flat := Vector3(spot.x - global_position.x, 0, spot.z - global_position.z)
+				var tt := clampf(flat.length() / 14.0, 0.5, 0.85)
+				var dy := spot.y - global_position.y
+				velocity = flat / tt + Vector3.UP * ((dy + 0.5 * _gravity * tt * tt) / tt)
+				_ult.air = tt
+				_ult_drive = true
+			_ult.t = 0.0
+			_ult_hold = true
+			_play("jump")
+			SkillFx.ring(get_parent(), global_position + Vector3.UP * 0.05, UltKit.C_LEAP, 1.4, 0.3)
+		"gundance":
+			_ult.i = -1
+			_ult_drive = live
+
+
+func _ult_strike_update(data: Dictionary, delta: float) -> void:
+	var live := _ult_live()
+	var fwd := -global_transform.basis.z
+	fwd.y = 0
+	fwd = fwd.normalized()
+	match str(data.effect):
+		"vow":
+			_turn_speed = 6.0
+			if _ult.has("counter"):
+				_ult.counter_t = float(_ult.counter_t) - delta
+				if float(_ult.counter_t) <= 0.0 and not _ult.get("struck", false):
+					_ult.struck = true
+					_vow_counter_ai(data)
+			elif _state_t >= float(data.active) - delta * 0.5 and not _ult.get("waved", false):
+				_ult.waved = true
+				var from := global_position + Vector3.UP * 1.2 + fwd * 0.6
+				var aim := target.global_position + Vector3.UP * 0.9 if target else from + fwd
+				var dir := (aim - from).normalized()
+				dir.y = clampf(dir.y, -0.25, 0.25)
+				UltKit.crescent(get_parent(), self, from, dir.normalized(), _ult_ai_info(data, float(data.damage)), live,
+						float(data.wave_speed), float(data.wave_life))
+				rig.set_pose(data.body.strike, 40.0)
+				_play(_wsnd("swing_heavy"))
+		"dance":
+			var n := int(data.strikes)
+			var gap := float(data.active) / float(n)
+			while int(_ult.i) < n and _state_t >= gap * float(_ult.i):
+				var i := int(_ult.i)
+				_ult.i = i + 1
+				if target == null:
+					break
+				var start := global_position
+				var last := i == n - 1
+				_iframes = maxf(_iframes, 0.12)   # AI 는 옮겨 가는 순간만 무적 (사람 반격 틈을 남긴다)
+				if live:
+					var ang := UltKit.yaw_to(target.global_position, global_position) + PI + float(i) * 2.51
+					global_position = UltKit.spot_around(self, target, ang, 1.35)
+					velocity = Vector3.ZERO
+					rotation.y = UltKit.yaw_to(global_position, target.global_position)
+					UltKit.strike(self, target, _ult_ai_info(data, float(data.last_damage) if last else float(data.damage),
+							{"react": "stagger", "push": 5.0, "lift": 3.0} if last else {}))
+				SkillFx.body_ghost(get_parent(), rig, UltKit.C_SHADOW, 0.3, 0.9)
+				SkillFx.beam(get_parent(), start + Vector3.UP * 1.1, global_position + Vector3.UP * 1.1, UltKit.C_SHADOW, 0.06, 0.25)
+				rig.set_pose(data.body.strike if i % 2 == 0 else data.body.windup, 40.0)
+				_play(_wsnd("swing"), -1.0)
+			if live:
+				velocity = Vector3.ZERO
+		"javelin":
+			_turn_speed = 0.0
+			if _ult.get("flying", false) and live:
+				var dest: Vector3 = _ult.dest
+				var tb = _ult.get("body")
+				if tb is Node3D and is_instance_valid(tb):
+					# 꽂힌 상대가 밀려나도 따라간다
+					var away := global_position - (tb as Node3D).global_position
+					away.y = 0
+					dest = (tb as Node3D).global_position + away.normalized() * 1.2 + Vector3.UP * 0.2
+				var to := dest - global_position
+				_ult.ft = float(_ult.ft) + delta
+				if to.length() < 1.0 or float(_ult.ft) > 0.7 or (is_on_wall() and float(_ult.ft) > 0.1):
+					_ult.flying = false
+					_ult_drive = false
+					velocity = Vector3(velocity.x * 0.15, minf(velocity.y, -4.0), velocity.z * 0.15)
+					var info := _ult_ai_info(data, float(data.slam_damage), {"knockdown": false, "push": 5.0, "lift": 3.0})
+					for b in UltKit.in_radius(self, global_position, float(data.slam_radius)):
+						UltKit.strike(self, b, info)
+					SkillFx.ring(get_parent(), global_position + Vector3.UP * 0.1, UltKit.C_SPEAR, float(data.slam_radius), 0.35)
+					_slam_fx(1.4)
+					_play("slam")
+					_ult_hold = false
+					_state_t = maxf(_state_t, float(data.active))
+				else:
+					velocity = to.normalized() * 28.0
+			elif _state_t > 2.0:
+				_ult_hold = false
+		"spinwall":
+			_turn_speed = 2.5
+			if live:
+				_move = fwd * float(data.walk)
+			if is_instance_valid(_ult_disc):
+				_ult_disc.rotate_object_local(Vector3.UP, delta * 22.0)
+			_ult.tick = float(_ult.tick) - delta
+			if float(_ult.tick) <= 0.0:
+				_ult.tick = float(data.tick)
+				if live:
+					var info := _ult_ai_info(data, float(data.tick_damage), {"guard": "normal", "react": "flinch", "push": 3.0, "lift": 1.0})
+					for b in UltKit.in_radius(self, global_position, 2.5, fwd, 0.3):
+						UltKit.strike(self, b, info)
+				_play(_wsnd("swing"), -6.0)
+			if _state_t >= float(data.active) - delta * 0.5 and not _ult.get("ended", false):
+				_ult.ended = true
+				if live:
+					for b in UltKit.in_radius(self, global_position, float(data.reach), fwd, 0.2):
+						UltKit.strike(self, b, _ult_ai_info(data, float(data.damage)))
+				_play(_wsnd("swing_heavy"))
+				SkillFx.ring(get_parent(), global_position + fwd * 1.5 + Vector3.UP * 0.1, UltKit.C_STAFF, 2.0, 0.3)
+		"meteor":
+			_meteor_ai(data, delta, fwd)
+		"vortex":
+			if live and target:
+				_move = _dir * 4.2 if _dist > 1.8 else Vector3.ZERO
+		"leap":
+			_ult.t = float(_ult.t) + delta
+			_turn_speed = 0.0
+			if (is_on_floor() and float(_ult.t) > 0.15) or float(_ult.t) > float(_ult.get("air", 0.7)) + 0.6:
+				_ult_drive = false
+				_ult_hold = false
+				if live:
+					velocity.x *= 0.1
+					velocity.z *= 0.1
+					var info := _ult_ai_info(data, float(data.damage))
+					for b in UltKit.in_radius(self, global_position, float(data.radius), Vector3.ZERO, -1.0, 2.2, true):
+						UltKit.strike(self, b, info)
+				_slam_fx(2.2)
+				SkillFx.wave(get_parent(), global_position, UltKit.C_LEAP, float(data.radius) * 1.1, 0.5)
+				SkillFx.ring(get_parent(), global_position + Vector3.UP * 0.08, UltKit.C_LEAP, float(data.radius), 0.45)
+				_play("sp_quake")
+				_state_t = maxf(_state_t, float(data.active))
+		"gundance":
+			var rt := float(data.roll_time)
+			var i := mini(int(_state_t / rt), int(data.rolls) - 1)
+			if i != int(_ult.i):
+				_ult.i = i
+				_ult.shot = false
+				var side := global_transform.basis.x
+				side.y = 0
+				_ult.dir = side.normalized() * (1.0 if i % 2 == 0 else -1.0)
+				_iframes = maxf(_iframes, 0.18)
+				rig.flip()
+				_play("dash", -3.0)
+			var k := fmod(_state_t, rt) / rt
+			if live:
+				var rd: Vector3 = _ult.dir
+				var sp := float(data.roll_speed) * (1.0 - k * 0.6)
+				velocity.x = rd.x * sp
+				velocity.z = rd.z * sp
+			if not _ult.shot and k >= 0.55:
+				_ult.shot = true
+				_play("gun_shot")
+				var muzzle := rig.blade_tip.global_position if rig.blade_tip else global_position + Vector3.UP * 1.3
+				if target and UltKit.clear(self, global_position + Vector3.UP * 1.4, target.global_position + Vector3.UP * 1.1):
+					for s in 2:
+						UltKit.tracer(get_parent(), muzzle, target.global_position + Vector3.UP * (1.0 + 0.3 * s))
+						if live:
+							UltKit.strike(self, target, _ult_ai_info(data, float(data.damage), {"guard": "break"} if i >= int(data.rolls) - 1 else {}))
+
+
+## 한손검: 받아친 뒤 상대 등 뒤로 넘어가 X 자로 벤다
+func _vow_counter_ai(data: Dictionary) -> void:
+	if target == null or not _ult_live():
+		return
+	var start := global_position
+	var ang := UltKit.yaw_to(target.global_position, target.global_position + target.global_transform.basis.z)
+	var spot := UltKit.spot_around(self, target, ang + PI, 1.3)
+	global_position = spot
+	rotation.y = UltKit.yaw_to(spot, target.global_position)
+	SkillFx.blink_smear(get_parent(), rig, start, global_position)
+	UltKit.strike(self, target, _ult_ai_info(data, float(data.counter_damage), {"guard": "unblockable", "react": "stagger", "knockdown": true, "push": 6.0, "lift": 3.0}))
+	UltKit.cross_slash(get_parent(), target.global_position + Vector3.UP * 1.1, target.global_position - global_position)
+	rig.set_pose(data.body.strike, 40.0)
+	_play(_wsnd("swing_heavy"))
+	_state_t = maxf(_state_t, float(data.active))
+
+
+func _meteor_ai(data: Dictionary, delta: float, fwd: Vector3) -> void:
+	var live := _ult_live()
+	match str(_ult.stage):
+		"rush":
+			if live:
+				velocity.x = fwd.x * float(data.rush_speed)
+				velocity.z = fwd.z * float(data.rush_speed)
+			_turn_speed = 1.5
+			if live and target and _dist < float(data.reach) + 0.2 and absf(_dy) < 1.4:
+				_ult.stage = "air"
+				_ult.i = 0
+				_ult.next = float(data.gap)
+				UltKit.strike(self, target, _ult_ai_info(data, float(data.open_damage), {"react": "stagger", "push": 0.5, "lift": 7.5}))
+				velocity = Vector3(0, 7.5, 0)
+				_play("sp_takedown", -2.0)
+			elif _state_t >= float(data.rush_time):
+				_ult.stage = "miss" if live else "done"
+				_ult_drive = false
+				_ult_hold = false
+		"air":
+			if target == null:
+				_ult_hold = false
+				return
+			var away := global_position - target.global_position
+			away.y = 0
+			away = away.normalized() if away.length() > 0.01 else -fwd
+			var to := target.global_position + away * 1.1 - global_position
+			velocity = Vector3(to.x * 12.0, to.y * 10.0 + 1.0, to.z * 12.0)
+			_ult.next = float(_ult.next) - delta
+			if float(_ult.next) <= 0.0:
+				var i := int(_ult.i)
+				_ult.i = i + 1
+				_ult.next = float(data.gap)
+				var last := i >= int(data.strikes)
+				if target.global_position.distance_to(global_position) < 3.2:
+					UltKit.strike(self, target, _ult_ai_info(data, float(data.last_damage) if last else float(data.damage),
+							{"react": "stagger", "push": 8.0, "lift": 2.5} if last else {}))
+				Fx.sparks(get_parent(), target.global_position + Vector3.UP * 1.1, away, 8 if not last else 24, UltKit.C_FIST)
+				rig.set_pose(data.body.strike if i % 2 == 0 else data.body.windup, 45.0)
+				_play(_wsnd("hit"), -3.0)
+				if last:
+					SkillFx.ring(get_parent(), target.global_position + Vector3.UP * 0.1, UltKit.C_FIST, 2.2, 0.35)
+					_ult_drive = false
+					_ult_hold = false
+					velocity = Vector3(0, -6.0, 0)
+					_state_t = maxf(_state_t, float(data.active))
+
+
+## 맞으려는 순간 필살기가 대신 받는다 (한손검 받아치기, 봉 회전 방벽). 아니면 ""
+func _ult_guard_ai(info: Dictionary, dir: Vector3) -> String:
+	if _attack != "special" or state != "strike" or str(info.get("guard", "")) == "grab":
+		return ""
+	var data: Dictionary = _mv("special")
+	match str(data.effect):
+		"vow":
+			if _ult.get("stance", false) and not _ult.has("counter") and _state_t < float(data.active):
+				_ult.counter = true
+				_ult.counter_t = 0.1
+				_state_t = minf(_state_t, float(data.active) - 0.3)
+				_play("parry")
+				combat_event.emit("상대가 받아쳤다!", UltKit.C_VOW)
+				if rig.blade_tip:
+					Fx.sparks(get_parent(), rig.blade_tip.global_position, Vector3.UP, 30, UltKit.C_VOW)
+				return "parried"
+			if _ult.has("counter"):
+				return "dodged"
+		"spinwall":
+			if (-global_transform.basis.z).dot(-dir) > 0.0:
+				_play(_wsnd("clash"))
+				Fx.sparks(get_parent(), global_position + Vector3.UP * 1.2 - global_transform.basis.z * 0.8, -dir, 16, UltKit.C_STAFF)
+				return "reflected" if info.get("projectile", false) else "blocked"
+	return ""
+
+
+## 창이 꽂혔다: 그 자리로 날아간다
+func _ult_javelin_landed(at: Vector3, body: Node3D) -> void:
+	if _attack != "special" or state != "strike" or str(_mv("special").effect) != "javelin" or not _ult_live():
+		_ult_hold = false
+		return
+	var dest := at
+	if body != null and is_instance_valid(body):
+		var away := global_position - body.global_position
+		away.y = 0
+		dest = body.global_position + away.normalized() * 1.3 + Vector3.UP * 0.2
+	else:
+		dest = at - (at - global_position).normalized() * 0.8
+	_ult.dest = dest
+	_ult.body = body if body != null and is_instance_valid(body) else null
+	_ult.flying = true
+	_ult.ft = 0.0
+	_ult_drive = true
+	_play("dash")
+
+
+func _ult_vortex_done() -> void:
+	if _attack == "special" and state == "strike":
+		_ult_hold = false
+		_state_t = maxf(_state_t, float(_mv("special").active))
+
+
+## 필살기가 끝났거나 끊겼으면 남은 효과를 치운다. 돌고 있는 수리검은 AI 가 알맞을 때 날린다.
+func _ult_tick() -> void:
+	var on := _attack == "special" and state in ["windup", "strike"]
+	if not on:
+		if _ult_drive or _ult_hold:
+			_ult_drive = false
+			_ult_hold = false
+		if is_instance_valid(_ult_blade):
+			_ult_blade.queue_free()
+		if is_instance_valid(_ult_disc):
+			_ult_disc.queue_free()
+		if is_instance_valid(_ult_laser):
+			_ult_laser.queue_free()
+	elif state == "strike" and is_instance_valid(_ult_laser):
+		_ult_laser.queue_free()
+	if is_instance_valid(_ult_orbit) and not _ult_orbit.fired and _ult_live() and target and active:
+		if _ult_orbit.age > 1.2 and _dist > 2.5 and _dist < 14.0 and _clear_line_to_target():
+			_ult_orbit.fire(target.global_position + Vector3.UP * 1.1)
 
 
 # ---------------- 자유로운 움직임: 달려들기, 미끄러지기, 뛰어 베기, 기둥 쓰러뜨리기 ----------------
