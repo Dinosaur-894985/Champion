@@ -16,7 +16,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from synth import (SR, T, ad, at, bell, bp, drive, drop_sine, expenv, fade, hp,  # noqa: E402
                    lp, mix, modal, n_of, noise, pad_to, reverb, saw, square,
                    svf, sweep_sine, trim_tail, write_wav)
-from samples import loudest, oc, peak_time, seg, vs  # noqa: E402
+from samples import ken, loudest, oc, peak_time, seg, vs  # noqa: E402
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 OUT = os.path.join(ROOT, "audio", "sfx")
@@ -128,6 +128,13 @@ def chime(rng, freqs, gap, d=0.9, decay=5.0, wet=0.35):
     return reverb(out, 1.2, wet, rng)
 
 
+def kn(name, take=0, ratio=1.0, takes=5):
+    """Kenney 소리 (번호가 붙은 것은 take 로 골라 돌려 쓴다)."""
+    if takes:
+        name = f"{name}_{take % takes:03d}"
+    return vs(ken(name), ratio)
+
+
 def norm(x):
     return x / (np.abs(x).max() + 1e-12)
 
@@ -207,11 +214,6 @@ def make_swing(w, heavy):
         if w == "greatsword":
             # 무거운 쇳덩이가 공기를 미는 낮은 '우웅'
             x += sweep_sine(dd, 70, 120) * bell(dd, 0.5, 2) * 0.5
-        if w == "spear":
-            # 가는 자루가 내는 휘파람
-            x += sweep_sine(dd, 900 * k, 1500 * k) * bell(dd, 0.55, 3) * 0.12
-        if w == "sword":
-            x += sweep_sine(dd, 1100 * k, 1700 * k) * bell(dd, 0.5, 4) * 0.05
         if w == "staff":
             # 봉 끝이 그리는 큰 원: 두 번 겹쳐 '후웅'
             x = mix(x, at(whoosh(rng, dd * 0.7, f0 * 0.8, f1 * 0.9, f2 * 0.8, q) * 0.45, dd * 0.25))
@@ -225,9 +227,6 @@ def make_swing(w, heavy):
         if w == "hammer":
             # 쇳덩이가 공기를 미는 아주 낮은 '우웅'
             x += sweep_sine(dd, 55, 95) * bell(dd, 0.5, 2) * 0.6
-        if w == "magic":
-            # 수정이 지나가며 반짝
-            x += sweep_sine(dd, 1800 * k, 2600 * k) * bell(dd, 0.55, 4) * 0.06
         if w == "daggers" and i == 2:
             # 두 손이 연달아: 휙휙
             x = mix(x, at(whoosh(rng, dd * 0.9, f0 * 1.1, f1 * 1.1, f2, q), dd * 0.45) * 0.8)
@@ -240,7 +239,7 @@ def make_swing(w, heavy):
         if heavy and takes <= 3:
             real = mix(real, at(rec("SWSH_Swoosh_OS", i + 1, ratio * 0.8) * 0.5, 0.02))
         real = align(norm(real), dd * 0.45)
-        return mix(real, norm(x) * 0.45)
+        return mix(real, norm(x) * 0.3)
     return fn
 
 
@@ -261,13 +260,23 @@ REAL_CLASH = {
 }
 
 
+# 막혔을 때 더하는 Kenney 소리 (이름, 높낮이). 합성 쇳소리(띵~ 하고 길게 우는 소리)는 아주 작게만 남긴다
+KEN_CLASH = {
+    "sword": ("impactMetal_medium", 1.0), "greatsword": ("impactMetal_heavy", 0.9), "daggers": ("impactMetal_light", 1.1),
+    "spear": ("impactMetal_medium", 1.05), "shuriken": ("impactMetal_light", 1.15), "kusarigama": ("impactMetal_medium", 1.05),
+    "hammer": ("impactMetal_heavy", 0.8), "pistol": ("impactMetal_light", 1.0), "staff": ("impactWood_heavy", 1.0),
+    "bow": ("impactWood_medium", 1.05), "magic": ("impactWood_medium", 1.0), "fists": ("impactPunch_heavy", 1.0),
+}
+
+
 def make_clash(w):
     base, ratios, decays, d = WEAPONS[w]["clash"]
     synth = make_clash_synth(w)
 
     def fn(rng, i):
         layers, sg_ = REAL_CLASH[w]
-        parts = [norm(synth(rng, i)) * sg_]
+        kname, kr = KEN_CLASH[w]
+        parts = [norm(synth(rng, i)) * sg_ * 0.3, norm(kn(kname, i + 1, kr * rng.uniform(0.96, 1.04))) * 0.9]
         for k, (name, takes, ratio, g) in enumerate(layers):
             real = rec(name, i + 1 + k, ratio * rng.uniform(0.95, 1.05), takes)
             if w == "fists":
@@ -321,13 +330,25 @@ REAL_HIT = {
 }
 
 
+# 날붙이로 맞을 때 더하는 '베이는' 소리 (Kenney RPG Audio)
+BLADE_HIT = {"sword": ("knifeSlice", 0.9), "greatsword": ("chop", 0.8), "daggers": ("knifeSlice", 1.1),
+             "spear": ("knifeSlice", 0.95), "kusarigama": ("knifeSlice", 1.0), "shuriken": ("knifeSlice2", 1.2)}
+
+
 def make_hit(w):
     synth = make_hit_synth(w)
 
     def fn(rng, i):
         name, takes, ratio, g, sg_ = REAL_HIT[w]
         real = norm(rec(name, i + 1 + (3 if takes > 3 and w in ("daggers", "shuriken") else 0), ratio * rng.uniform(0.96, 1.04), takes))
-        x = mix(real * g, norm(synth(rng, i)) * sg_)
+        x = mix(real * g, norm(synth(rng, i)) * sg_ * 0.5)
+        # 날붙이는 진짜 '베이는' 소리, 둔기는 묵직한 '퍽' 을 더한다
+        if w in BLADE_HIT:
+            rname, rr = BLADE_HIT[w]
+            x = mix(x, norm(vs(ken(rname if i % 2 == 0 or rname == "chop" else "knifeSlice2"), rr * rng.uniform(0.96, 1.04))) * 0.7)
+        else:
+            x = mix(x, norm(kn("impactPunch_heavy" if w in ("hammer", "staff", "fists") else "impactPunch_medium", i + 1,
+                                0.85 if w == "hammer" else 1.0)) * 0.6)
         if w == "fists" and i == 2:
             x = mix(x, norm(rec("FGHTImpt_Kick_OS", 2, 1.0)) * 0.5)
         return x
@@ -400,20 +421,12 @@ def build():
     # 내 몸에 맞은 소리라 귀 가까이서 먹먹하게 (진짜 '퍽' 을 낮은 쪽만 남김)
     add("hurt", lambda r, i: mix(norm(lp(rec("FGHTImpt_PunchHarder_OS", i + 1, 0.9), 1400)) * 1.1,
                                  lp(body_thump(r, 0.4, 150, 40, 20, 10), 900) * 0.6,
-                                 np.sin(2 * np.pi * 3150 * T(0.6)) * ad(0.6, 0.05, 6) * 0.05,
                                  lp(noise(0.15, r), 600) * expenv(0.15, 30) * 0.5), 3, vol=-2.0)
 
     # 튕겨내기: 맑고 길게 '챙~' + 칼날이 미끄러지는 '쉬잉'
-    add("parry", lambda r, i: reverb(mix(norm(rec("WEAPSwrd_SwordClash_OS", 1, 0.92 + 0.05 * i)) * 1.2,
-                                         at(norm(hp(rec("WEAPSwrd_SwordScrape_OS", i + 1, 1.3), 1500)) * 0.25, 0.02),
-                                         metal(r, 1.4, 1650 * (1 + i * 0.03), [1, 2.0, 2.76, 4.07, 5.4], [3, 4.5, 7, 11, 16], [1, 0.6, 0.5, 0.3, 0.2], 0.8),
-                                         svf(noise(0.4, r), np.linspace(3000, 7000, n_of(0.4)), 3.0) * bell(0.4, 0.1) * 0.6,
-                                         sweep_sine(0.9, 3300, 3320) * ad(0.9, 0.01, 4) * 0.08), 1.2, 0.3, r),
-        2, vol=0.0)
     # 완벽한 회피: 시간이 느려지는 '우우웅' (거꾸로 빨려 드는 소리)
-    add("perfect_dodge", lambda r, i: reverb(mix(whoosh(r, 0.5, 300, 3500, 3500, 1.0, 0.92) * 0.9,
-                                                 drop_sine(0.8, 520, 140, 4) * ad(0.8, 0.25, 4) * 0.45,
-                                                 at(sweep_sine(0.5, 2400, 1200) * ad(0.5, 0.01, 7) * 0.12, 0.45)), 1.4, 0.35, r),
+    add("perfect_dodge", lambda r, i: reverb(mix(norm(rec("SWSH_Swoosh_OS", 3, 0.75))[::-1] * 0.8, whoosh(r, 0.5, 300, 3500, 3500, 1.0, 0.92) * 0.4,
+                                                 at(norm(rec("WHSH_WhooshMedium_OS", 1, 0.6)) * 0.6, 0.4)), 1.4, 0.35, r),
         1, vol=-2.0)
     # 막기가 깨짐: 쇠 부딪힘 + 와장창 + 쿵
     add("guard_break", lambda r, i: reverb(mix(norm(rec("METLImpt_MetalHitSurface_OS", 4 if i == 0 else 2, 0.8)) * 1.6,
@@ -447,28 +460,10 @@ def build():
                                              at(rubble(r, 0.9, 70, 4, 250, 3000) * 0.9, 0.03)), 1.2, 0.22, r),
         2, vol=1.0)
     # 차지 끝 (칼이 번쩍)
-    add("charge_ready", lambda r, i: mix(modal(0.6, [3200, 4810, 7020], [8, 12, 16], [1, .6, .3], r),
-                                         sweep_sine(0.18, 1500, 3200) * ad(0.18, 0.005, 14) * 0.3), 1, vol=-6.0)
-    add("charge_hum", lambda r, i: (saw(110, 1.0, 12) * 0.25 + np.sin(2 * np.pi * 220 * T(1.0)) * 0.4) * (0.6 + 0.4 * np.sin(2 * np.pi * 6 * T(1.0))) * bell(1.0, 0.95, 1), 1, vol=-14.0)
 
     # 상대가 공격을 준비하는 신호 (색과 짝: 주황=약, 빨강=강, 보라=잡기, 금빛=필살기)
-    add("warn_light", lambda r, i: mix(modal(0.35, [2400, 3610, 5300], [16, 20, 28], [1, .5, .3], r) * 0.8,
-                                       sweep_sine(0.08, 1800, 2600) * ad(0.08, 0.003, 30) * 0.3), 1, vol=-6.0)
-    add("warn_heavy", lambda r, i: mix(lp(np.sign(sweep_sine(0.5, 150, 330)) * 0.4 + sweep_sine(0.5, 300, 660) * 0.5, 1600) * bell(0.5, 0.8, 1.2),
-                                       hp(noise(0.5, r), 2000) * bell(0.5, 0.9, 2) * 0.12), 1, vol=-5.0)
-    add("warn_grab", lambda r, i: lp(sweep_sine(0.32, 180, 360) * (0.6 + 0.4 * np.sin(2 * np.pi * 18 * T(0.32))), 1200) * bell(0.32, 0.6, 1.2)
-        + bp(noise(0.32, r), 400, 1400) * bell(0.32, 0.6, 2) * 0.3, 1, vol=-5.0)
-    add("warn_special", lambda r, i: reverb(mix(modal(1.2, [330, 495 * 1.01, 742, 1113], [2.5, 3, 4, 6], [1, .7, .45, .3], r) * 1.0,
-                                                at(modal(1.0, [440, 660, 990, 1485], [2.5, 3, 4, 6], [1, .7, .45, .3], r) * 0.9, 0.22),
-                                                svf(noise(0.9, r), np.linspace(400, 5000, n_of(0.9)) , 2.5) * bell(0.9, 0.95, 1.5) * 0.5), 1.6, 0.35, r),
-        1, vol=-1.0)
 
     # 필살기
-    add("special_ready", lambda r, i: mix(norm(seg(oc("UIMisc_BelltreeUp_OS", 1), 0.0, 1.3, 0.002, 0.6)) * 0.8,
-                                          chime(r, [1046.5, 1318.5, 1568.0, 2093.0], 0.06, 1.0, 4.0, 0.4) * 0.45), 1, vol=-5.0, bus="UI")
-    add("special_windup", lambda r, i: reverb(mix(svf(noise(0.7, r), np.geomspace(300, 6000, n_of(0.7)), 2.0) * bell(0.7, 0.92, 1.3),
-                                                  sweep_sine(0.7, 110, 440, 2) * bell(0.7, 0.9, 1.5) * 0.4,
-                                                  sweep_sine(0.7, 220, 880, 2) * bell(0.7, 0.9, 1.5) * 0.2), 1.0, 0.3, r), 1, vol=-2.0)
 
     def whirl(r, i):
         d = 0.75
@@ -486,9 +481,8 @@ def build():
                                             metal(r, 1.0, 520, [1, 2.2, 3.4], [5, 8, 12], [1, .5, .3], 0.5) * 0.4), 1.8, 0.3, r), 1, vol=2.0)
 
     def shadow(r, i):
-        zap = np.sin(2 * np.pi * np.cumsum(1200 + 900 * np.sin(2 * np.pi * 37 * T(0.35))) / SR) * ad(0.35, 0.005, 9)
-        rev = whoosh(r, 0.35, 300, 4000, 4000, 1.2, 0.95)
-        return reverb(mix(rev * 0.9, at(lp(zap, 3000) * 0.25, 0.3), at(crack(r, 0.05, 2500, 80), 0.33)), 0.9, 0.3, r)
+        rev = mix(norm(rec("WHSH_WhooshMedium_OS", 2, 1.1))[::-1] * 0.8, whoosh(r, 0.35, 300, 4000, 4000, 1.2, 0.95) * 0.4)
+        return reverb(mix(rev, at(norm(ken("knifeSlice")) * 0.8, 0.3), at(norm(kn("impactPunch_medium", 2)) * 0.6, 0.33)), 0.9, 0.3, r)
     add("sp_shadow", shadow, 1, vol=-1.0)
     add("sp_rush", lambda r, i: reverb(mix(norm(rec("SWSH_Swoosh_OS", 3, 0.6)) * 1.0, norm(rec("CLOTHMvmt_MovementWithGear_OS", 4, 1.0)) * 0.4,
                                            whoosh(r, 0.9, 250, 2400, 600, 0.8, 0.25) * 0.6,
@@ -533,12 +527,12 @@ def build():
     # 활: 시위를 놓는 '퉁', 박히는 '탁', 맞는 '퍽', 유도 화살은 하늘로 '슈슈슉'
     def release(r, i):
         f = 140 * r.uniform(0.9, 1.1)
-        twang = modal(0.35, [f, f * 2.0, f * 3.0], [14, 20, 28], [1, 0.4, 0.2], r)
-        air = whoosh(r, 0.16, 1500, 5000, 2600, 1.8, 0.25) * 0.5
-        return mix(twang * 0.9, air, crack(r, 0.02, 1400, 200) * 0.3)
+        # 시위가 '퉁' (울림은 짧고 낮게: 길게 울면 띵~ 하는 전자음처럼 들린다) + 진짜 휙 + 활대 삐걱
+        twang = lp(modal(0.18, [f, f * 2.0], [30, 45], [1, 0.3], r), 900)
+        air = norm(rec("WHSH_WhooshSmall_OS", i + 1, 1.4, 3)) * 0.8
+        creak = norm(seg(vs(ken("creak1"), 1.6), 0.0, 0.12, 0.002, 0.05)) * 0.25
+        return mix(twang * 0.7, air, creak, crack(r, 0.02, 1400, 200) * 0.3)
     add("arrow_release", release, 3, vol=-4.0)
-    add("arrow_stick", lambda r, i: mix(norm(rec("WOODImpt_LargeWoodDrop_OS", 1, 2.6 + 0.2 * i)) * 0.8, modal(0.25, [260 * r.uniform(0.9, 1.1), 640, 1100], [18, 26, 34], [0.8, 0.4, 0.2], r),
-                                         crack(r, 0.02, 2400, 220) * 0.7), 2, vol=-5.0)
     add("arrow_hit", lambda r, i: reverb(mix(norm(rec("FGHTImpt_PunchRegular_OS", i + 2, 1.15)) * 1.1, body_thump(r, 0.22, 240, 80, 38, 24) * 0.4, crack(r, 0.03, 3000, 200) * 0.7,
                                              bp(noise(0.05, r), 2000, 6000) * expenv(0.05, 60) * 0.4), 0.3, 0.06, r), 2, vol=-2.0)
 
@@ -555,8 +549,6 @@ def build():
         x = bp(noise(d, r), 2200, 8000) * spin * ad(d, 0.006, 9) * 0.9
         return mix(x, whoosh(r, 0.12, 1500, 5000, 2500, 1.6, 0.3) * 0.6)
     add("shuriken_throw", sh_throw, 3, vol=-5.0)
-    add("shuriken_stick", lambda r, i: mix(norm(seg(rec("METLImpt_MetalObjDrop_OS", i + 1, 1.3), 0.0, 0.25, 0.001, 0.12)) * 0.8, modal(0.15, [700 * r.uniform(0.9, 1.1), 1900], [40, 60], [0.8, 0.3], r),
-                                            modal(0.4, [4100, 6300], [12, 18], [0.25, 0.12], r), crack(r, 0.02, 3000, 200) * 0.6), 2, vol=-6.0)
     add("shuriken_hit", lambda r, i: reverb(mix(norm(rec("FGHTImpt_PunchRegular_OS", i + 4, 1.2)) * 1.0, body_thump(r, 0.2, 260, 90, 40, 26) * 0.4, crack(r, 0.03, 3800, 200) * 0.8,
                                                 bp(noise(0.06, r), 2500, 7000) * expenv(0.06, 55) * 0.5), 0.3, 0.06, r), 2, vol=-3.0)
 
@@ -578,26 +570,10 @@ def build():
         shell = at(norm(rec("BLLTShel_ShellCasingConcrete_OS", i + 1, 1.0)) * 0.12, 0.28)
         return mix(reverb(mix(blast, crackx, boom, mech), 0.9, 0.22, r), shell)
     add("gun_shot", gun_shot, 3, vol=-3.0)
-    add("reload", lambda r, i: mix(norm(seg(rec("MECHLvr_LeverPull_OS", 6, 1.25), 0.0, 0.4, 0.002, 0.1)) * 0.8, 0.5 * modal(0.12, [2100, 3400, 5200], [40, 55, 70], [0.6, 0.35, 0.2], r),
-                                   at(modal(0.1, [1700, 2900], [45, 60], [0.5, 0.25], r), 0.16),
-                                   at(crack(r, 0.02, 3000, 220) * 0.6, 0.17)), 1, vol=-6.0)
     add("bullet_hit", lambda r, i: reverb(mix(norm(rec("FGHTImpt_Kick_OS", i + 1, 1.2)) * 1.0, body_thump(r, 0.2, 230, 80, 38, 24) * 0.4, crack(r, 0.03, 3400, 220) * 0.8,
                                               bp(noise(0.05, r), 2500, 7000) * expenv(0.05, 60) * 0.4), 0.3, 0.06, r), 2, vol=-3.0)
-    add("bullet_ricochet", lambda r, i: mix(np.sin(2 * np.pi * np.cumsum(np.geomspace(3800, 1300, n_of(0.3))) / SR) * ad(0.3, 0.002, 10) * 0.35,
-                                            crack(r, 0.02, 3500, 250) * 0.6), 2, vol=-8.0)
 
     # 마법: 구슬을 쏘는 '슈웅', 맞는 '파삭', 낙뢰 경고 '지지직', 낙뢰 '콰광'
-    def orb_cast(r, i):
-        d = 0.5
-        hum = sweep_sine(d, 260, 520) * bell(d, 0.3, 1.5) * 0.5 + sweep_sine(d, 780, 1560) * bell(d, 0.3, 2) * 0.15
-        air = svf(noise(d, r), np.geomspace(500, 4000, n_of(d)), 2.0) * bell(d, 0.25, 1.4) * 0.6
-        spell = oc("MAGSpel_MagicSpell_OS", 1 + i % 2)
-        spell = norm(seg(vs(spell, 1.1 + 0.08 * i), 0.0, 0.55, 0.003, 0.25))
-        return reverb(mix(norm(mix(hum, air)) * 0.6, spell * 0.7, chime(r, [1318.5, 1975.5], 0.04, 0.4, 7.0, 0.0) * 0.12), 0.9, 0.3, r)
-    add("orb_cast", orb_cast, 3, vol=-5.0)
-    add("orb_hit", lambda r, i: reverb(mix(body_thump(r, 0.25, 200, 70, 30, 18) * 0.7,
-                                           svf(noise(0.3, r), np.geomspace(6000, 900, n_of(0.3)), 2.0) * ad(0.3, 0.003, 12) * 0.8,
-                                           chime(r, [1568, 2349], 0.03, 0.3, 9.0, 0.0) * 0.25), 0.7, 0.25, r), 2, vol=-3.0)
 
     def bolt_warn(r, i):
         d = 0.8
@@ -608,8 +584,6 @@ def build():
     add("bolt_strike", lambda r, i: reverb(mix(drive(crack(r, 0.06, 2400, 40) * 2.0, 2.0),
                                                drive(body_thump(r, 1.2, 80, 24, 7, 2.5) * 1.5, 2.4),
                                                lp(noise(1.4, r), 1400) * expenv(1.4, 3.5) * 0.9), 1.8, 0.35, r), 1, vol=1.0)
-    add("sp_bolt", lambda r, i: reverb(mix(norm(seg(oc("MAGSpel_MagicSpell_OS", 2), 0.0, 1.2, 0.003, 0.4)) * 0.6, 0.5 * svf(noise(0.6, r), np.geomspace(300, 7000, n_of(0.6)), 3.0) * bell(0.6, 0.7, 1.3) * 0.8,
-                                           chime(r, [784, 1175, 1568, 2349], 0.05, 0.6, 5.0, 0.0) * 0.35), 1.2, 0.35, r), 1, vol=-2.0)
 
     # 이동
     def step(r, i):
@@ -633,9 +607,6 @@ def build():
                                       at(whoosh(r, 0.2, 400, 1600, 600, 1.0, 0.3) * 0.6, 0.02)), 2, vol=-8.0)
     add("hang", lambda r, i: mix(norm(rec("CLOTHMvmt_MovementWithGear_OS", 2, 1.2)) * 0.7, crack(r, 0.05, 1500, 120) * 0.4, body_thump(r, 0.12, 200, 90, 40, 35) * 0.5), 1, vol=-9.0)
     add("mantle", lambda r, i: mix(norm(rec("CLOTHMvmt_ClothingMovement_OS", 4, 1.0)) * 0.8, norm(rec("FEETHmn_ShoeConcreteLand_OS", 2, 1.1)) * 0.5, 0.4 * bp(noise(0.25, r), 600, 3000) * bell(0.25, 0.3, 1) * 0.6, body_thump(r, 0.12, 150, 80, 40, 35) * 0.4), 1, vol=-10.0)
-    add("zip_attach", lambda r, i: mix(metal(r, 0.5, 880, [1, 2.6, 4.1, 5.9], [10, 14, 20, 28], [1, .6, .4, .25], 0.6),
-                                       at(metal(r, 0.3, 1320, [1, 2.4, 3.8], [16, 22, 30], [.5, .3, .2], 0.3), 0.06)), 1, vol=-5.0)
-    add("zip_release", lambda r, i: mix(metal(r, 0.3, 1050, [1, 2.5, 4.0], [16, 22, 30], [.7, .4, .2], 0.4), whoosh(r, 0.25, 500, 1800, 700, 1.0, 0.3) * 0.6), 1, vol=-7.0)
 
     def zip_loop(r, i):
         # 도르래가 줄을 타는 '지이잉' (1초에 정확히 맞게 돌아서 이어 붙여도 티가 안 난다)
@@ -654,7 +625,7 @@ def build():
     add_loop("zip_loop", zip_loop, vol=-12.0)
 
     add("plunge_dive", lambda r, i: mix(svf(noise(0.55, r), np.linspace(500, 3500, n_of(0.55)), 1.0) * bell(0.55, 0.9, 1.2),
-                                        sweep_sine(0.55, 1500, 700) * bell(0.55, 0.7, 2) * 0.12), 1, vol=-4.0)
+                                        norm(rec("SWSH_Swoosh_OS", 5, 0.7)) * 0.5), 1, vol=-4.0)
     add("plunge_impact", lambda r, i: reverb(mix(norm(rec("FGHTImpt_PunchHardest_OS", 1, 0.62 + 0.06 * i)) * 1.2,
                                                  norm(rec("FEETHmn_ShoeConcreteLand_OS", i + 1, 0.7)) * 0.6,
                                                  drive(body_thump(r, 1.0, 110, 28, 10, 4) * 1.5, 2.5),
@@ -662,53 +633,9 @@ def build():
                                                  at(rubble(r, 0.8, 80, 4, 250, 3000), 0.03)), 1.2, 0.25, r), 2, vol=1.0)
     add("grapple", lambda r, i: mix(at(chain_rattle(r, 0.25, 1.4, 2) * 0.5, 0.0), svf(noise(0.22, r), np.linspace(6000, 900, n_of(0.22)), 2.0) * ad(0.22, 0.005, 9),
                                     at(metal(r, 0.2, 1500, [1, 2.7], [25, 35], [.4, .2], 0.2), 0.18)), 1, vol=-5.0)
-    add("blink", lambda r, i: reverb(mix(whoosh(r, 0.25, 400, 5000, 5000, 1.2, 0.95),
-                                         at(np.sin(2 * np.pi * np.cumsum(np.geomspace(3000, 400, n_of(0.18))) / SR) * ad(0.18, 0.002, 14) * 0.3, 0.22)), 0.7, 0.3, r), 1, vol=-4.0)
-    add("haste", lambda r, i: reverb(mix(whoosh(r, 0.6, 200, 3000, 2500, 0.8, 0.7), chime(r, [1568, 2093], 0.07, 0.6, 6, 0.0) * 0.25), 0.9, 0.25, r), 1, vol=-5.0)
-    add("iron", lambda r, i: reverb(mix(modal(1.3, [196, 294.5, 392.4, 589], [2, 2.6, 3.5, 5], [1, .5, .5, .3], r), metal(r, 0.4, 900, [1, 2.4], [12, 18], [.4, .2], 0.6)), 1.4, 0.3, r), 1, vol=-4.0)
     # 특수 스킬 연출 (2026-12-02): 되감기, 시간 감속, 질주 모드, 분신, 반사 방벽, 표식
-    def rewind(r, i):
-        # 테이프를 거꾸로 감는 소리: 거꾸로 부푸는 종소리 + 빨라지는 거꾸로 째깍 + 위아래로 떨리는 바람
-        d = 0.75
-        sw = chime(r, [1318.5, 1046.5, 784], 0.05, 0.6, 5.0, 0.4)[::-1]
-        sw = pad_to(sw, n_of(d))[:n_of(d)] * 0.45
-        tape = svf(noise(d, r), 900 + 2600 * np.abs(np.sin(np.linspace(0, 7.5 * np.pi, n_of(d)) ** 1.0)) * np.linspace(0.4, 1.0, n_of(d)), 2.2)
-        tape = tape * bell(d, 0.6, 1.2) * 0.8
-        ticks = np.zeros(n_of(d))
-        tt = 0.02
-        gap = 0.11
-        while tt < d - 0.05:
-            c = hp(noise(0.02, r), 2500) * expenv(0.02, 220) * 0.9
-            s0 = n_of(tt)
-            ticks[s0:s0 + len(c)] += c[:len(ticks) - s0]
-            tt += gap
-            gap = max(0.028, gap * 0.8)
-        warble = np.sin(2 * np.pi * np.cumsum(520 + 260 * np.sin(np.linspace(0, 9 * np.pi, n_of(d)))) / SR) * bell(d, 0.5, 2) * 0.12
-        return reverb(mix(sw, tape, ticks * 0.6, warble), 0.9, 0.3, r)
-    add("rewind", rewind, 1, vol=-3.0)
-    add("rewind_end", lambda r, i: reverb(mix(body_thump(r, 0.3, 160, 70, 24, 14) * 0.7,
-                                              chime(r, [1568, 2093], 0.04, 0.5, 7.0, 0.0) * 0.4,
-                                              whoosh(r, 0.3, 4000, 900, 600, 1.2, 0.15) * 0.5), 0.8, 0.3, r), 1, vol=-4.0)
-    add("time_slow", lambda r, i: reverb(mix(sweep_sine(0.9, 420, 55, 0.6) * bell(0.9, 0.12, 0.8) * 0.5,
-                                             whoosh(r, 0.6, 3000, 400, 200, 0.9, 0.2)[::-1] * 0.6,
-                                             modal(1.2, [196, 293.7, 392], [2.5, 3.5, 4.5], [1, .5, .3], r) * 0.35), 1.6, 0.4, r), 1, vol=-4.0)
-    add("sprint_on", lambda r, i: reverb(mix(lp(np.sin(2 * np.pi * np.cumsum(np.geomspace(70, 260, n_of(0.55))) / SR), 1200) * bell(0.55, 0.75, 1.5) * 0.4,
-                                             drive(lp(noise(0.55, r), 400) * bell(0.55, 0.7, 1.5) * 2.0, 1.5) * 0.4,
-                                             whoosh(r, 0.5, 300, 3500, 2000, 1.0, 0.8) * 0.6,
-                                             at(chime(r, [1760], 0.0, 0.4, 8.0, 0.0) * 0.25, 0.4)), 0.6, 0.2, r), 1, vol=-4.0)
     add("sprint_off", lambda r, i: mix(lp(np.sin(2 * np.pi * np.cumsum(np.geomspace(240, 60, n_of(0.5))) / SR), 900) * ad(0.5, 0.01, 6) * 0.45,
                                        whoosh(r, 0.4, 2500, 600, 300, 1.0, 0.2) * 0.5), 1, vol=-7.0)
-    add("decoy", lambda r, i: reverb(mix(chime(r, [2637, 3136, 3951], 0.025, 0.4, 9.0, 0.0) * 0.35,
-                                         crack(r, 0.04, 3000, 120) * 0.5,
-                                         whoosh(r, 0.3, 600, 5000, 3000, 1.5, 0.3) * 0.6), 0.9, 0.35, r), 1, vol=-5.0)
-    add("reflect", lambda r, i: reverb(mix(modal(0.8, [880, 1318.5, 1975], [5, 7, 9], [1, .6, .4], r, 0.006) * 0.5,
-                                           whoosh(r, 0.25, 1500, 6000, 4000, 2.0, 0.6) * 0.5), 0.9, 0.3, r), 1, vol=-5.0)
-    add("mark", lambda r, i: reverb(mix(np.sin(2 * np.pi * 1760 * T(0.12)) * ad(0.12, 0.002, 30) * 0.5,
-                                        at(np.sin(2 * np.pi * 2637 * T(0.2)) * ad(0.2, 0.002, 18) * 0.5, 0.08),
-                                        lp(drop_sine(0.2, 180, 80, 30), 500) * expenv(0.2, 20) * 0.5), 0.7, 0.3, r), 1, vol=-6.0)
-    add("mark_burst", lambda r, i: reverb(mix(drive(body_thump(r, 0.5, 140, 45, 18, 8) * 1.3, 1.8),
-                                              crack(r, 0.08, 1500, 60) * 0.8,
-                                              metal(r, 0.5, 1240, [1, 2.4, 3.9], [10, 14, 20], [.5, .3, .2], 0.3) * 0.4), 1.0, 0.25, r), 1, vol=-3.0)
     add("fall_void", lambda r, i: reverb(svf(noise(1.4, r), np.linspace(2500, 250, n_of(1.4)), 0.9) * bell(1.4, 0.2, 1), 1.5, 0.4, r), 1, vol=-4.0)
 
     # 경기장
@@ -730,27 +657,118 @@ def build():
     add("pillar_crack", lambda r, i: mix(crack(r, 0.08, 1200, 50) * 1.2, rubble(r, 0.25, 20, 12, 500, 4000) * 0.8, body_thump(r, 0.25, 120, 50, 25, 14) * 0.6), 2, vol=-3.0)
     add("pillar_break", lambda r, i: reverb(mix(drive(body_thump(r, 0.9, 90, 30, 10, 4) * 1.4, 2.0), rubble(r, 1.4, 180, 2.0, 200, 3500) * 1.3,
                                                 crack(r, 0.1, 900, 40)), 1.4, 0.25, r), 1, vol=0.0)
-    add("pickup_spawn", lambda r, i: mix(chime(r, [784, 1175, 1568], 0.09, 1.2, 3.0, 0.45), svf(noise(0.6, r), np.linspace(1000, 6000, n_of(0.6)), 3.0) * bell(0.6, 0.8) * 0.05), 1, vol=-8.0)
-    add("pickup_get", lambda r, i: mix(norm(rec("UIMisc_Powerup_OS", 2)) * 0.9, chime(r, [1046.5, 1568, 2093, 2637], 0.045, 0.8, 5.0, 0.3) * 0.3), 1, vol=-4.0)
-    add("dummy_hit", lambda r, i: mix(norm(rec("FGHTImpt_PunchRegular_OS", i + 1, 0.95)) * 1.0, norm(rec("WOODImpt_LargeWoodDrop_OS", 1, 1.6 + 0.15 * i)) * 0.5, 0.5 * modal(0.22, [310 * r.uniform(.92, 1.08), 820, 1460], [30, 40, 55], [1, .45, .3], r) * 1.2,
-                                      bp(noise(0.18, r), 1500, 6000) * expenv(0.18, 22) * 0.5, body_thump(r, 0.2, 150, 70, 30, 20) * 0.5), 3, vol=-2.0)
     add("dummy_fall", lambda r, i: mix(norm(rec("WOODImpt_LargeWoodDrop_OS", 1, 1.0)) * 1.2, body_thump(r, 0.5, 110, 45, 14, 8) * 0.5, modal(0.3, [240, 610], [20, 30], [.6, .3], r), at(body_thump(r, 0.3, 120, 50, 18, 12) * 0.6, 0.18)), 1, vol=-3.0)
 
     # 화면(메뉴) 소리
     # 화면 소리: 진짜 나무 버튼 '딸깍' 을 바탕으로 (삐- 하는 전자음 대신)
     add("ui_hover", lambda r, i: seg(rec("UIClick_WoodBack_OS", 1, 1.6), 0.0, 0.07, 0.001, 0.04), 1, vol=-16.0, bus="UI")
     add("ui_click", lambda r, i: seg(rec("UIClick_WoodConfirm_OS", 1, 1.0), 0.0, 0.2, 0.001, 0.06), 1, vol=-9.0, bus="UI")
-    add("ui_confirm", lambda r, i: reverb(mix(norm(rec("UIClick_MetalConfirm_OS", 1)) * 0.9, norm(rec("UIClick_WoodConfirm_OS", 1, 0.9)) * 0.5, 0.25 * np.sin(2 * np.pi * 880 * T(0.25)) * ad(0.25, 0.002, 14), at(np.sin(2 * np.pi * 1318.5 * T(0.3)) * ad(0.3, 0.002, 12), 0.07),
-                                              metal(r, 0.4, 2640, [1, 2.4], [12, 18], [.15, .08], 0.1)), 0.6, 0.2, r), 1, vol=-7.0, bus="UI")
     add("ui_back", lambda r, i: seg(rec("UIClick_WoodBack_OS", 1, 0.95), 0.0, 0.2, 0.001, 0.06), 1, vol=-10.0, bus="UI")
     add("ui_tick", lambda r, i: seg(rec("UIClick_WoodConfirm_OS", 1, 1.9), 0.0, 0.04, 0.0005, 0.02), 1, vol=-14.0, bus="UI")
-    add("countdown", lambda r, i: reverb(mix(np.sin(2 * np.pi * 660 * T(0.35)) * ad(0.35, 0.003, 10), np.sin(2 * np.pi * 1320 * T(0.2)) * ad(0.2, 0.003, 20) * 0.3,
-                                             lp(drop_sine(0.25, 150, 60, 25), 400) * expenv(0.25, 14) * 0.8), 0.8, 0.2, r), 1, vol=-5.0, bus="UI")
-    add("fight", lambda r, i: reverb(mix(drive(body_thump(r, 1.0, 120, 40, 10, 4) * 1.4, 1.8),
-                                         metal(r, 1.6, 410, [1, 1.5, 2.0, 2.98, 4.1], [2, 2.5, 3, 4, 6], [1, .6, .6, .4, .3], 1.0) * 0.6,
-                                         svf(noise(0.5, r), np.linspace(2500, 7000, n_of(0.5)), 2.5) * bell(0.5, 0.05) * 0.4), 1.8, 0.35, r), 1, vol=-1.0, bus="UI")
-    add("ko", lambda r, i: reverb(mix(drive(body_thump(r, 1.4, 90, 26, 8, 3) * 1.5, 2.0), lp(noise(0.6, r), 1500) * expenv(0.6, 8) * 0.6,
-                                      modal(2.0, [147, 220, 294, 441], [1.5, 2, 2.5, 3.5], [1, .6, .5, .3], r) * 0.5), 2.2, 0.4, r), 1, vol=0.0, bus="UI")
+
+    # ------------------------------------------------------------------
+    # 띵띵 거리는 전자음 없애기 (2026-12-06, 사용자 요청): 종소리·사인파 대신 진짜 녹음
+    # (Kenney Impact Sounds / RPG Audio CC0, Oculus Audio Pack) 으로 만든다.
+    # ------------------------------------------------------------------
+    # 필살기 준비 완료: 칼을 뽑는 '스릉' + 묵직한 '척'
+    add("special_ready", lambda r, i: reverb(mix(norm(ken("drawKnife2")), at(norm(kn("impactPlate_heavy", 1, 0.8)) * 0.5, 0.12)), 0.8, 0.2, r),
+        1, vol=-5.0, bus="UI")
+    # 필살기 시전 전 모으기: 바람이 빨려 드는 소리 + 옷자락 + 칼 뽑기
+    add("special_windup", lambda r, i: reverb(mix(svf(noise(0.7, r), np.geomspace(300, 6000, n_of(0.7)), 2.0) * bell(0.7, 0.92, 1.3) * 0.7,
+                                                  norm(rec("CLOTHMvmt_MovementWithGear_OS", 3, 1.0)) * 0.5,
+                                                  at(norm(ken("drawKnife1")) * 0.6, 0.35)), 1.0, 0.3, r), 1, vol=-2.0)
+    add("charge_ready", lambda r, i: mix(norm(ken("drawKnife3")), norm(ken("metalClick")) * 0.3), 1, vol=-6.0)
+    # 차지 중: 활대·가죽이 팽팽해지는 삐걱 (낮게)
+    add("charge_hum", lambda r, i: pad_to(lp(norm(seg(vs(ken("creak2"), 0.8), 0.0, 1.0, 0.05, 0.3)), 2500), n_of(1.0)) * bell(1.0, 0.95, 1), 1, vol=-14.0)
+
+    # 상대가 공격을 준비하는 신호: 같은 색끼리 소리 결이 다르게 (약=칼 스치기, 강=무거운 장비, 잡기=가죽, 필살기=칼 뽑기+바람)
+    add("warn_light", lambda r, i: mix(norm(seg(ken("drawKnife1"), 0.0, 0.25, 0.002, 0.1)), norm(rec("CLOTHMvmt_ClothingMovement_OS", 2, 1.3)) * 0.4), 1, vol=-6.0)
+    add("warn_heavy", lambda r, i: mix(norm(rec("CLOTHMvmt_MovementWithGear_OS", 1, 0.85)), norm(ken("beltHandle1")) * 0.6,
+                                       lp(noise(0.5, r), 300) * bell(0.5, 0.8, 1.2) * 0.6), 1, vol=-5.0)
+    add("warn_grab", lambda r, i: mix(norm(ken("handleSmallLeather")), norm(rec("CLOTHMvmt_ClothingMovement_OS", 3, 1.1)) * 0.6), 1, vol=-5.0)
+    add("warn_special", lambda r, i: reverb(mix(svf(noise(0.9, r), np.linspace(400, 5000, n_of(0.9)), 2.5) * bell(0.9, 0.95, 1.5) * 0.6,
+                                                norm(rec("CLOTHMvmt_MovementWithGear_OS", 4, 0.9)) * 0.5,
+                                                at(norm(ken("drawKnife2")) * 0.9, 0.25),
+                                                at(norm(kn("impactSoft_heavy", 2, 0.6)) * 0.7, 0.7)), 1.6, 0.3, r), 1, vol=-1.0)
+
+    # 아이템: 떨어지는 '툭' + 바람, 주울 때 장비 챙기는 소리
+    add("pickup_spawn", lambda r, i: reverb(mix(norm(kn("impactSoft_medium", 1)) * 0.8, svf(noise(0.6, r), np.linspace(4000, 800, n_of(0.6)), 1.5) * bell(0.6, 0.2) * 0.4),
+                                            0.8, 0.25, r), 1, vol=-8.0)
+    add("pickup_get", lambda r, i: mix(norm(ken("beltHandle2")), at(norm(ken("metalLatch")) * 0.5, 0.08)), 1, vol=-4.0)
+
+    # 경기 시작: 숫자는 큰 나무북 '둥', 시작은 북 + 칼 부딪힘, 끝은 무겁게 '쿵'
+    add("countdown", lambda r, i: reverb(mix(norm(kn("impactWood_heavy", 3, 0.6)) * 0.8, lp(drop_sine(0.35, 150, 60, 25), 400) * expenv(0.35, 10) * 0.8),
+                                         0.8, 0.2, r), 1, vol=-5.0, bus="UI")
+    add("fight", lambda r, i: reverb(mix(drive(body_thump(r, 1.0, 120, 40, 10, 4) * 1.4, 1.8) * 0.7, norm(rec("WEAPSwrd_SwordClash_OS", 1, 0.9)),
+                                         norm(kn("impactWood_heavy", 1, 0.55)) * 0.8), 1.8, 0.35, r), 1, vol=-1.0, bus="UI")
+    add("ko", lambda r, i: reverb(mix(drive(body_thump(r, 1.4, 90, 26, 8, 3) * 1.5, 2.0) * 0.7, norm(rec("FGHTImpt_PunchHardest_OS", 1, 0.7)),
+                                      norm(kn("impactWood_heavy", 4, 0.5)) * 0.7, lp(noise(0.6, r), 1500) * expenv(0.6, 8) * 0.5), 2.2, 0.4, r),
+        1, vol=0.0, bus="UI")
+    add("ui_confirm", lambda r, i: mix(norm(ken("metalLatch")), norm(rec("UIClick_WoodConfirm_OS", 1, 0.9)) * 0.6), 1, vol=-7.0, bus="UI")
+
+    # 튕겨내기: 진짜 칼 부딪힘 + 쇠 부딪힘 + 칼날 미끄러짐 (합성 쇳소리는 뺐다)
+    add("parry", lambda r, i: reverb(mix(norm(rec("WEAPSwrd_SwordClash_OS", 1, 0.92 + 0.05 * i)) * 1.2, norm(kn("impactMetal_heavy", i + 2)) * 0.7,
+                                         at(norm(hp(rec("WEAPSwrd_SwordScrape_OS", i + 1, 1.3), 1500)) * 0.3, 0.02)), 1.0, 0.25, r), 2, vol=0.0)
+
+    # 특수 스킬
+    add("blink", lambda r, i: reverb(mix(norm(rec("WHSH_WhooshMedium_OS", 1, 1.2)), at(norm(rec("WHSH_WhooshSmall_OS", 2, 0.9))[::-1] * 0.6, 0.0),
+                                         at(norm(rec("CLOTHMvmt_ClothingMovement_OS", 1, 1.3)) * 0.4, 0.15)), 0.7, 0.3, r), 1, vol=-4.0)
+    add("haste", lambda r, i: reverb(mix(norm(rec("SWSH_Swoosh_OS", 4, 0.9)), norm(rec("CLOTHMvmt_MovementWithGear_OS", 2, 1.2)) * 0.5), 0.9, 0.25, r), 1, vol=-5.0)
+    add("iron", lambda r, i: reverb(mix(norm(kn("impactPlate_heavy", 0, 0.75)), at(norm(kn("impactPlate_heavy", 3, 0.7)) * 0.7, 0.09),
+                                        norm(ken("clothBelt")) * 0.4), 1.2, 0.25, r), 1, vol=-4.0)
+
+    def rewind(r, i):
+        # 거꾸로 감기: 거꾸로 튼 진짜 휙 소리 + 빨라지는 째깍 + 위아래로 떨리는 바람 (종소리는 뺐다)
+        d = 0.75
+        back = pad_to(norm(rec("SWSH_Swoosh_OS", 2, 0.8))[::-1], n_of(d)) * 0.7
+        tape = svf(noise(d, r), 900 + 2600 * np.abs(np.sin(np.linspace(0, 7.5 * np.pi, n_of(d)))) * np.linspace(0.4, 1.0, n_of(d)), 2.2)
+        tape = tape * bell(d, 0.6, 1.2) * 0.6
+        ticks = np.zeros(n_of(d))
+        tt, gap = 0.02, 0.11
+        click = norm(ken("metalClick"))[: n_of(0.03)]
+        while tt < d - 0.05:
+            s0 = n_of(tt)
+            ticks[s0:s0 + len(click)] += click[: len(ticks) - s0]
+            tt += gap
+            gap = max(0.028, gap * 0.8)
+        return reverb(mix(back, tape, ticks * 0.35), 0.9, 0.3, r)
+    add("rewind", rewind, 1, vol=-3.0)
+    add("rewind_end", lambda r, i: reverb(mix(norm(rec("FEETHmn_ShoeConcreteLand_OS", 1)) * 0.8, norm(rec("WHSH_WhooshSmall_OS", 3, 0.8)) * 0.6),
+                                          0.8, 0.3, r), 1, vol=-4.0)
+    add("time_slow", lambda r, i: reverb(mix(norm(vs(rec("SWSH_Swoosh_OS", 1), 0.45))[::-1] * 0.8, norm(kn("impactSoft_heavy", 4, 0.5)) * 0.6,
+                                             lp(noise(0.9, r), 300) * bell(0.9, 0.2, 1) * 0.4), 1.6, 0.4, r), 1, vol=-4.0)
+    add("sprint_on", lambda r, i: reverb(mix(drive(lp(noise(0.55, r), 400) * bell(0.55, 0.7, 1.5) * 2.0, 1.5) * 0.4,
+                                             norm(rec("SWSH_Swoosh_OS", 6, 0.85)) * 0.8, norm(rec("FEETHmn_ShoeConcreteRun_OS", 1)) * 0.4,
+                                             at(norm(rec("FEETHmn_ShoeConcreteRun_OS", 3)) * 0.4, 0.14)), 0.6, 0.2, r), 1, vol=-4.0)
+    add("decoy", lambda r, i: reverb(mix(norm(rec("CLOTHMvmt_ClothingMovement_OS", 4, 1.1)) * 0.7, norm(rec("WHSH_WhooshMedium_OS", 3, 1.1)) * 0.6,
+                                         norm(kn("impactSoft_medium", 3, 1.2)) * 0.5), 0.9, 0.3, r), 1, vol=-5.0)
+    add("reflect", lambda r, i: reverb(mix(norm(kn("impactGlass_heavy", 1, 0.8)) * 0.7, norm(kn("impactPlate_medium", 2, 0.9)) * 0.7,
+                                           norm(rec("WHSH_WhooshSmall_OS", 1, 1.2)) * 0.4), 0.9, 0.25, r), 1, vol=-5.0)
+    add("mark", lambda r, i: mix(norm(seg(ken("knifeSlice"), 0.0, 0.15, 0.001, 0.05)) * 0.8, norm(kn("impactPlate_light", 1, 1.1)) * 0.6), 1, vol=-6.0)
+    add("mark_burst", lambda r, i: reverb(mix(drive(body_thump(r, 0.5, 140, 45, 18, 8) * 1.3, 1.8) * 0.6, norm(rec("FGHTImpt_PunchHardest_OS", 1, 0.9)),
+                                              norm(kn("impactPlate_heavy", 2, 0.85)) * 0.6), 1.0, 0.25, r), 1, vol=-3.0)
+
+    # 마법: 진짜 주문 소리 + 바람만 (반짝이는 종소리·사인파는 뺐다)
+    def orb_cast(r, i):
+        d = 0.5
+        air = svf(noise(d, r), np.geomspace(500, 4000, n_of(d)), 2.0) * bell(d, 0.25, 1.4) * 0.6
+        spell = norm(seg(vs(oc("MAGSpel_MagicSpell_OS", 1 + i % 2), 1.1 + 0.08 * i), 0.0, 0.55, 0.003, 0.25))
+        return reverb(mix(norm(air) * 0.5, spell * 0.8, norm(rec("WHSH_WhooshSmall_OS", i + 1, 0.9)) * 0.4), 0.9, 0.3, r)
+    add("orb_cast", orb_cast, 3, vol=-5.0)
+    add("orb_hit", lambda r, i: reverb(mix(norm(kn("impactPunch_medium", i + 1)) * 0.8, norm(kn("impactGlass_light", i + 1, 0.9)) * 0.5,
+                                           svf(noise(0.3, r), np.geomspace(6000, 900, n_of(0.3)), 2.0) * ad(0.3, 0.003, 12) * 0.5), 0.7, 0.25, r), 2, vol=-3.0)
+    add("sp_bolt", lambda r, i: reverb(mix(norm(seg(oc("MAGSpel_MagicSpell_OS", 2), 0.0, 1.2, 0.003, 0.4)) * 0.7,
+                                           svf(noise(0.6, r), np.geomspace(300, 7000, n_of(0.6)), 3.0) * bell(0.6, 0.7, 1.3) * 0.5), 1.2, 0.35, r), 1, vol=-2.0)
+
+    # 쇠·나무 물건 소리: 합성 쇳소리 대신 진짜 녹음
+    add("zip_attach", lambda r, i: mix(norm(ken("metalLatch")), at(norm(kn("impactMetal_light", 2)) * 0.6, 0.05)), 1, vol=-5.0)
+    add("zip_release", lambda r, i: mix(norm(ken("metalClick")) * 0.8, norm(rec("WHSH_WhooshSmall_OS", 2, 0.9)) * 0.6), 1, vol=-7.0)
+    add("dummy_hit", lambda r, i: mix(norm(rec("FGHTImpt_PunchRegular_OS", i + 1, 0.95)), norm(kn("impactWood_medium", i + 1, 0.9)) * 0.7), 3, vol=-2.0)
+    add("arrow_stick", lambda r, i: mix(norm(kn("impactWood_light", i + 1, 1.2)), norm(rec("WOODImpt_LargeWoodDrop_OS", 1, 2.6 + 0.2 * i)) * 0.4), 2, vol=-5.0)
+    add("shuriken_stick", lambda r, i: mix(norm(kn("impactMetal_light", i + 3, 1.2)), norm(kn("impactWood_light", i + 1, 1.3)) * 0.5), 2, vol=-6.0)
+    add("reload", lambda r, i: mix(norm(ken("metalLatch")), at(norm(ken("metalClick")) * 0.8, 0.16)), 1, vol=-6.0)
+    add("bullet_ricochet", lambda r, i: mix(norm(kn("impactMetal_light", i + 1, 1.3)), norm(rec("WHSH_WhooshSmall_OS", i + 1, 1.6)) * 0.5), 2, vol=-8.0)
+
 
 
 SOUNDS_LOOP = []
@@ -762,6 +780,23 @@ def add_loop(name, fn, vol=0.0, bus="SFX"):
     x = fn(rng, 0)
     write_wav(os.path.join(OUT, name + ".wav"), x, peak_db=-1.0, rate=RATE)
     SOUNDS[name] = {"files": [name + ".wav"], "vol": vol, "bus": bus, "loop": True}
+
+
+# 다른 소리를 그대로 다시 쓰는 이름: 이름 -> (원래 소리, 원래 소리보다 더할 음량 dB)
+# (무기별 필살기 2026-12 개편 때 결이 맞는 소리를 다시 쓰기로 한 것)
+ALIASES = {
+    "sp_vow": ("reflect", 4.0),
+    "sp_colossus": ("sp_quake", 0.0),
+    "sp_dance": ("sp_shadow", 0.0),
+    "sp_javelin": ("sp_rush", 0.0),
+    "sp_spinwall": ("sp_flurry", 0.0),
+    "sp_orbit": ("sp_storm", 0.0),
+    "sp_meteor": ("sp_takedown", 0.0),
+    "sp_vortex": ("sp_yank", 0.0),
+    "sp_snipe": ("sp_volley", 0.0),
+    "sp_leap": ("sp_rush", 0.0),
+    "sp_gundance": ("sp_shadow", -1.0),
+}
 
 
 def write_bank():
@@ -777,6 +812,10 @@ def write_bank():
         files = ", ".join(f'preload("res://audio/sfx/{f}")' for f in s["files"])
         loop = ', "loop": true' if s.get("loop") else ""
         lines.append(f'\t"{name}": {{"streams": [{files}], "vol": {s["vol"]:.1f}, "bus": "{s["bus"]}"{loop}}},')
+    for name, (src, dv) in ALIASES.items():
+        s = SOUNDS[src]
+        files = ", ".join(f'preload("res://audio/sfx/{f}")' for f in s["files"])
+        lines.append(f'\t"{name}": {{"streams": [{files}], "vol": {s["vol"] + dv:.1f}, "bus": "{s["bus"]}"}},')
     lines.append("}")
     lines.append("")
     music_dir = os.path.join(ROOT, "audio", "music")
