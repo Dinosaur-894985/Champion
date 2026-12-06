@@ -36,6 +36,10 @@ PLAY_CUTS = [
     ("sk_decoy", 12, 208), ("fp_kusa", 15, 155), ("fp_bow", 100, 140), ("fp_pistol", 15, 170), ("fp_shuriken", 15, 225),
     ("duo", 12, 228), ("squad", 12, 198), ("train", 100, 160), ("finish", 12, 228),
 ]
+# 새 필살기 영상 (-- ults): 캐릭터 만들기 → 무기 12종이 필살기를 쓰며 싸움 → 1대3 → 마지막 한 방
+ULT_CUTS = [("editor2", 10, 290)] + [(f"u_{w}", 60, 190) for w in [
+    "sword", "greatsword", "daggers", "spear", "staff", "shuriken", "fists", "kusarigama",
+    "hammer", "bow", "pistol", "magic", "squad"]] + [("finish", 12, 228)]
 TITLE = 75     # 처음 로고 (프레임)
 ENDING = 120   # 끝 로고
 
@@ -72,18 +76,19 @@ def cut(avi_dir, png_dir, out, name, start, length, cap):
     run(["ffmpeg", "-y", *ins, "-filter_complex", fc, "-map", "[v]", "-map", "[a]", *ENC, out])
 
 
-def play(avi_dir, out):
+def play(avi_dir, out, cuts=None):
+    cuts = cuts or PLAY_CUTS
     work = out + ".parts"
     os.makedirs(work, exist_ok=True)
     parts = []
-    for i, (name, start, length) in enumerate(PLAY_CUTS):
+    for i, (name, start, length) in enumerate(cuts):
         p = f"{work}/{i:02d}_{name}.mp4"
         cut(avi_dir, None, p, name, start, length, None)
         parts.append(p)
     with open(f"{work}/list.txt", "w") as f:
         for p in parts:
             f.write(f"file '{os.path.abspath(p)}'\n")
-    total = sum(c[2] for c in PLAY_CUTS) / FPS
+    total = sum(c[2] for c in cuts) / FPS
     run(["ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", f"{work}/list.txt", "-c:v", "copy",
          "-af", f"afade=t=out:st={total - 1.5}:d=1.5,alimiter=limit=0.95", "-c:a", "aac", "-b:a", "192k",
          "-movflags", "+faststart", out])
@@ -93,6 +98,9 @@ def play(avi_dir, out):
 def main():
     if sys.argv[1] == "play":
         play(sys.argv[2], sys.argv[3])
+        return
+    if sys.argv[1] == "ults":
+        play(sys.argv[2], sys.argv[3], ULT_CUTS)
         return
     avi_dir, png_dir, out = sys.argv[1], sys.argv[2], sys.argv[3]
     root = os.path.dirname(os.path.abspath(__file__))

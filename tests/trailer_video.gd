@@ -50,6 +50,21 @@ const SHOTS := {
 		"cam": "fp", "frames": 360, "ev": {120: "skill:sprint", 240: "special"}},
 	"train": {"map": "a", "me": "sword", "skills": ["wall", "blink"], "style": "guard", "color": 0, "cam": "dummy", "frames": 260,
 		"practice": true, "ev": {150: "special"}},
+	# 새 필살기(2026-12-06) 영상: 무기마다 필살기를 두 번씩 노린다 (ult: 조건이 맞으면 R)
+	"u_sword": {"map": "a", "me": "sword", "skills": ["wall", "haste"], "style": "guard", "color": 0, "opp": "탱커", "cam": "fp", "frames": 250, "ult": true},
+	"u_greatsword": {"map": "d", "me": "greatsword", "skills": ["iron_guard", "sprint"], "style": "mech", "color": 1, "opp": "암살자", "cam": "fp", "frames": 250, "ult": true},
+	"u_daggers": {"map": "b", "me": "daggers", "skills": ["blink", "haste"], "style": "gale", "color": 2, "opp": "사냥꾼", "cam": "fp", "frames": 250, "ult": true},
+	"u_spear": {"map": "a", "me": "spear", "skills": ["grapple", "double_jump"], "style": "lancer", "color": 5, "opp": "검객", "cam": "fp", "frames": 250, "ult": true},
+	"u_staff": {"map": "c", "me": "staff", "skills": ["reflect", "sprint"], "style": "monk", "color": 6, "opp": "궁수", "cam": "fp", "frames": 250, "ult": true},
+	"u_shuriken": {"map": "a", "me": "shuriken", "skills": ["reflect", "double_jump"], "style": "shadow", "color": 2, "opp": "광전사", "cam": "fp", "frames": 250, "ult": true},
+	"u_fists": {"map": "d", "me": "fists", "skills": ["rewind", "haste"], "style": "brawler", "color": 7, "opp": "검객", "cam": "fp", "frames": 250, "ult": true},
+	"u_kusarigama": {"map": "c", "me": "kusarigama", "skills": ["wall", "double_jump"], "style": "shadow", "color": 4, "opp": "총잡이", "cam": "fp", "frames": 250, "ult": true},
+	"u_bow": {"map": "b", "me": "bow", "skills": ["mark", "blink"], "style": "lancer", "color": 5, "opp": "망치꾼", "cam": "fp", "frames": 250, "ult": true},
+	"u_hammer": {"map": "d", "me": "hammer", "skills": ["iron_guard", "wall"], "style": "mech", "color": 1, "opp": "총잡이", "cam": "fp", "frames": 250, "ult": true},
+	"u_pistol": {"map": "b", "me": "pistol", "skills": ["blink", "double_jump"], "style": "gale", "color": 3, "opp": "격투가", "cam": "fp", "frames": 250, "ult": true},
+	"u_magic": {"map": "c", "me": "magic", "skills": ["reflect", "time_slow"], "style": "pilgrim", "color": 6, "opp": "봉술가", "cam": "fp", "frames": 250, "ult": true},
+	"u_squad": {"map": "c", "me": "greatsword", "skills": ["iron_guard", "sprint"], "style": "heavy", "color": 0, "opp": "암살자", "squad": 3, "cam": "fp", "frames": 260, "ult": true},
+	"editor2": {"map": "a", "me": "sword", "skills": ["wall", "blink"], "style": "guard", "color": 0, "cam": "editor", "frames": 300, "seq2": true},
 	"editor": {"map": "a", "me": "sword", "skills": ["wall", "blink"], "style": "guard", "color": 0, "cam": "editor", "frames": 210},
 	"finish": {"map": "a", "me": "spear", "skills": ["wall", "double_jump"], "style": "lancer", "color": 0, "opp": "수리검사",
 		"cam": "fp", "frames": 250, "finish": true},
@@ -143,6 +158,8 @@ func _process(_delta: float) -> bool:
 		_finish_step(p, ai)
 	else:
 		_pilot(p, ai)
+		if _cfg.get("ult", false):
+			_ult_step(p, ai)
 		var ev: Dictionary = _cfg.get("ev", {})
 		if ev.has(_f):
 			_event(p, str(ev[_f]))
@@ -160,6 +177,54 @@ func _nearest(p: Player) -> Duelist:
 	if best == null and is_instance_valid(_game.duelist):
 		best = _game.duelist
 	return best
+
+
+## 새 필살기: 무기마다 알맞은 거리·때에 R 을 누른다. 모으는 것(대검·활)은 누르고 있다가 놓고,
+## 수리검 궤도는 조금 뒤 한 번 더 눌러 날린다. 한 장면에 두 번까지.
+var _ult_n := 0
+var _ult_last := -999
+var _ult_hold := 0
+var _ult_refire := -1
+
+
+func _ult_step(p: Player, ai: Duelist) -> void:
+	if _ult_hold > 0:
+		_ult_hold -= 1
+		if _ult_hold == 0:
+			Input.action_release("special")
+	if _ult_refire > 0 and _f >= _ult_refire:
+		_ult_refire = -1
+		p.try_special()
+	if _ult_n >= 2 or _f < 70 or _f - _ult_last < 95 or _f > _cfg.frames - 60:
+		return
+	var to := ai.global_position - p.global_position
+	to.y = 0.0
+	var d := to.length()
+	var ok := false
+	match p.weapon:
+		"sword":
+			ok = d < 3.4 and ai.state == "windup"   # 받아치기: 상대가 휘두르려 할 때
+		"greatsword":
+			ok = d < 7.0
+		"daggers", "fists", "staff", "kusarigama":
+			ok = d < 5.0
+		"hammer":
+			ok = d > 4.0 and d < 11.0
+		"spear":
+			ok = d > 3.0 and d < 12.0
+		_:
+			ok = d < 13.0
+	if not ok and _f - _ult_last < 150:
+		return   # 오래 못 쓰면 조건 없이 쓴다
+	p.gauge = Weapons.GAUGE_MAX
+	Input.action_press("special")
+	p.try_special()
+	_ult_n += 1
+	_ult_last = _f
+	print("ULT %s frame=%d dist=%.1f state=%s" % [p.weapon, _f, d, p.sm.state])
+	_ult_hold = 45 if p.weapon in ["greatsword", "bow"] else 4
+	if p.weapon == "shuriken":
+		_ult_refire = _f + 80
 
 
 func _event(p: Player, e: String) -> void:
@@ -338,6 +403,13 @@ func _editor_step() -> void:
 	var seq := {30: ["w", "greatsword"], 45: ["p", "torso"], 60: ["l", "color", 3], 75: ["w", "kusarigama"],
 		90: ["p", "head"], 105: ["s", "str", 1], 112: ["s", "str", 1], 120: ["l", "color", 6], 135: ["w", "magic"],
 		150: ["p", "back"], 165: ["p", "legs"], 180: ["w", "hammer"], 192: ["l", "color", 1]}
+	if _cfg.get("seq2", false):
+		# 능력치 나누기 → 스킬 고르기 → 무기 고르기 → 겉모습
+		seq = {24: ["s", "str", -1], 32: ["s", "str", -1], 40: ["s", "agi", 1], 48: ["s", "agi", 1],
+			56: ["s", "tec", 1], 64: ["s", "end", -1], 72: ["s", "vit", 1],
+			92: ["k", "wall"], 104: ["k", "grapple"], 118: ["k", "blink"], 128: ["k", "time_slow"],
+			150: ["w", "greatsword"], 164: ["w", "kusarigama"], 178: ["w", "bow"], 192: ["w", "magic"], 206: ["w", "daggers"],
+			226: ["p", "torso"], 238: ["l", "color", 2], 250: ["p", "head"], 262: ["p", "back"], 274: ["l", "color", 4]}
 	if seq.has(_f):
 		var s: Array = seq[_f]
 		match s[0]:
@@ -349,6 +421,8 @@ func _editor_step() -> void:
 				_ed._on_look(s[1], s[2])
 			"s":
 				_ed._change(s[1], s[2])
+			"k":
+				_ed._on_skill(s[1])
 
 
 ## 경기장 날아서 둘러보기: 높고 먼 곳에서 내려오며 가운데를 본다
