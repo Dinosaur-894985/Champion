@@ -33,6 +33,18 @@ var _mo_nodes: Array = []
 var blade_tip: Node3D
 var blade_tip_l: Node3D        # 왼손 끝 (쌍단검/수리검/맨몸의 왼 주먹, 사슬낫 쇠뭉치). 없으면 null
 var bow_model := {}            # 활: 시위 (Weapons.set_bow_draw)
+## 활 시위 당기기 자세 (0~1, Duelist 가 넣는다). 0 보다 크면 국궁처럼: 활을 왼손으로 옮겨 앞팔을 쭉 뻗어 세워 들고,
+## 오른손이 시위를 잡아 얼굴 옆을 지나 귀 뒤까지 당긴다 (팔꿈치는 어깨 높이로 뒤에)
+var bow_draw := 0.0
+var _bow_amt := 0.0
+var _bow_pull := 0.0
+var _bow_holder: Node3D
+var _bow_in_left := false
+## 몸통 기준 자리: 앞팔 손(활 손잡이), 시위를 잡는 처음 자리(활 앞), 끝까지 당긴 자리(귀 뒤)
+const BOW_L_HAND := Vector3(-0.16, 0.44, -0.6)
+const BOW_R_START := Vector3(-0.1, 0.45, -0.42)
+const BOW_R_ANCHOR := Vector3(0.05, 0.56, 0.1)
+const BOW_SIDE_TURN := -0.7     # 옆으로 서는 몸통 돌림 (라디안, 왼어깨가 앞으로)
 var foot_tip: Node3D           # 오른발 끝과 발목 (발차기 빛 자취)
 var foot_base: Node3D
 var blade_mat: StandardMaterial3D
@@ -418,6 +430,8 @@ func animate(delta: float, local_vel: Vector3) -> void:
 	_head.rotation = Vector3(_kick.x * 0.6 - breathe * 0.5 - _lean_cur * 0.35, -(_torso.rotation.y + hip_yaw) * 0.4, _kick.z * 0.6 - _roll_cur * 0.6)
 	_arm_r.rotation += shake
 	_left_arm(delta)
+	if _bow_holder != null:
+		_bow_arms(delta)
 	# 미끄러질 때: 몸을 낮추고 뒤로 젖히며 한쪽 다리를 앞으로 뻗는다
 	_low_amt = lerpf(_low_amt, low, clampf(delta * 12.0, 0, 1))
 	if _low_amt > 0.01:
@@ -999,6 +1013,8 @@ func _build() -> void:
 		if weapon == "spear":
 			holder.position = Vector3(0, -0.04, 0.2)   # 긴 자루는 뒤로도 나온다 (뒷손이 자루 끝 가까이)
 		_wrist.add_child(holder)
+		if weapon == "bow":
+			_bow_holder = holder
 		var model := Weapons.build_model(holder, weapon, false, opts)
 		blade_mat = model.mat
 		blade_mat.emission = Color(1.0, 0.5, 0.1)
@@ -1285,3 +1301,58 @@ func _build_hair(h: Node3D, hair: Material, under_helm: bool) -> void:
 				_p(h, LowPoly.prism(Vector3(0.06, 0.12, 0.05)), hair,
 						Vector3(sin(a) * 0.07, 0.13 - absf(a) * 0.02, 0.02 + cos(a) * 0.03), Vector3(-55 + absf(a) * 10, 0, -rad_to_deg(a) * 0.6))
 			_p(h, LowPoly.prism(Vector3(0.14, 0.06, 0.05)), hair, Vector3(0, 0.11, -0.095), Vector3(-30, 0, 0))
+
+
+## 활 시위 당기기 자세 (국궁): 활은 왼손으로 옮겨 앞으로 쭉 뻗어 세워 들고, 오른손은 시위를 잡아 귀 뒤까지 당긴다.
+## 다른 동작(후려치기 등)은 예전처럼 오른손에 든 활로 한다
+func _bow_arms(delta: float) -> void:
+	var want := 1.0 if bow_draw > 0.001 else 0.0
+	_bow_amt = move_toward(_bow_amt, want, delta * (9.0 if want > _bow_amt else 5.0))
+	_bow_pull = lerpf(_bow_pull, bow_draw, clampf(delta * 14.0, 0.0, 1.0))
+	# 활을 쥔 손 바꾸기 (자세가 반쯤 넘어갔을 때)
+	var left := _bow_amt > 0.35
+	if left != _bow_in_left:
+		_bow_in_left = left
+		var xf := _bow_holder.transform
+		_bow_holder.get_parent().remove_child(_bow_holder)
+		(_wrist_l if left else _wrist).add_child(_bow_holder)
+		_bow_holder.transform = xf
+	if _bow_amt <= 0.001:
+		if not bow_model.is_empty():
+			bow_model.bow.erase("pull_to")
+		return
+	var a := _bow_amt * _bow_amt * (3.0 - 2.0 * _bow_amt)
+	# 옆으로 선다: 왼어깨가 과녁 쪽으로 오게 몸통을 돌리고, 얼굴은 과녁을 본다.
+	# 팔 자리는 몸통 기준이라, 몸통이 돈 만큼 거꾸로 돌려 세상 기준 앞을 지킨다
+	var yaw := BOW_SIDE_TURN * a
+	_torso.quaternion = Quaternion(Vector3.UP, yaw) * _torso.quaternion
+	_head.rotation.y -= yaw * 0.85
+	var back := Basis(Vector3.UP, -yaw)
+	var lh := back * BOW_L_HAND
+	# 앞팔: 활대가 위아래로 서게 (위쪽이 살짝 바깥으로), 시위가 몸 쪽
+	var sl := _solve_arm(_arm_l, _elbow_l, _wrist_l, {"hand": lh, "dir": back * Vector3(-0.08, 1.0, 0.0).normalized(),
+			"side": back * Vector3(0, 0, -1)}, Vector3(-0.6, -1.0, 0.2))
+	# 당기는 손: 활 앞에서 시위를 잡아 귀 뒤로 (처음엔 쭉, 끝에서 천천히)
+	var e := 1.0 - (1.0 - _bow_pull) * (1.0 - _bow_pull)
+	var rh := back * BOW_R_START.lerp(BOW_R_ANCHOR, e)
+	var to_bow := (lh - rh).normalized()
+	var sr := _solve_arm(_arm_r, _elbow_r, _wrist, {"hand": rh, "dir": to_bow, "side": Vector3(0, 1, 0), "free_side": true},
+			Vector3(1.0, 0.1, 0.9))
+	_arm_l.transform.basis = Basis(Quaternion(_arm_l.transform.basis.orthonormalized()).slerp(Quaternion(Basis.from_euler(sl[0] * (PI / 180.0))), a))
+	_elbow_l.transform.basis = Basis(Vector3.RIGHT, lerpf(_l_elbow, float(sl[2]), a))
+	_wrist_l.transform.basis = Basis(Quaternion(_wrist_l.transform.basis.orthonormalized()).slerp(Quaternion(Basis.from_euler(sl[1] * (PI / 180.0))), a))
+	_arm_r.transform.basis = Basis(Quaternion(_arm_r.transform.basis.orthonormalized()).slerp(Quaternion(Basis.from_euler(sr[0] * (PI / 180.0))), a))
+	_elbow_r.rotation.x = lerpf(_elbow_r.rotation.x, float(sr[2]), a)
+	_wrist.transform.basis = Basis(Quaternion(_wrist.transform.basis.orthonormalized()).slerp(Quaternion(Basis.from_euler(sr[1] * (PI / 180.0))), a))
+	# 시위(오늬)는 오른손에, 화살은 오늬에서 활 손잡이 위를 지나 앞으로
+	if not bow_model.is_empty() and _bow_in_left:
+		var bp: Dictionary = bow_model.bow
+		var nock: Node3D = bp.nock
+		var hand_w := _wrist.global_position
+		bp.pull_to = (nock.get_parent() as Node3D).to_local(hand_w)
+		var arrow: Node3D = bp.arrow
+		var rest_w := _bow_holder.global_position + _bow_holder.global_basis.y.normalized() * 0.04
+		var dir := rest_w - nock.global_position
+		if dir.length() > 0.05:
+			var sc := arrow.global_basis.get_scale()
+			arrow.global_basis = Basis.looking_at(dir.normalized(), _torso.global_basis.y).scaled(sc)

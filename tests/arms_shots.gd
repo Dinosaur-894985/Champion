@@ -88,6 +88,9 @@ func _process(_d: float) -> bool:
 		158:
 			if w in ["pistol", "magic", "hammer"]:
 				_shot("5_heavy")
+		172:
+			if w == "bow":
+				_shot("4a_drawing")
 		200:
 			if w in ["pistol", "magic", "hammer"]:
 				p.sm.go("free")
@@ -107,6 +110,9 @@ func _process(_d: float) -> bool:
 			_shot("4_draw")
 			Input.action_release("attack")
 			p.attack_released()
+		245:
+			if w == "bow":
+				_shot("4b_release")
 		250:
 			_next()
 	return false

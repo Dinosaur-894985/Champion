@@ -1,14 +1,14 @@
 class_name LooseWeapon
 extends Node3D
-## 되감기 연출: 되감기 순간 무기가 손에서 잠깐 떨어져 그 자리에 남고, 시간이 감기면서
+## 되감기 연출: 되감기 순간 무기가 손에서 잠깐 떨어져 몸 가까이(NEAR m 안)에 떠서 함께 따라오고, 시간이 감기면서
 ## 빛줄(시간의 끈)에 매달려 손으로 끌려와 다시 쥐어진다. 플레이어(1인칭)와 AI·온라인 상대(3인칭)가 같이 쓴다.
 ## 진짜 무기 노드는 숨기기만 하고(손 IK·판정은 그대로) 똑같이 생긴 복사본을 세상에 띄운다.
+## 떠 있는 자리는 손 기준이라, 몸이 멀리 감겨 가도 무기는 늘 가까이에 있다.
 
-const POP_UP := 1.6        # 떨어지는 순간 살짝 튀어 오르는 빠르기
-const DRIFT := 0.9         # 옆으로 흘러가는 빠르기
-const GRAVITY := 3.2       # 시간이 멈칫한 느낌으로 아주 천천히 떨어진다
-const DRAG := 2.2
-const PULL_FROM := 0.28    # 이만큼 감긴 뒤부터 끌려오기 시작
+const NEAR := 0.75         # 손에서 떨어져 떠 있는 거리 (m)
+const DRIFT_TIME := 0.35   # 그 자리까지 튀어 나가는 시간
+const BOB := 0.05          # 떠 있는 동안 살짝 출렁임
+const PULL_FROM := 0.42    # 이만큼 감긴 뒤부터 끌려오기 시작
 const PULL_TO := 0.96      # 이때 손에 다시 쥐어진다
 
 var duration := 2.0
@@ -19,7 +19,7 @@ var _line_mat: StandardMaterial3D
 var _done := false
 
 
-## srcs: 손에 든 무기 노드들 (보이는 것만). world: 복사본을 띄울 곳
+## srcs: 손에 든 무기 노드들 (보이는 것만). world: 복사본을 띄울 곳. away: 떠 있을 쪽 (1인칭이면 화면 앞)
 static func drop(world: Node, srcs: Array, time: float, away := Vector3.ZERO) -> LooseWeapon:
 	if world == null:
 		return null
@@ -36,10 +36,13 @@ static func drop(world: Node, srcs: Array, time: float, away := Vector3.ZERO) ->
 		var gx := src.global_transform
 		dup.global_transform = gx
 		src.visible = false
-		var side := Vector3(rng.randf_range(-1, 1), 0, rng.randf_range(-1, 1)).normalized() * DRIFT
+		var side := Vector3(rng.randf_range(-1, 1), 0, rng.randf_range(-1, 1)).normalized()
+		var dir := side * 0.45 + Vector3.UP * 0.35
+		if away.length() > 0.01:
+			dir = away.normalized() + side * 0.3 + Vector3.UP * 0.2
 		lw._items.append({
-			"src": src, "dup": dup, "pos": gx.origin,
-			"vel": Vector3.UP * POP_UP + side + away,
+			"src": src, "dup": dup, "home": dir.normalized() * NEAR,
+			"phase": rng.randf_range(0.0, TAU),
 			"q": Quaternion(gx.basis.orthonormalized()), "scale": gx.basis.get_scale(),
 			"spin": Vector3(rng.randf_range(-1, 1), rng.randf_range(-1, 1), rng.randf_range(-1, 1)).normalized() * rng.randf_range(5.0, 8.0),
 		})
@@ -87,10 +90,11 @@ func _process(delta: float) -> void:
 		var dup: Node3D = it.dup
 		if not is_instance_valid(src):
 			continue
-		# 떨어진 채로 천천히 돌며 떠 있다가 (끌리기 시작하면 도는 것이 잦아든다)
+		# 손에서 튀어 나가 몸 가까이 떠서 천천히 돌다가 (끌리기 시작하면 도는 것이 잦아든다)
 		var free_k := 1.0 - p
-		it.vel = (it.vel as Vector3) * exp(-DRAG * delta) + Vector3.DOWN * GRAVITY * delta * free_k
-		it.pos = (it.pos as Vector3) + (it.vel as Vector3) * delta * free_k
+		var k := clampf(t / DRIFT_TIME, 0.0, 1.0)
+		k = 1.0 - (1.0 - k) * (1.0 - k) * (1.0 - k)
+		var off: Vector3 = (it.home as Vector3) * k + Vector3.UP * sin(t * 5.0 + float(it.phase)) * BOB * k
 		var w: Vector3 = it.spin * free_k
 		if w.length() > 0.001:
 			it.q = (Quaternion(w.normalized(), w.length() * delta) * (it.q as Quaternion)).normalized()
@@ -98,7 +102,7 @@ func _process(delta: float) -> void:
 		var hq := Quaternion(hand.basis.orthonormalized())
 		var q: Quaternion = (it.q as Quaternion).slerp(hq, p)
 		var sc: Vector3 = (it.scale as Vector3).lerp(hand.basis.get_scale(), p)
-		var pos: Vector3 = (it.pos as Vector3).lerp(hand.origin, p)
+		var pos: Vector3 = hand.origin + off * (1.0 - p)
 		dup.global_transform = Transform3D(Basis(q).scaled(sc), pos)
 		# 손과 무기를 잇는 시간의 끈 (끌려오기 시작하면 밝아진다)
 		var a := clampf(t / duration / PULL_FROM, 0.0, 1.0) * 0.55 + 0.4 * sin(p * PI)

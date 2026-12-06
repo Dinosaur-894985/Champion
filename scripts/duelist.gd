@@ -165,7 +165,7 @@ var _ray := PhysicsRayQueryParameters3D.new()
 var _dj_pending := false        # 점프 꼭대기에서 이중 점프
 var _grap_point := Vector3.ZERO
 var _grap_on_target := false
-var _rope: MeshInstance3D
+var _rope: GrappleLine
 
 var rig: BodyRig
 var _step_dist := 0.0
@@ -211,7 +211,7 @@ func _ready() -> void:
 		_trail_leg = SwingTrail.attach(null, self, rig.foot_tip, rig.foot_base, weapon)
 	for n in ["idle", "approach", "circle"]:
 		sm.add(n, Callable(), _neutral_update)
-	sm.add("windup", _windup_enter, _windup_update) \
+	sm.add("windup", _windup_enter, _windup_update, _windup_exit) \
 		.add("strike", _strike_enter, _strike_update) \
 		.add("recover", _recover_enter, _recover_update) \
 		.add("block", _block_enter, _block_update) \
@@ -986,6 +986,13 @@ func _windup_enter(_d: Dictionary) -> void:
 		_play("warn_heavy" if data.warn == "heavy" else "warn_light")
 
 
+## 준비가 끊기면 (맞거나 피하거나) 활 시위를 놓는다
+func _windup_exit() -> void:
+	if not rig.bow_model.is_empty() and sm.state != "strike":
+		Weapons.set_bow_draw(rig.bow_model, 0.0)
+	rig.bow_draw = 0.0
+
+
 func _windup_update(_delta: float) -> void:
 	var data: Dictionary = _mv(_attack)
 	_turn_speed = WINDUP_TURN_SPEED
@@ -995,7 +1002,9 @@ func _windup_update(_delta: float) -> void:
 	rig.glow(rig.blade_mat.emission, k * k * 3.5)
 	if not rig.bow_model.is_empty():
 		# 활: 시위를 당긴다
-		Weapons.set_bow_draw(rig.bow_model, k * (1.0 if _attack == "charge" else 0.6) if data.has("projectile") or _attack == "special" else 0.0)
+		var dk := k * (1.0 if _attack == "charge" else 0.6) if data.has("projectile") or _attack == "special" else 0.0
+		rig.bow_draw = dk
+		Weapons.set_bow_draw(rig.bow_model, dk)
 	if _attack == "charge":
 		# 힘을 모으며 천천히 다가온다
 		rig.tremble = k
@@ -1127,6 +1136,7 @@ func _strike_enter(_d: Dictionary) -> void:
 	_kick_pose(data, 1.0)
 	if not rig.bow_model.is_empty():
 		Weapons.set_bow_draw(rig.bow_model, 0.0)
+		rig.bow_draw = 0.0
 	rig.tremble = 0.0
 	if _attack == "special":
 		_play("sp_" + str(data.effect))
@@ -1850,14 +1860,8 @@ func _blink_dodge() -> void:
 # --- 갈고리 ---
 
 func _build_rope() -> void:
-	_rope = MeshInstance3D.new()
-	var m := BoxMesh.new()
-	m.size = Vector3(0.025, 0.025, 1.0)
-	_rope.mesh = m
-	_rope.material_override = SkillFx.web_material()
-	_rope.top_level = true
-	_rope.visible = false
-	_rope.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_rope = GrappleLine.new()
+	_rope.name = "GrappleLine"
 	add_child(_rope)
 
 
@@ -1899,7 +1903,6 @@ func _grapple_enter(d: Dictionary) -> void:
 	_grap_point = d.point
 	_grap_on_target = d.on_target
 	_hooking = bool(d.get("hook", false))
-	_rope.visible = not _hooking
 	if _hooking:
 		_kill_chain()
 		_chain_fx = ChainFx.shoot(get_parent(), _chain_from(), target if _grap_on_target else _grap_point, 0.1, 3.0, 0.15)
@@ -1913,6 +1916,7 @@ func _grapple_enter(d: Dictionary) -> void:
 ## 줄이 붙는 순간: 붙은 자리에 하얀 고리가 퍼지고, 왼손을 내민다
 func _web_shot_fx(at: Vector3) -> void:
 	_cast_hand(0.5)
+	_rope.fire(_rope_hand(), at, Vector3.ZERO)
 	SkillFx.ring(get_parent(), at, SkillFx.C_WEB, 0.8, 0.3, (global_position + Vector3.UP - at).normalized())
 	Fx.sparks(get_parent(), at, (global_position - at).normalized(), 10, SkillFx.C_WEB)
 
@@ -1927,7 +1931,7 @@ func _grapple_update(_delta: float) -> void:
 	var d := to.length()
 	_face = Vector3(to.x, 0, to.z).normalized()
 	var stalled := _state_t > 0.3 and get_real_velocity().length() < 2.0
-	if d < (2.3 if _grap_on_target else 1.1) or _state_t > 1.5 or stalled:
+	if d < (2.3 if _grap_on_target else 1.1) or _state_t > 1.9 or stalled:
 		var flat := Vector3(to.x, 0, to.z).normalized()
 		velocity = flat * 3.0 + Vector3.UP * (2.0 if _grap_on_target else 5.5)
 		_push = flat * 3.0
@@ -1942,23 +1946,20 @@ func _grapple_update(_delta: float) -> void:
 
 
 func _grapple_exit() -> void:
-	_rope.visible = false
+	_rope.release()
 	if _hooking and is_instance_valid(_chain_fx):
 		_chain_fx.release()
 	_hooking = false
 
 
 func _update_rope() -> void:
-	if not _rope.visible:
-		return
-	var a := global_position + Vector3.UP * 1.5
-	var b := _grapple_target()
-	var rope_len := a.distance_to(b)
-	if rope_len < 0.05:
-		return
-	var up := Vector3.UP if absf((b - a).normalized().y) < 0.98 else Vector3.RIGHT
-	_rope.global_transform = Transform3D(Basis.looking_at(b - a, up), (a + b) * 0.5)
-	_rope.scale = Vector3(1, 1, rope_len)
+	if _rope.is_active():
+		_rope.tick(_rope_hand(), _grapple_target())
+
+
+## 줄이 나가는 손 자리 (왼손을 내밀어 쏜다)
+func _rope_hand() -> Vector3:
+	return global_position + Vector3.UP * 1.45 + global_basis * Vector3(-0.2, 0, -0.35)
 
 
 # --- 철벽 ---
