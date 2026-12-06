@@ -159,3 +159,24 @@ def note(inst, midi, vel=3, d=None, release=0.12, variant=0):
         r = min(n_of(release), len(x))
         x[-r:] *= np.linspace(1, 0, r) ** 2
     return x
+
+
+# ------------------------------------------------------------------
+# Kenney "Impact Sounds", "RPG Audio" (CC0) — 사용자가 받아 준 파일을 tools/audio/kenney/ 에 그대로 둔다
+# ------------------------------------------------------------------
+
+KENNEY = os.path.join(os.path.dirname(os.path.abspath(__file__)), "kenney")
+
+
+def ken(name):
+    """예) ken('impactMetal_heavy_002'), ken('knifeSlice'). 묶음은 이름으로 알아서 찾는다."""
+    if name not in _mem:
+        for pack in ("impact", "rpg"):
+            p = os.path.join(KENNEY, pack, name + ".ogg")
+            if os.path.exists(p):
+                _mem[name] = _decode(p)
+                break
+        else:
+            raise FileNotFoundError(name)
+    x = trim(_mem[name].copy())
+    return x / (np.abs(x).max() + 1e-12)

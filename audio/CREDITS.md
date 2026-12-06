@@ -15,7 +15,14 @@
 2. **Meta Piano, Meta Steel Guitar, Meta Nylon Guitar** — Meta, CC0 1.0 (퍼블릭 도메인).
    배경음악의 피아노와 기타를 한 음씩 이 녹음으로 연주합니다.
 
-원본 녹음 파일은 저장소와 게임에 넣지 않고, 만들 때만 고정된 버전
+3. **Kenney "Impact Sounds", "RPG Audio"** — Kenney (www.kenney.nl), CC0 1.0 (퍼블릭 도메인).
+   칼에 베이는 소리, 쇠·나무·판 부딪힘, 가죽·허리띠·칼 뽑기·걸쇠 소리. 원본은 `tools/audio/kenney/` 에
+   그대로 두고(게임에는 안 실림), 가공한 결과만 게임에 들어갑니다.
+
+종소리나 사인파처럼 '띵' 하고 우는 전자음은 쓰지 않고, 신호음(공격 신호, 숫자 세기, 필살기 준비 등)도
+진짜 녹음으로 만듭니다.
+
+Oculus·Meta 원본 녹음 파일은 저장소와 게임에 넣지 않고, 만들 때만 고정된 버전
 (meta-open-sound 커밋 514c926e)을 받아 씁니다 (`tools/audio/samples.py`).
 
 ## 직접 만든 부분
