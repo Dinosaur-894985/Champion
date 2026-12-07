@@ -82,7 +82,7 @@ func _physics_process(delta: float) -> void:
 		return
 	_t += delta
 	# 처음 잠깐은 상대 발밑을 따라간다
-	if _t < track and is_instance_valid(target) and not bool(target.get("dead")):
+	if _t < track and is_instance_valid(target) and target.get("dead") != true:
 		var want := target.global_position
 		global_position = global_position.lerp(Vector3(want.x, global_position.y, want.z), clampf(delta * 12.0, 0.0, 1.0))
 		if absf(want.y - global_position.y) < 3.0 and (target as Node).call("is_on_floor"):

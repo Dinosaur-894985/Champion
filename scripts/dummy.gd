@@ -23,6 +23,12 @@ var _hp_fill: MeshInstance3D
 var _wobble := Vector2.ZERO       # 흔들리는 각도 (x: 앞뒤, y: 좌우)
 var _wobble_vel := Vector2.ZERO
 var _flash := 0.0
+## 표식·시간 감속이 허수아비에게도 걸린다 (2026-12-07). 스킬은 없고 걸린 상태만 담는다.
+var skills: SkillKit
+var _mark_fx: MeshInstance3D
+var _slow_dial: MeshInstance3D
+var _was_marked := false
+var _slow_ghost := 0.0
 
 
 func _ready() -> void:
@@ -31,7 +37,12 @@ func _ready() -> void:
 	add_to_group("grabbable")
 	collision_layer = 2
 	collision_mask = 0
+	var b := CharacterBuild.new()
+	b.skills = []
+	skills = SkillKit.new(self, b)
 	_build()
+	_mark_fx = SkillFx.make_mark(self, 2.45)
+	_slow_dial = SkillFx.make_slow_dial(self, 0.75)
 
 
 func _build() -> void:
@@ -122,6 +133,11 @@ func take_hit(info: Dictionary, dir: Vector3, _attacker: Node3D = null) -> Strin
 	if down:
 		return "none"
 	var damage: int = info.damage
+	if skills.is_marked():
+		# 표식: 이번 한 방이 세지고 표식이 터진다 (결투사와 같은 배율)
+		damage = int(round(float(damage) * skills.consume_mark()))
+		SkillFx.burst(get_parent(), global_position + Vector3.UP * 1.3 * size, SkillFx.C_MARK, 1.2)
+		Audio.play("mark_burst", global_position + Vector3.UP * 1.2)
 	var heavy: bool = info.react == "stagger"
 	hp = max(hp - damage, 0)
 	var local_dir := global_transform.basis.inverse() * dir
@@ -167,6 +183,10 @@ func _fall(local_dir: Vector3) -> void:
 
 
 func _process(delta: float) -> void:
+	skills.tick(delta)
+	_skill_visuals(delta)
+	# 시간 감속에 걸리면 흔들림도 느려진다
+	delta *= skills.time_mult()
 	# 스프링처럼 흔들리다가 제자리로 돌아온다.
 	if not down:
 		var k := 60.0
@@ -194,6 +214,40 @@ func _process(delta: float) -> void:
 		target.y = _hp_root.global_position.y
 		if target.distance_to(_hp_root.global_position) > 0.01:
 			_hp_root.look_at(target, Vector3.UP, true)
+
+
+## 표식(머리 위 붉은 조준 문양)과 시간 감속(발밑 시계, 푸른 빛, 느린 메아리)
+func _skill_visuals(delta: float) -> void:
+	var t := Time.get_ticks_msec() * 0.001
+	var marked := skills.is_marked() and not down
+	SkillFx.animate_mark(_mark_fx, marked, t, 2.45)
+	if marked and not _was_marked:
+		_mark_fx.scale = Vector3.ONE * 2.2
+		_mark_fx.create_tween().tween_property(_mark_fx, "scale", Vector3.ONE, 0.3).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+		SkillFx.ring(get_parent(), global_position + Vector3.UP * 2.45 * size, SkillFx.C_MARK, 0.9, 0.4)
+	_was_marked = marked
+	var slow := skills.slowed() and skills.slow_kind == "time"
+	SkillFx.set_slow_dial(_slow_dial, slow, t)
+	if slow:
+		_slow_ghost -= delta
+		if _slow_ghost <= 0.0:
+			_slow_ghost = 0.16
+			SkillFx.body_ghost(get_parent(), _pivot, SkillFx.C_SLOW, 0.55, 0.5, 1.0, -1.0)
+	if not (_flash > 0.0):
+		var tint := slow
+		for m in _body_meshes:
+			m.material_overlay = _slow_mat() if tint else null
+
+
+var _slow_overlay: StandardMaterial3D
+
+func _slow_mat() -> StandardMaterial3D:
+	if _slow_overlay == null:
+		_slow_overlay = StandardMaterial3D.new()
+		_slow_overlay.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		_slow_overlay.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		_slow_overlay.albedo_color = Color(SkillFx.C_SLOW, 0.35)
+	return _slow_overlay
 
 
 ## 시작 전에 맞았을 때 효과(번쩍임, 피해 숫자)를 한 번 그려 둔다.

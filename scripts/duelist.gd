@@ -1630,6 +1630,8 @@ func _take_hit(info: Dictionary, dir: Vector3) -> String:
 		_play(_wsnd("clash"))
 		combat_event.emit("상대 철벽!", Color(1.0, 0.85, 0.4))
 		_push = dir * 1.5
+		_iron_flash = 1.0
+		Fx.sparks(get_parent(), global_position + Vector3.UP * 1.2 - dir * 0.9, -dir, 22, SkillFx.C_IRON)
 		return "blocked"
 	var facing := -global_transform.basis.z
 	facing.y = 0
@@ -1976,6 +1978,10 @@ func _iron_enter(_d: Dictionary) -> void:
 	rig.glow(Color(1.0, 0.85, 0.35), 2.5)
 	SkillFx.body_ghost(get_parent(), rig, SkillFx.C_IRON, 0.45, 1.2, 0.0, 1.0, 0.0, 0.12)
 	SkillFx.ring(get_parent(), global_position + Vector3.UP * 0.1, SkillFx.C_IRON, 1.6, 0.4)
+	SkillFx.sigil(get_parent(), global_position, SkillFx.C_IRON, 1.5,
+			float(CharacterBuild.SKILLS.iron_guard.duration) + 0.2, 1, self)
+	SkillFx.flash_light(get_parent(), global_position + Vector3.UP * 1.2, SkillFx.C_IRON, 2.0, 4.0, 0.3)
+	_iron_flash = 1.0
 
 
 func _iron_update(_delta: float) -> void:
@@ -2018,12 +2024,19 @@ var _cast_t := 0.0                 # 왼손을 내민 채로 남은 시간
 var _was_cloak := false
 var _was_barrier := false
 var _was_marked := false
+var _slow_dial: MeshInstance3D     # 시간 감속에 걸리면 발밑에 도는 시계
+var _iron_dome: MeshInstance3D     # 철벽: 몸을 감싸는 금빛 육각 껍데기
+var _iron_flash := 0.0
 
 
 func _build_skill_fx() -> void:
 	_barrier = SkillFx.make_barrier(self, Vector3(0, 1.15, -0.72), 1.55)
 	_barrier.rotation.y = PI   # 막이 바깥(앞)을 보게
 	_mark_fx = SkillFx.make_mark(self, 2.25)
+	_slow_dial = SkillFx.make_slow_dial(self)
+	_iron_dome = SkillFx.make_dome(self, SkillFx.C_IRON, 1.15, 1.0)
+	_iron_dome.position = Vector3(0, 1.0, 0)
+	_iron_dome.scale = Vector3(1.0, 1.05, 1.0)
 	_sprint_trail = SkillFx.attach_sprint_trail(self)
 
 
@@ -2044,7 +2057,15 @@ func _skill_visuals(delta: float) -> void:
 		_shimmer_t -= delta
 		if _shimmer_t <= 0.0:
 			_shimmer_t = 0.35
-			Fx.sparks(get_parent(), global_position + Vector3.UP * randf_range(0.6, 1.6), Vector3.UP, 3, SkillFx.C_DECOY)
+			Fx.sparks(get_parent(), global_position + Vector3.UP * SkillFx.rng.randf_range(0.6, 1.6), Vector3.UP, 3, SkillFx.C_DECOY)
+	var t_now := Time.get_ticks_msec() * 0.001
+	SkillFx.set_slow_dial(_slow_dial, skills.slowed() and skills.slow_kind == "time" and not dead, t_now)
+	_iron_flash = maxf(_iron_flash - delta * 5.0, 0.0)
+	if _iron_dome != null:
+		var iron_on := state == "iron" and not dead
+		var f := float((_iron_dome.material_override as ShaderMaterial).get_shader_parameter("fade"))
+		f = move_toward(f, 0.75 if iron_on else 0.0, delta * (8.0 if iron_on else 4.0))
+		SkillFx.set_dome(_iron_dome, f + _iron_flash * 0.4, _iron_flash)
 	if skills.slowed():
 		rig.tint = Color(SkillFx.C_SLOW, 0.38 if skills.slow_kind == "time" else 0.2)
 	elif skills.sprint_on:
@@ -2263,11 +2284,11 @@ func _after_skill_hit(r: String) -> void:
 	skills.break_cloak()
 
 
-## 표식이 터졌다: 붉은 고리와 불꽃
+## 표식이 터졌다: 붉은 빛 구가 터지며 고리와 불꽃, 머리 위 문양이 조각나 흩어진다
 func _mark_burst() -> void:
 	var at := global_position + Vector3.UP * 1.3
-	SkillFx.ring(get_parent(), at, SkillFx.C_MARK, 2.0, 0.4, Vector3.UP)
-	Fx.sparks(get_parent(), at, Vector3.UP, 36, SkillFx.C_MARK)
+	SkillFx.burst(get_parent(), at, SkillFx.C_MARK, 1.3)
+	Fx.sparks(get_parent(), global_position + Vector3.UP * 2.25, Vector3.UP, 20, SkillFx.C_MARK)
 	Audio.play("mark_burst", self)
 
 
@@ -2352,14 +2373,15 @@ func _use_time_slow() -> void:
 	if not skills.use("time_slow"):
 		return
 	_announce("time_slow")
+	_time_slow_fx(true)
+
+
+## 시간 감속 모습 + 감속 구역 (TimeField). live 면 실제로 느리게 한다 (온라인 상대 화면은 보이기만)
+func _time_slow_fx(live := false) -> void:
 	var d: Dictionary = CharacterBuild.SKILLS.time_slow
-	target.skills.apply_slow(float(d.slow), float(d.duration), "time")
-	_time_slow_fx()
-
-
-func _time_slow_fx() -> void:
+	TimeField.cast(get_parent(), self, global_position, float(d.range), float(d.get("area", 7.0)),
+			float(d.duration), float(d.slow), live)
 	Fx.sparks(get_parent(), global_position + Vector3.UP, Vector3.UP, 30, SkillFx.C_SLOW)
-	SkillFx.wave(get_parent(), global_position + Vector3.UP, SkillFx.C_SLOW, 7.0, 0.7)
 	SkillFx.body_ghost(get_parent(), rig, SkillFx.C_SLOW, 0.5, 1.1, 1.0, -1.0, 0.0, 0.08)
 	_cast_hand(0.5)
 	Audio.play("time_slow", self)
@@ -3072,8 +3094,12 @@ func _ult_landed(r: String, body: Node3D, info: Dictionary) -> void:
 	stats["res_" + r] = stats.get("res_" + r, 0) + 1
 	if UltKit.landed(r) and is_instance_valid(body):
 		Fx.impact(get_parent(), body.global_position + Vector3(0, 1.2, 0), Vector3.UP, Color(0.75, 0.1, 0.08), 12)
+		UltKit.impact_fx(self, body, info, str(_ult_effect))
 		if str(info.get("react", "")) == "stagger":
 			Fx.hitstop(self, Weapons.hitstop_time(weapon, true) * 0.8)
+
+
+var _ult_effect := ""   # 지금 쓰는 필살기 (맞았을 때 색)
 
 
 ## 준비 시작 (_windup_enter 끝)
@@ -3081,6 +3107,8 @@ func _ult_windup_enter(data: Dictionary) -> void:
 	_ult = {}
 	_ult_drive = false
 	_ult_hold = false
+	_ult_effect = str(data.effect)
+	UltKit.cast_fx(self, _ult_effect, rig)
 	match str(data.effect):
 		"colossus":
 			# 얼마나 모을지 판마다 다르다 → 언제 놓을지 보고 피해야 한다
