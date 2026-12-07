@@ -13,10 +13,12 @@ extends SceneTree
 ##  14) 땅에 걸기: 서서 앞 땅에 걸면 미끄러지듯 끌려가 튕겨 나가고, 달리며 옆 땅에 걸면 그 점을 축으로 휘어 돈다. 박고 점프하면 슈퍼 점프
 ##  15) 가는 기둥: 조준이 살짝 빗나가도 가는 기둥(조형물)에 걸린다
 ##  16) 낙하 피해 없음: 날려져 높은 곳에서 떨어져도 체력이 그대로
+##  17) 웹스윙: 공중에서 들보 밑에 걸면 진자처럼 아래로 휘어 빨라지며 걸린 곳을 지나 앞으로 솟고, 줄은 천천히만 짧아진다.
+##      점프 키를 누르고 있으면 빨리 감아 올라간다
 ## 실행: godot --headless --fixed-fps 60 -s res://tests/new_skills_test.gd
 
 const GAME := preload("res://scenes/main.tscn")
-const PARTS := 16
+const PARTS := 17
 
 var _game: Node
 var _f := 0
@@ -50,7 +52,7 @@ func _setup_for(part: int) -> Array:
 		11: return [["wall"], ["reflect"], "sword"]
 		12: return [["grapple"], ["wall"], "sword"]
 		13: return [["grapple"], ["wall"], "sword"]
-		14, 15: return [["grapple"], ["wall"], "sword"]
+		14, 15, 17: return [["grapple"], ["wall"], "sword"]
 	return [[], [], "sword"]
 
 
@@ -140,6 +142,7 @@ func _process(_delta: float) -> bool:
 		14: _ground_grapple(p, ai)
 		15: _thin_post(p, ai)
 		16: _no_fall_damage(p, ai)
+		17: _web_swing(p, ai)
 	return false
 
 
@@ -541,6 +544,68 @@ func _thin_post(p: Player, ai: Duelist) -> void:
 		var near := Vector2(p.global_position.x - c.x, p.global_position.z - c.z).length()
 		_check("thin_post", _v.used and off < 0.4 and near < 3.0,
 				"used=%s hook_off_axis=%.2f body_to_post=%.1f" % [_v.used, off, near])
+		_next()
+
+
+# 17) 웹스윙 (진자)
+func _web_swing(p: Player, ai: Duelist) -> void:
+	if _f == 2:
+		_hold_ai(ai)
+		_place(p, ai, 20.0)
+		ai.global_position = Vector3(12, 0.1, 12)
+		_sky_floor(Vector3(40.0, 1.0, 60.0))
+		var beam := CSGBox3D.new()
+		beam.size = Vector3(8.0, 0.6, 2.0)
+		beam.use_collision = true
+		beam.collision_layer = 1
+		_game.add_child(beam)
+		beam.global_position = Vector3(0, 75.0, 0.0)
+		p.global_position = Vector3(0, 66.0, 8.0)
+		p.velocity = Vector3.ZERO
+	if _f == 4:
+		p.global_position = Vector3(0, 66.0, 8.0)
+		p.velocity = Vector3.ZERO
+		p.head.rotation.x = atan2(74.7 - 67.6, 8.0)
+		_v.used = p.use_skill("grapple")
+		_v.swing = p._swing
+		_v.len0 = p._swing_len
+		_v.over = 0.0
+		_v.top = 0.0
+		_v.minz = 99.0
+		_v.low = 99.0
+	if _f > 4 and p._swing and _f <= 94:
+		var d := (p.global_position + Vector3.UP - p._grap_point).length()
+		_v.over = maxf(_v.over, d - p._swing_len)
+		_v.top = maxf(_v.top, Vector2(p.velocity.x, p.velocity.z).length())
+		_v.low = minf(_v.low, p.global_position.y)
+		_v.len1 = p._swing_len
+	if _f > 4 and _f <= 94:
+		_v.minz = minf(_v.minz, p.global_position.z)
+	if OS.get_environment("SWING_TRACE") != "" and _f > 4 and _f < 160:
+		print("w f=%d z=%.2f y=%.2f v=%s len=%.2f swing=%s st=%s" % [_f, p.global_position.z, p.global_position.y, p.velocity, p._swing_len, p._swing, p.sm.state])
+	# 다시 걸고 점프 키를 누르고 있으면 빨리 감긴다
+	if _f == 120:
+		p.global_position = Vector3(0, 66.0, 8.0)
+		p.velocity = Vector3.ZERO
+		p.rotation.y = 0.0
+		p.head.rotation.x = atan2(74.7 - 67.6, 8.0)
+		p.skills._cd["grapple"] = 0.0
+		p.stamina = p.max_stamina
+		if p.sm.state != "free":
+			p.sm.go("free")
+	if _f == 122:
+		p.use_skill("grapple")
+		_v.swing2 = p._swing
+		_v.len2 = p._swing_len
+		Input.action_press("jump")
+	if _f == 152:
+		_v.len3 = p._swing_len
+		Input.action_release("jump")
+		var slow: bool = _v.len0 - _v.len1 < 3.5      # 1.5초에 3.5m 덜 짧아진다 (예전엔 약 10m)
+		var fast: bool = _v.len2 - _v.len3 > 2.5      # 점프 키 0.5초에 2.5m 넘게
+		_check("web_swing", _v.used and _v.swing and _v.over < 0.6 and _v.top > 9.0 and _v.minz < -1.5 and slow and _v.swing2 and fast,
+				"swing=%s len %.1f -> %.1f (1.5s) over=%.2f top=%.1f past_anchor_z=%.1f low_y=%.1f | hold jump: %.1f -> %.1f" % [
+					_v.swing, _v.len0, _v.len1, _v.over, _v.top, _v.minz, _v.low, _v.len2, _v.len3])
 		_next()
 
 

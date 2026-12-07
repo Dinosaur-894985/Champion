@@ -14,6 +14,7 @@ const GLOW_W := 0.04
 const HOOK_SIZE := 2.4
 
 var attached := false        # 걸려 있다 (날아가는 중 포함)
+var slack := 0.0             # 그네 줄이 느슨한 정도 0~1 (Player 가 넣는다)
 var _phase := ""             # "out" / "hold" / "back" / ""
 var _t := 0.0
 var _from := Vector3.ZERO
@@ -224,6 +225,7 @@ func _draw(_delta: float) -> void:
 		"hold":
 			amp = 0.07 * exp(-_t * 9.0) + 0.004
 			waves = 1.5
+			sag = 0.06 * L * slack   # 그네 줄이 느슨하면 늘어진다
 		"back":
 			sag = 0.12 * L * sin(clampf(_t / T_BACK, 0.0, 1.0) * PI) + 0.05 * L
 			amp = 0.04
