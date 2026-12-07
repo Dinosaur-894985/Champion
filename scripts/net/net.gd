@@ -21,6 +21,7 @@ signal disconnected(reason: String) # 끊겼다
 signal message(msg: Dictionary)     # 믿을 수 있는 메시지
 signal snapshot(s: Array)           # 위치·상태
 signal status_changed(text: String) # 방 만들기·들어가기 진행 상황 (화면에 보여 준다)
+signal match_found                  # 빠른 대전: 상대를 찾았다 (잠시 뒤 경기 시작. 기다리며 AI와 연습하던 화면에 알린다)
 
 const PROTO := 2                    # 서로 다른 버전끼리는 이어지지 않게 (2: 위치에 보낸 시각을 붙인다)
 const DEFAULT_PORT := 24680
@@ -46,6 +47,11 @@ var room: NetRoom                   # 방 코드로 이어 주는 중 (이어지
 var room_code := ""
 var _auto_begin := false            # 방으로 이어지면 바로 경기를 시작한다
 var my_build: CharacterBuild
+## 빠른 대전(실력 점수가 걸린 경기)인가. 친구와 대결(방 코드)은 false
+var ranked := false
+var my_rating := 0
+var remote_rating := 0
+const FOUND_DELAY := 1.6            # 빠른 대전: 찾았다고 알리고 이만큼 뒤에 경기 시작
 
 ## 몇 번째 경기인가 (다시 대결하면 1 늘어난다), 상대가 준비된 라운드 (NetMatch.token)
 var match_no := 0
@@ -151,7 +157,25 @@ func join_room(build: CharacterBuild, code: String) -> void:
 	_start_room(build, {}, code)
 
 
-func _start_room(build: CharacterBuild, match_settings: Dictionary, code: String) -> void:
+## 빠른 대전: 실력이 비슷한 모르는 사람을 찾는다 (scripts/net/net_room.gd quick). 이어지면 바로 경기
+func quick_match(build: CharacterBuild, match_settings: Dictionary, rating: int) -> void:
+	_start_room(build, match_settings, "", true)
+	ranked = true
+	my_rating = rating
+	room.quick(Rank.band(rating))
+
+
+## 빠른 대전 상대를 찾는 중인가
+func in_quick() -> bool:
+	return room != null and room.mode == "quick"
+
+
+## 빠른 대전: 찾기 시작한 뒤 지난 시간 (초)
+func search_time() -> float:
+	return room.search_time if room else 0.0
+
+
+func _start_room(build: CharacterBuild, match_settings: Dictionary, code: String, quick := false) -> void:
 	close()
 	room = NetRoom.new()
 	room.name = "Room"
@@ -166,12 +190,25 @@ func _start_room(build: CharacterBuild, match_settings: Dictionary, code: String
 		disconnected.emit(reason))
 	room.peer_created.connect(func(p: WebRTCMultiplayerPeer):
 		use_peer(p, room.role, build, match_settings))
+	room.peer_dropped.connect(_on_room_dropped)
 	_auto_begin = true
+	if quick:
+		return
 	if code == "":
 		room.host()
 	else:
 		room.join(code)
 	room_code = room.code
+
+
+## 빠른 대전: 잇던 상대와 직접 연결이 안 돼 버렸다. 그 연결을 놓고 계속 찾는다
+func _on_room_dropped() -> void:
+	if online:
+		return
+	remote_id = 0
+	_hello_sent = false
+	_hello_got = false
+	mp.multiplayer_peer = OfflineMultiplayerPeer.new()
 
 
 func _drop_room() -> void:
@@ -207,6 +244,7 @@ func _use_peer(p: MultiplayerPeer, new_role: String, build: CharacterBuild) -> v
 ## 연결을 끊는다 (처음 화면으로 갈 때)
 func close() -> void:
 	_auto_begin = false
+	ranked = false
 	_drop_room()
 	_close_peer()
 
@@ -247,6 +285,8 @@ func _on_peer_connected(id: int) -> void:
 		var hello := {"t": "hello", "v": PROTO, "build": build_to_dict(my_build), "nick": PlayerProfile.display()}
 		if role == "host":
 			hello.settings = settings
+		if ranked:
+			hello.rating = my_rating
 		send(hello)
 
 
@@ -256,6 +296,8 @@ func _on_peer_disconnected(id: int) -> void:
 
 
 func _lost(reason: String) -> void:
+	if in_quick() and not online:
+		return   # 빠른 대전 연결 시도가 실패했다: 소개 쪽(NetRoom)이 알아서 다음 상대를 찾는다
 	var was := online or remote_id != 0 or role != ""
 	close()
 	status = reason
@@ -339,6 +381,7 @@ func _deliver(v) -> void:
 			remote_nick = nick if PlayerProfile.check(nick) == "" else ""   # 상대 쪽에서 규칙을 어겼으면 안 보인다
 			if role == "guest" and msg.get("settings") is Dictionary:
 				settings = msg.settings
+			remote_rating = clampi(int(msg.get("rating", Rank.START)), Rank.MIN_RATING, Rank.MAX_RATING)
 			_hello_got = true
 			if _hello_sent and not online:
 				online = true
@@ -346,6 +389,12 @@ func _deliver(v) -> void:
 				connected.emit()
 				if _auto_begin:
 					_auto_begin = false
+					if ranked:
+						# 빠른 대전: "찾았어요!"를 잠깐 보여 주고 시작 (AI와 연습하며 기다리던 중일 수도 있다)
+						match_found.emit()
+						await get_tree().create_timer(FOUND_DELAY, true, false, true).timeout
+						if not online:
+							return
 					begin_match()
 		"ping":
 			send({"t": "pong", "c": msg.get("c", 0)})

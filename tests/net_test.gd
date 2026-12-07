@@ -66,12 +66,21 @@ func _initialize() -> void:
 	var net := Net.link()
 	net.connected.connect(func():
 		print("NET %s connected, remote=%s/%s ping=%.0f" % [_role, net.remote_build.name, net.remote_build.weapon, net.ping_ms])
+		if _via == "quick":
+			print("NET %s quick role=%s ranked=%s remote_rating=%d" % [_role, net.role, net.ranked, net.remote_rating])
+			if net.role != _role or not net.ranked or net.remote_rating != (1150 if _role == "host" else 1000):
+				_fail.append("quick match roles/ratings wrong")
 		_weapon_ok = net.remote_build.weapon == ("greatsword" if _role == "host" else "sword")
-		if _via != "room":
+		if _via == "enet":
 			net.begin_match())   # 방 코드로 이어지면 Net 이 알아서 시작한다
 	net.disconnected.connect(func(r: String): _lost_reason = r)
 	var err := OK
-	if _via == "room":
+	if _via == "quick":
+		# 빠른 대전: 둘 다 찾기만 누른다. 방장 쪽은 실버(1000), 손님 쪽은 골드(1150) — 등급이 달라
+		# 처음엔 못 만나다가 찾는 범위가 넓어지면(NetRoom.WIDEN_NEAR) 만난다. 낮은 등급 쪽이 방장이 된다.
+		net.status_changed.connect(func(t: String): print("NET %s status: %s (%.1fs)" % [_role, t, net.search_time()]))
+		net.quick_match(b, {"map": "b", "wins": 2}, 1000 if _role == "host" else 1150)
+	elif _via == "room":
 		# 방 코드: 방장은 방을 열고 코드를 파일에 적는다. 손님은 그 파일을 기다렸다가 코드로 들어간다.
 		if _role == "host":
 			net.status_changed.connect(func(t: String):
@@ -226,6 +235,10 @@ var _layout_seen := ""
 
 func _finish() -> void:
 	var net := Net.link()
+	if _via == "quick" and _game and not (_game.hud.result as Dictionary).has("rank"):
+		_fail.append("quick match result has no rank change")
+	elif _via == "quick" and _game:
+		print("NET %s rank %s" % [_role, _game.hud.result.rank])
 	if _layout_seen != "b":
 		_fail.append("layout %s, expected b (host setting)" % _layout_seen)
 	if not _weapon_ok:

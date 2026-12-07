@@ -723,7 +723,7 @@ func show_menu(kind: String) -> void:
 				# 처음 하는 사람: 튜토리얼을 맨 위에, 눈에 띄게
 				_add_button("튜토리얼  ·  처음이라면 여기부터!", "tutorial", true)
 			_add_button("AI와 대결", "opponent", not first_time)
-			_add_button("친구와 대결 (방 코드)", "online")
+			_add_button("온라인 대전 (빠른 대전 · 친구와 방 코드)", "online")
 			_add_button("캐릭터 만들기", "build")
 			_add_button("연습장 (허수아비 · 표적 · 에임 · 대련)", "practice")
 			if not first_time:
@@ -752,6 +752,8 @@ func show_menu(kind: String) -> void:
 				_add_button("설정 (감도 · 키 · 화면 · 소리)", "settings")
 			else:
 				_menu_sub.text = (match_line() if _mode == "duel" else "연습장") + "\n\n내 캐릭터:  " + my_build
+				if Net.link().in_quick():
+					_add_note("사람 상대를 찾는 중이에요 (%s). 찾으면 바로 경기로 가요  ·  '처음 화면으로'는 찾는 화면으로 가요" % _clock(Net.link().search_time()))
 				_add_button("계속하기", "resume", true)
 				_add_button("처음부터 다시" if _mode != "duel" else "경기 처음부터 다시", "retry")
 				_add_button("처음 화면으로", "home")
@@ -766,21 +768,37 @@ func show_menu(kind: String) -> void:
 			_menu_title.text = "승리!" if kind == "win" else "패배"
 			_menu_sub.text = "%s%s %s%s" % [_enemy_title, "을(를)" if kind == "win" else "에게", "이겼어요" if kind == "win" else "졌어요", _score_text()]
 			_add_result_panel(kind == "win")
-			_add_note("둘 다 '다시 대결'을 누르면 새 경기를 시작해요")
+			var rk: Dictionary = result.get("rank", {})
+			if not rk.is_empty():
+				_add_rank_change(rk)
+			_add_note("둘 다 '다시 대결'을 누르면 같은 상대와 새 경기를 시작해요")
 			_add_button("다시 대결", "retry", true)
+			if not rk.is_empty():
+				_add_button("새 상대 찾기 (빠른 대전)", "online_quick")
 			_add_button("처음 화면으로", "home")
 		"online":
-			_menu_title.text = "친구와 대결"
-			_menu_sub.text = "한 명이 방을 만들어 코드를 알려 주고, 다른 한 명이 그 코드로 들어와요.\n경기장과 판 수는 방을 만든 사람이 고른 대로 해요."
+			_menu_title.text = "온라인 대전"
+			_menu_sub.text = "내 점수:  " + Rank.describe()
 			if not NetRoom.supported():
 				_add_note("이 버전에는 온라인 연결 부품이 없어요. 최신 버전을 받아 주세요")
 			_add_character_row()
+			_add_button("빠른 대전  ·  실력 비슷한 사람과 바로", "online_quick", true)
+			_add_note("이기면 점수가 오르고 등급이 바뀌어요 (브론즈 · 실버 · 골드 · 다이아)  ·  3판 2선승, 경기장 랜덤")
+			_add_section("친구와 대결 (방 코드)")
+			_add_note("한 명이 방을 만들어 코드를 알려 주면 다른 한 명이 코드로 들어와요. 경기장·판 수는 방장 마음대로 (점수 없음)")
 			_add_rounds_row()
 			_add_arena_row()
-			_add_button("방 만들기", "online_host", true)
+			_add_button("방 만들기", "online_host")
 			_add_join_row()
 			_add_net_status()
 			_add_button("뒤로", "back")
+		"online_search":
+			_menu_title.text = "상대를 찾는 중"
+			_menu_sub.text = "내 점수:  " + Rank.describe()
+			_add_search_info()
+			_add_net_status()
+			_add_button("기다리는 동안 AI와 연습  ·  찾으면 바로 이동", "online_practice", true)
+			_add_button("취소", "online_cancel")
 		"online_wait":
 			_menu_title.text = "방을 만들었어요"
 			_menu_sub.text = "친구에게 아래 코드를 알려 주세요.\n친구가 '친구와 대결'에서 이 코드를 넣으면 바로 시작해요."
@@ -931,6 +949,84 @@ func _add_join_row() -> void:
 	row.add_child(edit)
 	row.add_child(b)
 	_menu_buttons.add_child(row)
+
+
+## 메뉴 안의 작은 제목 (구역 나누기)
+func _add_section(text: String) -> void:
+	var l := Label.new()
+	l.text = text
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	l.add_theme_font_size_override("font_size", 20)
+	l.add_theme_color_override("font_color", UiStyle.SKY)
+	_menu_buttons.add_child(l)
+
+
+## 빠른 대전 찾는 화면: 지난 시간과 지금 어디까지 찾는지. 오래 걸리면 사람이 적을 때 할 일을 알려 준다
+func _add_search_info() -> void:
+	var l := Label.new()
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	l.add_theme_font_override("font", UiStyle.display())
+	l.add_theme_font_size_override("font_size", 64)
+	l.add_theme_color_override("font_color", UiStyle.GOLD)
+	var how := Label.new()
+	how.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	how.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	how.custom_minimum_size = Vector2(620, 0)
+	how.add_theme_font_size_override("font_size", 17)
+	how.add_theme_color_override("font_color", Color(1, 1, 1, 0.8))
+	var net := Net.link()
+	var update := func():
+		if not is_instance_valid(l) or not net.in_quick():
+			return
+		var t := net.search_time()
+		l.text = _clock(t)
+		var text := search_phase(t, Rank.rating())
+		if t >= 45.0:
+			text += "\n\n지금은 접속한 사람이 적은 것 같아요. 'AI와 연습'을 하며 기다리면 찾는 즉시 데려가요.\n친구에게 같이 하자고 하면 방 코드로 바로 할 수 있어요."
+		how.text = text
+	update.call()
+	var timer := Timer.new()
+	timer.wait_time = 0.25
+	timer.autostart = true
+	timer.process_mode = Node.PROCESS_MODE_ALWAYS
+	timer.timeout.connect(update)
+	l.add_child(timer)
+	_menu_buttons.add_child(l)
+	var c := CenterContainer.new()
+	c.add_child(how)
+	_menu_buttons.add_child(c)
+
+
+## 지금 찾는 범위 (NetRoom 이 넓혀 가는 대로)
+static func search_phase(t: float, rating: int) -> String:
+	var b := Rank.band(rating)
+	if t < NetRoom.WIDEN_NEAR or b == 0:
+		if t >= NetRoom.WIDEN_ALL:
+			return "모든 등급에서 찾는 중"
+		return "같은 등급(%s)에서 찾는 중" % Rank.BAND_NAMES[b]
+	if t < NetRoom.WIDEN_ALL:
+		return "%s ~ %s 에서 찾는 중" % [Rank.BAND_NAMES[b - 1], Rank.BAND_NAMES[b]]
+	return "모든 등급에서 찾는 중"
+
+
+static func _clock(t: float) -> String:
+	return "%d:%02d" % [int(t) / 60, int(t) % 60]
+
+
+## 빠른 대전 결과: 점수 변화 한 줄 (+ 등급이 바뀌었으면 알림)
+func _add_rank_change(rk: Dictionary) -> void:
+	var l := Label.new()
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	l.add_theme_font_size_override("font_size", 22)
+	var d := int(rk.delta)
+	var after := int(rk.after)
+	l.text = "점수 %d → %d  (%+d)   ·   %s" % [int(rk.before), after, d, Rank.band_name(after)]
+	if rk.get("band_up", false):
+		l.text += "  승급!"
+	elif rk.get("band_down", false):
+		l.text += "  강등"
+	l.add_theme_color_override("font_color", Rank.BAND_COLORS[Rank.band(after)] if d >= 0 else Color(1.0, 0.6, 0.55))
+	_menu_buttons.add_child(l)
 
 
 ## 방 코드 크게 + 복사 버튼 (코드는 소개 서버 사정으로 바뀔 수 있어 상태가 바뀔 때마다 다시 쓴다)
@@ -1432,8 +1528,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			open_settings()   # 처음 화면에서 Esc = 설정 (오른쪽 위 버튼과 같음)
 		elif _menu_kind in ["opponent", "presets", "records"]:
 			go_back()
-		elif _menu_kind in ["online", "online_wait"]:
-			menu_choice.emit("online_cancel" if _menu_kind == "online_wait" else "back")
+		elif _menu_kind in ["online", "online_wait", "online_search"]:
+			menu_choice.emit("online_cancel" if _menu_kind in ["online_wait", "online_search"] else "back")
 		elif _menu_kind == "pause":
 			hide_menu()
 		elif _menu_kind == "":
@@ -1818,10 +1914,16 @@ func _process(delta: float) -> void:
 
 ## 온라인 대결 중: 핑과 연결 상태. 느리거나 끊길 듯하면 색으로 알려 준다
 func _update_net_label() -> void:
+	var net := Net.link()
+	if not Net.online and net.in_quick() and _fight.visible:
+		# AI와 연습하며 사람 상대를 찾는 중
+		_net_label.visible = true
+		_net_label.text = "사람 상대 찾는 중 %s  ·  찾으면 바로 이동해요" % _clock(net.search_time())
+		_net_label.modulate = Color(0.7, 0.9, 1.0, 0.85)
+		return
 	_net_label.visible = Net.online and _fight.visible
 	if not _net_label.visible:
 		return
-	var net := Net.link()
 	var t := "핑 %dms" % int(net.ping_ms)
 	var c := Color(1, 1, 1, 0.6)
 	match net.quality():
