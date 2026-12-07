@@ -2188,6 +2188,8 @@ func _update_camera(delta: float, on_floor: bool, sprinting: bool) -> void:
 		roll_target = ln.x * deg_to_rad(12.0)
 	elif sm.state == "slide":
 		roll_target = deg_to_rad(-4.0)
+	elif sm.state == "grapple" and _swing:
+		roll_target = _swing_roll
 	_roll = lerpf(_roll, roll_target, clampf(delta * 10.0, 0, 1))
 	camera.rotation = _kick + Vector3(0, 0, _roll + _tilt)
 	# 달리거나 대시할 때 시야가 넓어짐
@@ -2735,19 +2737,33 @@ func _grapple_target() -> Vector3:
 	return _grap_point
 
 
-## 갈고리 그네: 머리 위 높은 곳(밑면, 또는 공중에서 벽)에 줄을 걸면 끌려가지 않고 줄 길이를 지키며 그네처럼 휙 날아간다.
-## 방향키로 밀어 흔들고, 스킬 키를 한 번 더 누르면 줄을 놓고 그 빠르기 그대로 날아간다 (점프 키로는 놓이지 않는다).
+## 갈고리 그네: 머리 위 높은 곳(밑면, 또는 공중에서 벽)에 줄을 걸면 끌려가지 않고 진자처럼 휙 날아간다.
+## 2026-12-07 개편(웹스윙): 줄은 진짜 밧줄처럼 '길이만 지킨다' — 중력이 흔들고, 팽팽하면 바깥으로만 못 나가고,
+## 느슨하면(걸린 곳 쪽으로 날아갈 때) 그냥 포물선. 줄이 짧아지면 각운동량을 지켜 빨라진다 (스케이트 선수가 팔을 모으듯).
+## 줄은 아주 천천히만 저절로 감기고, 점프 키를 누르고 있으면 빨리 감아 올라가고, 앉기 키를 누르고 있으면 줄을 풀어 내려간다.
+## 방향키: 앞뒤 = 흔드는 방향으로 힘 보태기(펌프), 옆 = 옆으로 휘기. 스킬 키를 한 번 더 누르면 줄을 놓고 그 빠르기로 날아간다.
 const SWING_MIN_UP := 2.2        # 걸린 곳이 이만큼 높아야 그네 (낮으면 예전처럼 끌려간다)
-const SWING_STEER := 11.0        # 방향키로 미는 힘
-## 2026-12-04: 줄은 걸린 순간부터 점점 짧아진다 (감는 빠르기가 시간이 갈수록 빨라져 휘며 끌려 들어간다)
-const SWING_REEL := 3.0          # 걸자마자 감는 빠르기 (초당 m)
-const SWING_REEL_ACCEL := 5.5    # 1초마다 이만큼 더 빨리 감는다
-const SWING_REEL_MAX := 11.0
+const SWING_STEER := 9.0         # 방향키로 미는 힘 (줄에 수직인 방향으로만)
+const SWING_TUG := 0.08          # 걸리는 순간 줄이 이만큼(비율) 확 당겨져 몸이 떠오르며 흔들림이 시작된다
+const SWING_TUG_T := 0.3
+const SWING_CLEAR := 1.9         # 땅에서 걸 때: 걸린 곳 아래 이만큼(몸 1m + 여유) 띄워 흔들린다
+const SWING_REEL := 0.5          # 저절로 감기는 빠르기 (초당 m) — 예전 3+5.5t 에서 크게 줄임
+const SWING_REEL_ACCEL := 0.35   # 1초마다 이만큼 더 (오래 매달릴수록 조금씩 걸린 곳으로)
+const SWING_REEL_MAX := 1.8
+const SWING_REEL_HOLD := 6.5     # 점프 키를 누르고 있으면 감는 빠르기
+const SWING_PAY_OUT := 5.0       # 앉기 키를 누르고 있으면 풀리는 빠르기
 const SWING_MIN_LEN := 2.2       # 이만큼 짧아지면 걸린 곳 위로 올라서며 놓는다
-const SWING_MAX := 4.2           # 가장 오래 매달려 있는 시간
-const SWING_TOP_SPEED := 24.0
+const SWING_SPIN_MAX := 1.35     # 줄이 짧아질 때 한 번에 빨라지는 한계 (튀지 않게)
+const SWING_GRAVITY := 1.7       # 그네 타는 동안 중력을 이만큼 세게 (진짜 진자는 너무 느긋해서 휙 떨어지는 맛이 없다)
+const SWING_DRAG := 0.04         # 공기 저항 (초당 비율) — 무한히 흔들리지 않게
+const SWING_MAX := 6.5           # 가장 오래 매달려 있는 시간
+const SWING_TOP_SPEED := 26.0
 var _swing := false
 var _swing_len := 0.0
+var _swing_len0 := 0.0         # 걸린 순간의 줄 길이
+var _swing_tug := 0.0          # 처음 SWING_TUG_T 동안 확 감을 길이
+var _swing_slack := 0.0        # 줄이 느슨한 정도 0~1 (줄 그림이 늘어진다)
+var _swing_roll := 0.0         # 그네 타는 동안 화면 기울기
 ## 기둥 돌기: 달리다(빠르기 ORBIT_MIN_SPEED 넘게) 옆에 있는 기둥·벽 옆면에 걸면 끌려가지 않고
 ## 빠르기를 지킨 채 기둥을 중심으로 휘어 돈다. 반 바퀴쯤(ORBIT_MAX_TURN) 돌면 그 방향으로 놓고 날아간다.
 const ORBIT_MIN_SPEED := 5.0
@@ -2791,17 +2807,29 @@ func _grapple_enter(d: Dictionary) -> void:
 	# 그네: 아래를 보는 면(다리·아치·들보 밑)에 걸었거나, 공중에서 높이 올려다보며(30도 넘게) 벽에 걸었을 때.
 	# 땅에서 또는 앞을 보며 벽이나 지붕 위에 걸면 예전처럼 끌려 올라간다 (지붕 오르기)
 	var n: Vector3 = d.get("normal", Vector3.UP)
-	_swing = not _hooking and _grap_body == null and _grap_point.y - global_position.y > SWING_MIN_UP \
-			and (n.y < -0.3 or (not is_on_floor() and _coyote <= 0.0 and n.y < 0.5 and head.rotation.x > deg_to_rad(30.0)))
+	# 2026-12-07: 공중에선 25도(예전 30도)만 올려다봐도 벽에 걸면 그네, 땅에서도 높이(5m 넘게) 올려다보며(35도) 벽에 걸면 그네.
+	# 땅에서 앞을 보며 벽이나 지붕 위에 걸면 예전처럼 끌려 올라간다 (지붕 오르기)
+	var up_by := _grap_point.y - global_position.y
+	var airborne := not is_on_floor() and _coyote <= 0.0
+	_swing = not _hooking and _grap_body == null and up_by > SWING_MIN_UP \
+			and (n.y < -0.3 or (n.y < 0.5 and ((airborne and head.rotation.x > deg_to_rad(25.0)) \
+					or (up_by > 5.0 and head.rotation.x > deg_to_rad(35.0)))))
 	_ground = not _hooking and _grap_body == null and not _swing and n.y > 0.6 \
 			and _grap_point.y < global_position.y + GROUND_MAX_UP
 	_orbit = not _swing and _orbit_start(d)
 	if _swing:
 		var to := _grap_point - (global_position + Vector3.UP * 1.0)
 		_swing_len = clampf(to.length(), 3.0, float(CharacterBuild.SKILLS.grapple.range))
-		# 줄이 붙는 순간 살짝 뛰어오르며 줄 쪽으로 몸이 쏠린다 (나머지는 줄과 중력이 그네를 만든다)
+		_swing_len0 = _swing_len
+		# 처음 당김: 땅에서 걸면 흔들리는 가장 낮은 곳이 땅에 끌리지 않을 만큼 줄을 확 감아 몸을 띄우고 (끌려 오르다 휙 흔들림),
+		# 공중이면 조금만 (SWING_TUG)
+		var tug := _swing_len * SWING_TUG
+		if is_on_floor():
+			tug = maxf(tug, _swing_len - maxf(_grap_point.y - global_position.y - SWING_CLEAR, SWING_MIN_LEN + 0.8))
+		_swing_tug = maxf(tug, 0.0)
+		# 줄이 붙는 순간 줄 쪽으로 몸이 쏠리며 발이 땅에서 떨어진다 (나머지는 줄과 중력이 그네를 만든다)
 		var flat := Vector3(to.x, 0, to.z).normalized()
-		velocity += flat * 5.0 + Vector3.UP * 3.0
+		velocity += flat * 4.0 + Vector3.UP * 3.5 if is_on_floor() else flat * 2.0
 	if not _hooking:
 		SkillFx.ring(get_parent(), _grap_point, SkillFx.C_WEB, 0.8, 0.3, d.get("normal", Vector3.UP))
 		Fx.sparks(get_parent(), _grap_point, d.get("normal", Vector3.UP), 10, SkillFx.C_WEB)
@@ -2918,6 +2946,10 @@ func _orbit_release(boost: bool) -> void:
 ## 그네를 놓는다: 빠르기는 그대로 (바람 발판처럼 땅에 닿을 때까지 궤적을 따른다)
 func _swing_release(boost: bool) -> void:
 	if boost:
+		# 놓는 순간 가던 방향으로 살짝 더 밀어 준다 (흔들림이 빠를수록 멀리)
+		var flat := Vector3(velocity.x, 0, velocity.z)
+		if flat.length() > 1.0:
+			velocity += flat.normalized() * 2.0
 		velocity.y = maxf(velocity.y, 0.0) + 4.5
 		_play("jump")
 	_flying = Vector2(velocity.x, velocity.z).length() > 6.0
@@ -2928,36 +2960,61 @@ func _swing_release(boost: bool) -> void:
 
 func _swing_update(delta: float) -> void:
 	var anchor := _grap_point
-	velocity.y -= _gravity * delta
-	# 방향키로 흔든다 (보는 쪽 기준, 위아래는 빼고)
+	velocity.y -= _gravity * SWING_GRAVITY * delta
+	velocity *= 1.0 - SWING_DRAG * delta
+	var body := global_position + Vector3.UP * 1.0
+	var rope := body - anchor
+	var dist := maxf(rope.length(), 0.01)
+	var n := rope / dist                         # 걸린 곳에서 몸 쪽 (줄 방향)
+	# 방향키: 줄에 수직인 방향으로만 민다 (앞뒤 = 흔들기, 옆 = 휘기)
 	var input := Input.get_vector("move_left", "move_right", "move_forward", "move_back") if controls_enabled else Vector2.ZERO
 	var push := transform.basis * Vector3(input.x, 0, input.y)
+	push -= n * push.dot(n)
 	velocity += push * SWING_STEER * delta
-	# 줄은 걸린 순간부터 점점 짧아진다 (처음엔 살살, 갈수록 빨리 감긴다)
+	# 줄 길이: 처음 잠깐 확 당기고(몸이 떠오르며 흔들림 시작), 그 뒤로는 아주 천천히 감긴다.
+	# 점프 키 = 빨리 감아 올라가기, 앉기 키 = 줄 풀기
+	var old_len := _swing_len
 	var reel := minf(SWING_REEL + SWING_REEL_ACCEL * sm.time, SWING_REEL_MAX)
-	_swing_len = maxf(_swing_len - reel * delta, SWING_MIN_LEN)
-	# 줄 길이 지키기: 다음 자리가 줄보다 멀면 바깥으로 나가는 빠르기를 없앤다
-	var body := global_position + Vector3.UP * 1.0
-	var nxt := body + velocity * delta
-	var to := nxt - anchor
-	var dist := to.length()
-	if dist > _swing_len:
-		var n := to / dist
+	if controls_enabled and Input.is_action_pressed("jump"):
+		reel = SWING_REEL_HOLD
+	elif controls_enabled and Input.is_action_pressed("crouch"):
+		reel = -SWING_PAY_OUT
+	if sm.time < SWING_TUG_T:
+		reel += _swing_tug / SWING_TUG_T
+	_swing_len = clampf(_swing_len - reel * delta, SWING_MIN_LEN, float(CharacterBuild.SKILLS.grapple.range))
+	# 팽팽한 줄: 바깥으로 나가는 빠르기만 없앤다 (도는 빠르기는 그대로 = 진자)
+	var taut := dist >= _swing_len - 0.05
+	if taut:
 		var out := velocity.dot(n)
 		if out > 0.0:
 			velocity -= n * out
-		velocity -= n * minf((dist - _swing_len) / delta * 0.5, 12.0)
+		# 줄이 짧아지면 각운동량을 지켜 도는 빠르기가 붙는다 (감을수록 휙 빨라진다)
+		if _swing_len < old_len:
+			var tang := velocity - n * velocity.dot(n)
+			velocity += tang * (minf(old_len / _swing_len, SWING_SPIN_MAX) - 1.0)
+		# 줄보다 멀면 끌어당긴다: 늘어난 만큼만 안쪽으로 (이미 그보다 빨리 들어오고 있으면 그대로 — 쌓여서 튕겨 나가지 않게)
+		if dist > _swing_len:
+			var want := -minf((dist - _swing_len) * 20.0, 20.0)
+			var vr := velocity.dot(n)
+			if vr > want:
+				velocity += n * (want - vr)
+	_swing_slack = move_toward(_swing_slack, clampf((_swing_len - dist) / maxf(_swing_len * 0.25, 0.5), 0.0, 1.0), delta * 6.0)
+	if _rope:
+		_rope.slack = _swing_slack
 	if velocity.length() > SWING_TOP_SPEED:
 		velocity = velocity.normalized() * SWING_TOP_SPEED
-	var above := body.y > anchor.y - 0.6
+	# 화면은 흔들리는 옆 방향으로 기운다 (_update_camera 가 _swing_roll 을 쓴다)
+	var side_v := (global_transform.basis.inverse() * velocity).x
+	_swing_roll = -clampf(side_v / 14.0, -1.0, 1.0) * deg_to_rad(9.0)
+	var above := body.y > anchor.y - 0.6 and velocity.y > 0.0
 	var landed := is_on_floor() and sm.time > 0.35
-	if _swing_len <= SWING_MIN_LEN + 0.01 and body.distance_to(anchor) < SWING_MIN_LEN + 0.6:
+	if _swing_len <= SWING_MIN_LEN + 0.01 and dist < SWING_MIN_LEN + 0.6:
 		# 다 감겼다: 걸린 곳 쪽으로 살짝 튀어 올라 그 위(다리·들보 위)로 올라설 수 있게 놓는다
 		var flat := Vector3(anchor.x - body.x, 0, anchor.z - body.z).normalized()
 		velocity = Vector3(velocity.x, 0, velocity.z) * 0.6 + flat * 3.0 + Vector3.UP * 6.0
 		_swing_release(false)
 	elif above or sm.time > SWING_MAX:
-		_swing_release(false)
+		_swing_release(false)   # 걸린 곳 높이를 넘어 휙 올라가면 그대로 놓고 날아간다
 	elif landed or (sm.time > 0.3 and get_real_velocity().length() < 1.0):
 		_swing = false
 		sm.go("free")
@@ -3037,8 +3094,10 @@ func _super_jump() -> void:
 
 
 func _grapple_exit() -> void:
+	_rope.slack = 0.0
 	_rope.release()
 	_swing = false
+	_swing_slack = 0.0
 	_orbit = false
 	_ground = false
 	if _hooking and is_instance_valid(_chain_fx):
