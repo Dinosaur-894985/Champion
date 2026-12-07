@@ -2289,7 +2289,7 @@ func _style_layer(delta: float, on_floor: bool, sprinting: bool, horiz: float, s
 	if free and on_floor and still > 0.97 and _flourish_t < 0.0 and weapon != "bow":
 		_still_t += delta
 		if _still_t > STILL_SHOW_AFTER:
-			_still_t = -randf_range(3.0, 6.0)
+			_still_t = -(3.0 + fposmod(_idle_t * 7.31, 3.0))   # 전역 난수는 쓰지 않는다 (AI 난수 순서 그대로)
 			_flourish_t = 0.0
 			_flourish_len = 1.1
 	elif _flourish_t < 0.0:

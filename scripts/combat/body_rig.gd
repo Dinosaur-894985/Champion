@@ -615,7 +615,8 @@ func _idle_show(delta: float, speed: float) -> Array:
 	_show_t += delta
 	if _show_t >= SHOW_LEN:
 		_show_t = -1.0
-		_still = -randf_range(3.0, 6.0)   # 다음은 조금 더 기다렸다가
+		# 다음은 조금 더 기다렸다가 (전역 난수는 쓰지 않는다: AI 판단 난수 순서가 바뀌지 않게)
+		_still = -(3.0 + fposmod(_t * 7.31, 3.0))
 		return []
 	var t := _show_t / SHOW_LEN
 	var env := smoothstep(0.0, 0.18, t) * (1.0 - smoothstep(0.78, 1.0, t))
