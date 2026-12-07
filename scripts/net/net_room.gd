@@ -11,6 +11,14 @@ extends Node
 ##
 ## 웹 버전은 브라우저의 WebRTC 를, Windows 버전은 webrtc-native 부품(webrtc/ 폴더, CI 가 받아 넣는다)을 쓴다.
 ## 소개 서버 주소는 server_url 로 바꿀 수 있다 (점검은 tests/signal_server.gd 를 쓴다).
+##
+## 빠른 대전 (quick): 서버 없이 모르는 사람끼리 만나게 한다.
+##   - 등급(Rank.band)마다 "자리" 이름이 SLOTS 개 있다 (champion1-q2-b1-s0 처럼).
+##     찾기 시작하면 내 등급의 비어 있는 첫 자리를 차지하고 기다린다 (소개 서버는 같은 이름을 둘에게 주지 않는다).
+##   - 기다리면서 나보다 "앞자리"(낮은 등급, 같은 등급의 앞 번호)에 있는 사람에게 "같이 하자"를 보낸다.
+##     앞자리 사람이 답하면(연결 정보) 그 사람이 방장, 나는 들어가는 쪽이 된다. 서로 동시에 묻는 일이 없어 꼬이지 않는다.
+##   - 처음엔 같은 등급끼리만, WIDEN_NEAR 초 뒤엔 바로 아래 등급까지, WIDEN_ALL 초 뒤엔 모두와 (사람이 적을 때도 만난다).
+##   - 직접 연결이 안 되는 상대는 잠시 피하고 계속 찾는다.
 
 signal status(text: String)
 ## 직접 연결을 만들기 시작했다: Net 이 바로 받아 게임 연결로 쓴다 (이어지면 Net 이 finish 를 부른다)
@@ -43,6 +51,28 @@ var _retries := 0
 var _wait_t := 0.0                # 들어가기: 방장 답을 기다린 시간
 const FIND_TIMEOUT := 15.0
 
+# 빠른 대전
+const SLOTS := 3                  # 등급마다 자리 수 (다 차면 이름 없는 자리에서 기다린다)
+const PROBE_EVERY := 2.5          # 앞자리에 "같이 하자"를 보내는 간격
+const WIDEN_NEAR := 6.0           # 이만큼 기다리면 바로 아래 등급까지
+const WIDEN_ALL := 15.0           # 이만큼 기다리면 모든 등급과
+const RECLAIM := 12.0             # 뒷자리에서 이만큼 기다렸으면 앞자리를 다시 차지해 본다
+const QUICK_CONNECT_TIMEOUT := 15.0
+const AVOID_SECONDS := 60.0       # 직접 연결이 안 된 상대는 이만큼 피한다
+
+var mode := "room"                # "room" 방 코드 / "quick" 빠른 대전
+var band := 0                     # 빠른 대전: 내 등급
+var search_time := 0.0            # 빠른 대전: 찾기 시작한 뒤 지난 시간 (화면에 보여 준다)
+var _slot := 0                    # 빠른 대전: 차지한 자리 번호 (SLOTS 이면 이름 없는 자리)
+var _slot_t := 0.0                # 지금 자리에서 기다린 시간
+var _probe_t := 0.0
+var _probing := {}                # 이번에 "같이 하자"를 보낸 자리 이름
+var _closed_tries := 0           # 자리 이름을 받지 못하고 닫힌 횟수 (계속되면 인터넷 문제)
+var _avoid := {}                  # 피할 상대 이름 -> 피하기 끝나는 search_time
+
+## 빠른 대전: 연결하다 실패해 다시 찾는다 (Net 은 만들어 둔 연결을 버린다)
+signal peer_dropped
+
 
 ## 이 실행본에서 인터넷 대결을 할 수 있나 (Windows 는 webrtc 부품이 있어야 한다)
 static func supported() -> bool:
@@ -68,6 +98,69 @@ func join(room_code: String) -> void:
 	_my_id = ID_PREFIX + "g" + _random(10).to_lower()
 	_open_ws()
 	status.emit("방 찾는 중")
+
+
+## 빠른 대전 찾기 시작 (my_band: Rank.band)
+func quick(my_band: int) -> void:
+	mode = "quick"
+	role = "host"
+	band = clampi(my_band, 0, Rank.BANDS.size() - 1)
+	_slot = 0
+	search_time = 0.0
+	_claim()
+	status.emit("상대를 찾는 중")
+
+
+static func slot_id(b: int, i: int) -> String:
+	return ID_PREFIX + "q%d-b%d-s%d" % [Net.PROTO, b, i]
+
+
+## 자리를 차지한다 (이미 누가 있으면 ID-TAKEN 이 와서 다음 자리로)
+func _claim() -> void:
+	_ws.close()
+	_slot_t = 0.0
+	_probe_t = 0.4
+	_probing.clear()
+	if _slot < SLOTS:
+		_my_id = slot_id(band, _slot)
+	else:
+		_my_id = ID_PREFIX + "q%d-x%s" % [Net.PROTO, _random(10).to_lower()]
+	_open_ws()
+
+
+## 내가 "같이 하자"를 보낼 앞자리들 (기다린 시간만큼 넓어진다)
+func quick_targets() -> Array:
+	var out := []
+	var low := band
+	if search_time >= WIDEN_ALL:
+		low = 0
+	elif search_time >= WIDEN_NEAR:
+		low = maxi(band - 1, 0)
+	for b in range(band, low - 1, -1):
+		for i in SLOTS:
+			if b < band or i < _slot:
+				out.append(slot_id(b, i))
+	return out
+
+
+func _quick_tick(delta: float) -> void:
+	search_time += delta
+	if not _ws_open or _remote != "":
+		return
+	_slot_t += delta
+	if _slot > 0 and _slot_t > RECLAIM:
+		_slot = 0   # 앞자리가 비었을 수 있다: 처음부터 다시 차지해 본다
+		_claim()
+		return
+	_probe_t -= delta
+	if _probe_t <= 0.0:
+		_probe_t = PROBE_EVERY
+		_probing.clear()
+		for id in quick_targets():
+			if float(_avoid.get(id, -1.0)) > search_time:
+				continue
+			_probing[id] = true
+			_send_to(id, "OFFER", {"k": "join", "v": Net.PROTO, "q": 1})
 
 
 static func clean_code(s: String) -> String:
@@ -105,9 +198,13 @@ func _fail(reason: String) -> void:
 
 
 func _send(type: String, payload: Dictionary) -> void:
-	if _ws.get_ready_state() != WebSocketPeer.STATE_OPEN:
+	_send_to(_remote, type, payload)
+
+
+func _send_to(dst: String, type: String, payload: Dictionary) -> void:
+	if _ws.get_ready_state() != WebSocketPeer.STATE_OPEN or dst == "":
 		return
-	_ws.send_text(JSON.stringify({"type": type, "src": _my_id, "dst": _remote, "payload": payload}))
+	_ws.send_text(JSON.stringify({"type": type, "src": _my_id, "dst": dst, "payload": payload}))
 
 
 func _process(delta: float) -> void:
@@ -128,7 +225,28 @@ func _process(delta: float) -> void:
 				if _done:
 					return
 	elif st == WebSocketPeer.STATE_CLOSED and not _done:
+		# 닫히기 직전에 온 소식(ID-TAKEN 등)을 먼저 읽는다: 그걸 보고 새로 붙었으면 실패가 아니다
+		var old := _ws
+		while old.get_available_packet_count() > 0 and old == _ws and not _done:
+			var v2 = JSON.parse_string(old.get_packet().get_string_from_utf8())
+			if v2 is Dictionary:
+				_on_signal(v2)
+		if old != _ws or _done:
+			return
+		if mode == "quick" and not _ws_open and _closed_tries < SLOTS + 2:
+			# 자리 이름을 받기 전에 닫혔다: 그 자리를 누가 쓰고 있다는 뜻 (ID-TAKEN 이 못 오고 닫히기도 한다)
+			_closed_tries += 1
+			_slot += 1
+			_claim()
+			return
 		_fail("소개 서버와 연결이 끊겼어요 (인터넷 연결을 확인해 주세요)")
+		return
+	if mode == "quick":
+		_quick_tick(delta)
+		if _since_meet >= 0.0:
+			_since_meet += delta
+			if _since_meet > QUICK_CONNECT_TIMEOUT:
+				_give_up_peer()   # 직접 연결이 안 됐다: 그 상대는 잠시 피하고 계속 찾는다
 		return
 	if role == "guest" and _ws_open and _rtc == null:
 		_wait_t += delta
@@ -150,14 +268,20 @@ func _on_signal(m: Dictionary) -> void:
 	match type:
 		"OPEN":
 			_ws_open = true
-			if role == "host":
+			_closed_tries = 0
+			if mode == "quick":
+				status.emit("상대를 찾는 중")
+			elif role == "host":
 				status.emit("친구를 기다리는 중")
 			else:
 				_remote = ID_PREFIX + code
 				_send("OFFER", {"k": "join", "v": Net.PROTO})
 				status.emit("방장에게 연결하는 중")
 		"ID-TAKEN":
-			if role == "host" and _retries < 3:
+			if mode == "quick":
+				_slot += 1   # 이 자리엔 누가 기다리고 있다: 다음 자리에서 기다리며 그 사람에게 묻는다
+				_claim()
+			elif role == "host" and _retries < 3:
 				_retries += 1   # 같은 코드가 이미 쓰이고 있다: 다른 코드로
 				_ws.close()
 				code = _random(CODE_LEN)
@@ -168,16 +292,22 @@ func _on_signal(m: Dictionary) -> void:
 		"ERROR":
 			_fail("소개 서버 오류: %s" % str(payload.get("msg", "")))
 		"EXPIRE":
-			if role == "guest" and _rtc == null:
+			if mode == "quick":
+				pass   # 빈 자리에 물었다: 괜찮다
+			elif role == "guest" and _rtc == null:
 				_fail("방을 찾지 못했어요. 코드를 확인해 주세요")
 		"LEAVE":
 			if src == _remote and _remote != "":
-				if role == "host":
+				if mode == "quick":
+					_give_up_peer()
+				elif role == "host":
 					_reset_guest()   # 들어오던 사람이 나갔다: 계속 기다린다
 				else:
 					_fail("방장이 방을 닫았어요")
 		"OFFER":
-			if role == "host" and str(payload.get("k", "")) == "join":
+			if mode == "quick":
+				_quick_offer(src, payload)
+			elif role == "host" and str(payload.get("k", "")) == "join":
 				_on_join(src, payload)
 			elif role == "guest" and src == _remote:
 				match str(payload.get("k", "")):
@@ -193,6 +323,42 @@ func _on_signal(m: Dictionary) -> void:
 		"CANDIDATE":
 			if src == _remote and _conn:
 				_conn.add_ice_candidate(str(payload.get("mid", "")), int(payload.get("index", 0)), str(payload.get("name", "")))
+
+
+## 빠른 대전 소개 메시지
+func _quick_offer(src: String, payload: Dictionary) -> void:
+	match str(payload.get("k", "")):
+		"join":
+			# 뒷자리 사람이 같이 하자고 한다: 내가 방장
+			if _remote != "" or float(_avoid.get(src, -1.0)) > search_time \
+					or int(payload.get("v", 0)) != Net.PROTO or int(payload.get("q", 0)) != 1:
+				_send_to(src, "OFFER", {"k": "full"})
+				return
+			role = "host"
+			_remote = src
+			status.emit("상대를 찾았어요! 연결하는 중")
+			if _make_conn(1):
+				_conn.create_offer()
+		"sdp":
+			# 앞자리 사람이 받아 줬다: 내가 들어가는 쪽
+			if _remote == "" and _probing.has(src):
+				role = "guest"
+				_remote = src
+				status.emit("상대를 찾았어요! 연결하는 중")
+				_guest_offer(str(payload.get("sdp", "")))
+			elif src != _remote:
+				_send_to(src, "OFFER", {"k": "bye"})   # 이미 다른 사람과 잇는 중
+		"bye":
+			if src == _remote:
+				_reset_guest()
+
+
+## 빠른 대전: 지금 잇던 상대를 버리고 다시 찾는다
+func _give_up_peer() -> void:
+	if _remote != "":
+		_avoid[_remote] = search_time + AVOID_SECONDS
+		_send("OFFER", {"k": "bye"})
+	_reset_guest()
 
 
 func _on_join(src: String, payload: Dictionary) -> void:
@@ -257,10 +423,16 @@ func _reset_guest() -> void:
 	_remote = ""
 	_since_meet = -1.0
 	if _rtc:
+		peer_dropped.emit()   # Net 이 먼저 놓게 한다 (닫힌 연결 때문에 "끊겼다"로 오해하지 않게)
 		_rtc.close()
 	_rtc = null
 	_conn = null
-	status.emit("친구를 기다리는 중")
+	if mode == "quick":
+		role = "host"
+		_probe_t = 0.5
+		status.emit("상대를 찾는 중")
+	else:
+		status.emit("친구를 기다리는 중")
 
 
 ## 그만두기 (취소). 연결은 Net 이 닫는다.

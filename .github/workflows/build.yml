@@ -154,6 +154,16 @@ jobs:
           grep -q "LAGTEST => OK" lag.log
           VIA=enet SIM="lag=200 jitter=50 loss=0.05" sh tools/net_test.sh
 
+      - name: "자동 점검 (빠른 대전: 실력 점수, 찾는 범위 넓히기, 네 명 자리 다툼, 두 게임 한 경기)"
+        run: |
+          godot --headless -s res://tests/rank_test.gd 2>&1 | tee rank.log
+          grep -q "RANK => OK" rank.log
+          godot --headless -s res://tests/signal_server.gd -- port=9131 seconds=90 > crowd_signal.log 2>&1 &
+          sleep 2
+          godot --headless -s res://tests/quick_crowd_test.gd -- signal=ws://127.0.0.1:9131/peerjs 2>&1 | tee crowd.log
+          grep -q "CROWD paired=4/4" crowd.log
+          VIA=quick sh tools/net_test.sh
+
       - name: Windows 실행 파일 만들기
         run: |
           mkdir -p build/windows

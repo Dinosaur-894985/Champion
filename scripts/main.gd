@@ -78,8 +78,15 @@ var _cine_from := Vector3.ZERO
 var _cine_to := Vector3.ZERO
 
 
+## 빠른 대전 경기인가 (실력 점수가 걸렸다), 상대 점수. 연결이 끊겨도 기억하도록 장면에 따로 둔다
+var _ranked := false
+var _their_rating := 0
+static var _pending_checked := false
+
+
 func _ready() -> void:
 	Net.link().disconnected.connect(_on_net_failed)
+	Net.link().match_found.connect(_on_match_found)
 	Engine.time_scale = 1.0
 	_setup_inputs()
 	var theme := arena_theme()
@@ -133,6 +140,7 @@ func _ready() -> void:
 	Audio.ambience("" if first_launch else ("sky" if theme == "train" else theme))
 	if first_launch:
 		hud.show_menu("start")
+		_settle_rank_pending()
 		if reopen_menu != "":
 			hud.show_menu(reopen_menu)
 			reopen_menu = ""
@@ -436,6 +444,10 @@ func _setup_online() -> void:
 		else:
 			stats.combo = maxi(stats.combo, player._combo_step))
 	player.controls_enabled = false
+	_ranked = net.ranked
+	_their_rating = net.remote_rating
+	if _ranked:
+		Rank.set_pending(_their_rating)   # 도중에 게임을 끄면 진 것으로 (Rank 도망 막기)
 	# 누가 이겼는지는 방장이 정한다 (NetMatch): 쓰러짐 신호를 여기서 바로 잇지 않는다
 	net_match = NetMatch.new()
 	net_match.name = "NetMatch"
@@ -455,7 +467,16 @@ func start_online_round() -> void:
 ## 온라인: 연결이 끊겼다 → 알리고 처음 화면으로
 func on_online_lost(reason: String) -> void:
 	hud.show_big("연결 끊김", Color(1.0, 0.5, 0.4), 1.2)
-	hud.show_big_sub(reason, Color(1, 1, 1, 0.95), 1.6)
+	var sub := reason
+	if _ranked and not (round_over and _match_over):
+		if reason == "상대가 나갔어요":
+			var r := Rank.record(true, _their_rating)   # 상대가 스스로 나갔다: 내가 이긴 것
+			sub += "  ·  이긴 것으로 쳐요 (점수 %+d)" % r.delta
+		else:
+			Rank.clear_pending()   # 인터넷이 끊겼다: 누구 탓인지 모르니 점수는 그대로
+			sub += "  ·  점수는 그대로예요"
+		_ranked = false
+	hud.show_big_sub(sub, Color(1, 1, 1, 0.95), 1.6)
 	if player:
 		player.controls_enabled = false
 	if duelist:
@@ -739,6 +760,9 @@ func _on_round_end(player_won: bool) -> void:
 			rec = Records.add_result(player.weapon, ai_difficulty(), player_won, match_time,
 					-1 if test_player_build else CharacterBuild.active_slot(), player.build.skills, duelists.size())
 		hud.result = {"stats": match_stats.duplicate(), "time": match_time, "record": rec}
+		if _ranked and Net.online:
+			hud.result.rank = Rank.record(player_won, _their_rating)   # 빠른 대전 점수
+			_ranked = false
 		Audio.music("", 0.8)
 	Audio.ui("ko")
 	_cine_won = player_won
@@ -921,6 +945,14 @@ func _on_menu_choice(choice: String) -> void:
 			if tutorial:
 				tutorial.skip()
 		"home":
+			if Net.online and _ranked and not (round_over and _match_over):
+				Rank.record(false, _their_rating)   # 빠른 대전 도중에 스스로 나갔다: 진 것
+				_ranked = false
+			elif not Net.online and Net.link().in_quick():
+				# AI와 연습하며 상대를 찾던 중: 찾기는 그대로 두고 찾는 화면으로
+				reopen_menu = "online_search"
+				restart("")
+				return
 			if Net.online or Net.link().in_room():
 				Net.link().close()   # 온라인 대결을 그만두고 나간다
 				restart("")
@@ -971,14 +1003,60 @@ func _online_choice(choice: String) -> void:
 			hud.show_event("방 코드 %d자리를 넣어 주세요" % NetRoom.CODE_LEN, Color(1.0, 0.75, 0.45))
 			return
 		net.join_room(player.build, code)
+	elif choice == "online_quick":
+		# 빠른 대전: 경기장은 랜덤, 3판 2선승, 라운드마다 구조물이 바뀐다 (누가 방장이 되든 같은 규칙)
+		if not NetRoom.supported():
+			hud.show_event("이 버전에는 온라인 연결 부품이 없어요", Color(1.0, 0.75, 0.45))
+			return
+		var quick_settings := {"map": Arena.MAP_ORDER.pick_random(), "wins": QUICK_WINS, "mix": randi_range(1, 999999)}
+		net.quick_match(player.build, quick_settings, Rank.rating())
+		hud.show_menu("online_search")
+	elif choice == "online_practice":
+		# 기다리는 동안 AI와 연습: 찾기는 계속한다. 찾으면 Net 이 경기로 데려간다
+		current_opponent = null
+		current_squad = []
+		restart("duel")
 	elif choice == "online_cancel":
 		net.close()
 		hud.show_menu("online")
 
 
+## 빠른 대전은 늘 3판 2선승
+const QUICK_WINS := 2
+
+
+## 빠른 대전 상대를 찾았다: AI와 연습 중이었으면 멈추고 알린다 (잠시 뒤 Net 이 경기를 시작한다)
+func _on_match_found() -> void:
+	if not is_inside_tree() or hud == null:
+		return
+	if player:
+		player.controls_enabled = false
+	if duelist:
+		duelist.active = false
+	for d in duelists:
+		if is_instance_valid(d):
+			d.active = false
+	hud.hide_menu()
+	hud.show_big("상대를 찾았어요!", UiStyle.GOLD, 1.4)
+	var net := Net.link()
+	var who := net.remote_nick if net.remote_nick != "" else (net.remote_build.name if net.remote_build else "상대")
+	hud.show_big_sub("%s  ·  %s %d점" % [who, Rank.band_name(net.remote_rating), net.remote_rating], Color(1, 1, 1, 0.95), 1.4)
+	Audio.ui("ui_confirm")
+
+
+## 지난번 빠른 대전 도중에 게임이 꺼졌으면 진 것으로 넣고 알린다 (켤 때 한 번)
+func _settle_rank_pending() -> void:
+	if _pending_checked:
+		return
+	_pending_checked = true
+	var r := Rank.settle_pending()
+	if not r.is_empty():
+		hud.show_event("지난 빠른 대전을 끝까지 하지 않아 진 것으로 쳤어요 (점수 %+d)" % r.delta, Color(1.0, 0.75, 0.45))
+
+
 ## 방을 만들거나 찾다가 실패했다 (기다리는 화면이면 친구와 대결 화면으로 돌아가 까닭을 보여 준다)
 func _on_net_failed(_reason: String) -> void:
-	if hud and hud.menu_kind() == "online_wait":
+	if hud and hud.menu_kind() in ["online_wait", "online_search"]:
 		hud.show_menu("online")
 
 
