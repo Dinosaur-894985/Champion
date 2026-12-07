@@ -57,13 +57,15 @@ static func cast_fx(owner: Node3D, effect: String, rig: Node3D = null) -> void:
 static var _hit_at := {}
 
 ## 필살기가 몸에 맞은 순간: 무기 색 빛 구가 터진다 (센 한 방일수록 크고, 10 넘으면 둘레가 번쩍).
-## 여러 번 잘게 때리는 필살기(소용돌이·회전)가 화면을 덮지 않게 한 몸에 0.12초에 한 번만.
+## 여러 번 잘게 때리는 필살기(소용돌이·회전)가 화면을 덮지 않게 한 몸에 7프레임(약 0.12초)에 한 번만.
 static func impact_fx(owner: Node3D, body: Node3D, info: Dictionary, effect: String) -> void:
 	if body == null or not is_instance_valid(body) or not body.is_inside_tree():
 		return
-	var now := Time.get_ticks_msec()
+	# 벽시계(ms)가 아니라 프레임 수로 센다: 터짐 효과의 불티(CPUParticles)는 전역 난수를 쓰므로,
+	# 컴퓨터 빠르기에 따라 효과가 나고 안 나면 AI 판단 난수가 밀려 점검 결과가 달라진다
+	var now := Engine.get_physics_frames()
 	var id := body.get_instance_id()
-	if now - int(_hit_at.get(id, -100000)) < 120:
+	if now - int(_hit_at.get(id, -100000)) < 7:
 		return
 	_hit_at[id] = now
 	if _hit_at.size() > 64:
