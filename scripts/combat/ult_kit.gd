@@ -27,6 +27,56 @@ const C_LEAP := Color(1.0, 0.82, 0.45)
 const C_GUN := Color(1.0, 0.85, 0.4)
 
 
+const C_BOLT := Color(0.72, 0.6, 1.0)
+const ULT_COLORS := {"vow": C_VOW, "colossus": C_GIANT, "dance": C_SHADOW, "javelin": C_SPEAR, "spinwall": C_STAFF,
+		"orbit": C_BLADE, "meteor": C_FIST, "vortex": C_CHAIN, "snipe": C_SNIPE, "leap": C_LEAP, "gundance": C_GUN,
+		"bolt": C_BOLT}
+
+
+static func color_of(effect: String) -> Color:
+	return ULT_COLORS.get(effect, Color(1.0, 0.85, 0.5))
+
+
+# ---------------- 2026-12-07 모든 필살기 공통 연출 ----------------
+
+## 발동: 발밑에 무기 색 마법진이 펼쳐지며 돌고, 빛기둥이 솟고, 둘레가 잠깐 밝아진다. rig 가 있으면 몸도 번쩍.
+static func cast_fx(owner: Node3D, effect: String, rig: Node3D = null) -> void:
+	if owner == null or not owner.is_inside_tree():
+		return
+	var world := owner.get_parent()
+	var c := color_of(effect)
+	var p := owner.global_position
+	SkillFx.sigil(world, p, c, 2.1, 1.1, 0, owner)
+	SkillFx.pillar(world, p, c, 4.5, 0.9, 0.55)
+	SkillFx.flash_light(world, p + Vector3.UP * 1.5, c, 3.0, 7.0, 0.4)
+	Fx.sparks(world, p + Vector3.UP * 0.2, Vector3.UP, 24, c.lerp(Color.WHITE, 0.3))
+	if rig != null:
+		SkillFx.body_ghost(world, rig, c, 0.4, 1.3, 1.0, 1.0, 0.3, 0.15)
+
+
+static var _hit_at := {}
+
+## 필살기가 몸에 맞은 순간: 무기 색 빛 구가 터진다 (센 한 방일수록 크고, 10 넘으면 둘레가 번쩍).
+## 여러 번 잘게 때리는 필살기(소용돌이·회전)가 화면을 덮지 않게 한 몸에 7프레임(약 0.12초)에 한 번만.
+static func impact_fx(owner: Node3D, body: Node3D, info: Dictionary, effect: String) -> void:
+	if body == null or not is_instance_valid(body) or not body.is_inside_tree():
+		return
+	# 벽시계(ms)가 아니라 프레임 수로 센다: 터짐 효과의 불티(CPUParticles)는 전역 난수를 쓰므로,
+	# 컴퓨터 빠르기에 따라 효과가 나고 안 나면 AI 판단 난수가 밀려 점검 결과가 달라진다
+	var now := Engine.get_physics_frames()
+	var id := body.get_instance_id()
+	if now - int(_hit_at.get(id, -100000)) < 7:
+		return
+	_hit_at[id] = now
+	if _hit_at.size() > 64:
+		_hit_at.clear()
+	var dmg := float(info.get("damage", 5))
+	var size := clampf(dmg / 18.0, 0.45, 1.7)
+	var sc = body.get("size")
+	var h := 1.2 * (float(sc) if sc is float else 1.0)
+	SkillFx.burst(body.get_parent(), body.global_position + Vector3.UP * h, color_of(effect), size, dmg >= 10.0)
+
+
 # ---------------- 상대 찾기, 때리기 ----------------
 
 ## owner 가 때릴 수 있는 상대들 (가까운 순). AI 는 자기 상대 하나, 플레이어는 둘레의 모든 결투사·허수아비.
@@ -36,12 +86,12 @@ static func foes(owner: Node3D, max_range := 999.0) -> Array:
 		return out
 	var t = owner.get("target")
 	if t is Node3D:
-		if is_instance_valid(t) and not bool(t.get("dead")) and (t as Node3D).global_position.distance_to(owner.global_position) <= max_range:
+		if is_instance_valid(t) and t.get("dead") != true and (t as Node3D).global_position.distance_to(owner.global_position) <= max_range:
 			out.append(t)
 		return out
 	for n in owner.get_tree().get_nodes_in_group("grabbable"):
 		var b := n as Node3D
-		if b == null or b == owner or bool(b.get("dead")) or b.get("down") == true:
+		if b == null or b == owner or b.get("dead") == true or b.get("down") == true:
 			continue
 		if b.global_position.distance_to(owner.global_position) <= max_range:
 			out.append(b)
@@ -269,6 +319,8 @@ static func ground_slash(world: Node, from: Vector3, fwd: Vector3, length: float
 	tw2.tween_property(wall, "scale", Vector3(length, 0.05, 1), life * 0.8).set_ease(Tween.EASE_IN)
 	tw2.parallel().tween_property(m2, "albedo_color:a", 0.0, life * 0.8)
 	tw2.tween_callback(wall.queue_free)
+	SkillFx.flash_light(world, from + fwd * length * 0.4 + Vector3.UP * 1.2, color, 3.5, length * 0.8, 0.35)
+	SkillFx.burst(world, from + fwd * 0.4 + Vector3.UP * 0.6, color, 1.1, false)
 	var steps := int(clampf(length / 1.4, 2, 9))
 	for i in steps:
 		var p := from + fwd * (length * (float(i) + 0.5) / float(steps)) + Vector3.UP * 0.1
@@ -288,6 +340,7 @@ static func cross_slash(world: Node, at: Vector3, face: Vector3, color := C_VOW)
 		SkillFx.beam(world, a, b, color, 0.12, 0.35)
 		SkillFx.beam(world, a, b, Color.WHITE, 0.05, 0.25)
 	SkillFx.ring(world, at, color, 1.6, 0.3, face)
+	SkillFx.burst(world, at, color, 1.2)
 
 
 ## 빙빙 도는 빛 원판 (봉 '회전 방벽'). 앞 = -Z 를 보는 원판
@@ -733,6 +786,8 @@ static func snipe_beam(world: Node, a: Vector3, b: Vector3, power: float) -> voi
 	SkillFx.beam(world, a, b, C_SNIPE, 0.16 + 0.14 * power, 0.45)
 	SkillFx.beam(world, a, b, Color.WHITE, 0.05 + 0.04 * power, 0.3)
 	SkillFx.ring(world, a, C_SNIPE, 0.9 + power, 0.3, (b - a).normalized())
+	SkillFx.flash_light(world, a, C_SNIPE, 3.0 + power * 2.0, 6.0, 0.3)
+	SkillFx.burst(world, b, C_SNIPE, 0.6 + power * 0.6, false)
 
 
 ## 총알 자국 (권총 '총잡이의 춤')

@@ -66,8 +66,8 @@ const SKILLS := {
 	},
 	"time_slow": {
 		"name": "시간 감속", "cost": 3, "active": true, "cooldown": 16.0, "stamina": 10.0,
-		"duration": 3.0, "slow": 0.42, "range": 16.0,
-		"desc": "3초 동안 주변 시간이 느려진다. 상대의 움직임·공격·날아오는 것이 느려진다",
+		"duration": 3.0, "slow": 0.42, "range": 16.0, "area": 7.0,
+		"desc": "3초 동안 주변 시간이 느려진다. 둘레의 모든 상대의 움직임·공격·날아오는 것이 느려지고, 그 자리에 남은 감속 구역에 들어와도 느려진다",
 	},
 	"reflect": {
 		"name": "반사 방벽", "cost": 2, "active": true, "cooldown": 8.0, "stamina": 12.0,

@@ -205,10 +205,13 @@ func _time_slow(p: Player, ai: Duelist) -> void:
 	if _f == 14:
 		_v.flown = (_v.pr as Projectile).global_position.distance_to(_v.pr0) if is_instance_valid(_v.pr) else -1.0
 	if _f == 200:
+		# 감속 구역(7m) 안에 서 있으면 3초가 지나도 구역이 남아 있는 동안 계속 느리다
+		_v.in_field = ai.skills.slowed()
+	if _f == 270:
 		var after := ai.skills.speed_mult()
 		# 10 프레임(1/6초) 동안 30m/s 면 5m, 42% 느리면 약 2.9m
-		_check("time_slow", _v.used and _v.sp < 0.62 and _v.atk > 1.6 and absf(after - 1.0) < 0.01 and _v.flown > 1.5 and _v.flown < 3.8,
-				"used=%s speed=%.2f attack_time=%.2f after3s=%.2f arrow_10f=%.2fm" % [_v.used, _v.sp, _v.atk, after, _v.flown])
+		_check("time_slow", _v.used and _v.sp < 0.62 and _v.atk > 1.6 and absf(after - 1.0) < 0.01 and _v.flown > 1.5 and _v.flown < 3.8 and _v.in_field,
+				"used=%s speed=%.2f attack_time=%.2f in_field=%s after=%.2f arrow_10f=%.2fm" % [_v.used, _v.sp, _v.atk, _v.in_field, after, _v.flown])
 		_next()
 
 

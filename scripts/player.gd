@@ -1936,6 +1936,7 @@ func _resolve_attack(info: Dictionary, attacker: Node3D) -> String:
 		Fx.sparks(get_parent(), _blade_tip.global_position, to_attacker.normalized(), 24, Color(1.0, 0.85, 0.4))
 		combat_event.emit("철벽!", Color(1.0, 0.85, 0.4))
 		_shake = 0.3
+		_iron_flash = 1.0
 		return "blocked"
 	if blocking and in_front and info.guard != "unblockable" and not AttackDir.blocks(guard_dir, info.get("dir", "")):
 		# 막기 방향이 틀렸다: 반만 막는다 (피해 절반, 큰 공격이면 살짝 움찔)
@@ -2384,8 +2385,8 @@ func use_skill(skill: String) -> bool:
 			skills.use(skill)
 			_do_decoy()
 		"time_slow":
-			if not _opponent_near(float(CharacterBuild.SKILLS.time_slow.range)):
-				combat_event.emit("상대가 너무 멀다", Color(0.8, 0.8, 0.8))
+			if _skill_foes(float(CharacterBuild.SKILLS.time_slow.range)).is_empty():
+				combat_event.emit("주변에 상대가 없다", Color(0.8, 0.8, 0.8))
 				return false
 			skills.use(skill)
 			_do_time_slow()
@@ -2398,13 +2399,16 @@ func use_skill(skill: String) -> bool:
 		"rewind":
 			_do_rewind()
 		"mark":
-			if not _can_mark():
+			var foe := _mark_target()
+			if foe == null:
 				combat_event.emit("표식을 붙일 상대가 안 보인다", Color(0.8, 0.8, 0.8))
 				return false
 			skills.use(skill)
-			opponent.skills.set_mark(float(CharacterBuild.SKILLS.mark.duration))
+			(foe.get("skills") as SkillKit).set_mark(float(CharacterBuild.SKILLS.mark.duration))
 			combat_event.emit("표식!", SkillFx.C_MARK)
-			Fx.sparks(get_parent(), opponent.global_position + Vector3.UP * 2.1, Vector3.UP, 18, SkillFx.C_MARK)
+			var head := foe.global_position + Vector3.UP * 2.1 * _body_scale(foe)
+			Fx.sparks(get_parent(), head, Vector3.UP, 18, SkillFx.C_MARK)
+			SkillFx.beam(get_parent(), _rope_hand(), head, SkillFx.C_MARK, 0.06, 0.3)
 			_play("mark")
 			_fp_cast(0.35)
 		"sprint":
@@ -2421,6 +2425,8 @@ func use_skill(skill: String) -> bool:
 var decoy: Decoy                   # 내가 남긴 분신 (AI 가 노린다)
 var _barrier: MeshInstance3D       # 반사 방벽 (화면 앞)
 var _barrier_flash := 0.0
+var _iron_shield: MeshInstance3D   # 철벽: 눈앞의 금빛 육각 방패
+var _iron_flash := 0.0
 var _sprint_fx := 0.0
 var rewind_run: RewindRun = null   # 되감는 중
 var _rw_weapon: LooseWeapon = null # 되감는 동안 손에서 떨어져 끌려오는 무기
@@ -2428,6 +2434,7 @@ var _rw_spin := 0.0
 var _screen: ColorRect             # 1인칭 화면 효과 (skill_screen.gdshader)
 var _scr := {"rewind": 0.0, "slow": 0.0, "mark": 0.0, "cloak": 0.0, "sprint": 0.0, "blink": 0.0, "haste": 0.0, "iron": 0.0}
 var _scr_pulse := 0.0              # 질풍: 잠깐 가장자리가 번진다
+var _slow_cast_pulse := 0.0        # 시간 감속을 걸었다: 잠깐 푸르게
 var _was_barrier := false
 var _cast_node: Node3D             # 1인칭 스킬 손동작: 왼손이 쥘 자리
 var _cast_t := 0.0
@@ -2438,6 +2445,8 @@ var _cast_kind := ""
 
 func _build_skill_fx() -> void:
 	_barrier = SkillFx.make_barrier(camera, Vector3(0, -0.12, -0.95), 1.25)
+	_iron_shield = SkillFx.make_barrier(camera, Vector3(0, -0.1, -1.1), 1.05)
+	(_iron_shield.material_override as ShaderMaterial).set_shader_parameter("tint", SkillFx.C_IRON)
 	_screen = SkillFx.make_screen(self)
 	_cast_node = Node3D.new()
 	_cast_node.top_level = true
@@ -2458,6 +2467,13 @@ func _skill_fx_tick(delta: float) -> void:
 		Fx.sparks(get_parent(), _barrier.global_position, -camera.global_transform.basis.z, 22, Color(0.55, 0.9, 1.0))
 	_was_barrier = bar
 	SkillFx.set_barrier(_barrier, bar, skills.barrier_t / bt, _barrier_flash)
+	_iron_flash = maxf(_iron_flash - delta * 5.0, 0.0)
+	var iron := sm.state == "iron" and not dead
+	# 화면 테두리(금빛)가 이미 감싸므로 눈앞 육각 방패는 펼쳐질 때와 막는 순간에만 번쩍인다 (밝은 경기장에서 화면을 덮지 않게)
+	var shield := iron and _iron_flash > 0.03
+	SkillFx.set_barrier(_iron_shield, shield, 0.0, _iron_flash)
+	if shield:
+		(_iron_shield.material_override as ShaderMaterial).set_shader_parameter("strength", _iron_flash * 0.5)
 	_screen_tick(delta)
 	# 질주 모드: 무기가 금빛으로 달아오른다
 	var want := 1.0 if skills.sprint_on else 0.0
@@ -2470,16 +2486,48 @@ func _skill_fx_tick(delta: float) -> void:
 
 ## 상대가 이 거리 안에 있나
 func _opponent_near(dist: float) -> bool:
-	return opponent != null and is_instance_valid(opponent) and not bool(opponent.get("dead")) \
+	return opponent != null and is_instance_valid(opponent) and opponent.get("dead") != true \
 			and opponent.global_position.distance_to(global_position) <= dist
 
 
-## 표식: 화면 가운데 근처에 보이는 상대 (벽 뒤라도 된다)
+## 스킬이 걸 수 있는 둘레 상대들 (결투사·대련 상대·허수아비: 스킬 상태(SkillKit)가 있는 몸), 가까운 순
+func _skill_foes(max_range: float) -> Array:
+	var out := []
+	for b in UltKit.foes(self, max_range):
+		if b.get("skills") is SkillKit:
+			out.append(b)
+	return out
+
+
+## 표식을 붙일 상대: 화면 가운데에 가장 가까운 상대 (벽 뒤라도 된다). 조준점에서 MARK_CONE 안이면 되고,
+## 가까운 상대는 조금 더 넓게 봐 준다. 없으면 null. (2026-12-07: 예전엔 대결 상대 한 명만 봐서
+## 연습장 허수아비·대련 상대, 1대2·1대3 의 다른 상대에겐 걸리지 않았다)
+const MARK_CONE := 0.78
+
+func _mark_target() -> Node3D:
+	var look := -camera.global_transform.basis.z
+	var best: Node3D = null
+	var best_s := -INF
+	for b in _skill_foes(float(CharacterBuild.SKILLS.mark.range)):
+		var to: Vector3 = (b as Node3D).global_position + Vector3.UP * 1.1 * _body_scale(b) - camera.global_position
+		var d := look.dot(to.normalized())
+		var cone := MARK_CONE - clampf((6.0 - to.length()) * 0.04, 0.0, 0.18)
+		if d < cone:
+			continue
+		var sc := d * 4.0 - to.length() * 0.02
+		if sc > best_s:
+			best_s = sc
+			best = b
+	return best
+
+
 func _can_mark() -> bool:
-	if not _opponent_near(float(CharacterBuild.SKILLS.mark.range)) or opponent.get("skills") == null:
-		return false
-	var to := (opponent.global_position + Vector3.UP * 1.1 - camera.global_position).normalized()
-	return to.dot(-camera.global_transform.basis.z) > 0.82
+	return _mark_target() != null
+
+
+static func _body_scale(b: Node) -> float:
+	var v = b.get("size")
+	return float(v) if v is float else 1.0
 
 
 ## 분신: 제자리에 가짜 몸을 남기고 투명해진 채 누르는 방향으로 살짝 빠진다
@@ -2509,13 +2557,14 @@ func decoy_trapped(_t: float) -> void:
 	_react("parried", Vector3.ZERO)
 
 
+## 시간 감속: 둘레(range) 의 모든 상대를 느리게 하고, 이 자리에 감속 구역(area)을 남긴다 (TimeField)
 func _do_time_slow() -> void:
 	var d: Dictionary = CharacterBuild.SKILLS.time_slow
-	if opponent.get("skills") != null:
-		opponent.skills.apply_slow(float(d.slow), float(d.duration), "time")
-	combat_event.emit("시간 감속!", SkillFx.C_SLOW)
+	var n := TimeField.cast(get_parent(), self, global_position, float(d.range), float(d.get("area", 7.0)),
+			float(d.duration), float(d.slow), true)
+	combat_event.emit("시간 감속!" + ("  %d명" % n if n > 1 else ""), SkillFx.C_SLOW)
+	_slow_cast_pulse = 1.0
 	Fx.sparks(get_parent(), global_position + Vector3.UP, Vector3.UP, 30, SkillFx.C_SLOW)
-	SkillFx.wave(get_parent(), global_position + Vector3.UP, SkillFx.C_SLOW, 7.0, 0.7)
 	_play("time_slow")
 	_fp_cast(0.45)
 	camera.fov -= 6.0
@@ -2615,6 +2664,9 @@ func _screen_tick(delta: float) -> void:
 	_scr.blink = maxf(float(_scr.blink) - delta * 3.5, 0.0)
 	var vals := _scr.duplicate()
 	vals.haste = maxf(float(vals.haste), _scr_pulse)
+	# 시간 감속을 건 쪽: 잠깐 화면이 푸르게 가라앉았다가 돌아온다 (구역이 펼쳐지는 느낌)
+	_slow_cast_pulse = maxf(_slow_cast_pulse - delta * 1.6, 0.0)
+	vals.slow = maxf(float(vals.slow), _slow_cast_pulse * 0.55)
 	vals.spin = _rw_spin
 	SkillFx.set_screen(_screen, vals)
 	_cast_tick(delta)
@@ -3156,6 +3208,14 @@ func _iron_enter(_d: Dictionary) -> void:
 	_blade_mat.emission_energy_multiplier = 1.6
 	combat_event.emit("철벽!", Color(1.0, 0.85, 0.4))
 	_play("iron")
+	# 발밑 육각 고리 + 눈앞 금빛 육각 방패가 '쾅' 하고 펼쳐진다
+	SkillFx.sigil(get_parent(), global_position, SkillFx.C_IRON, 1.5,
+			float(CharacterBuild.SKILLS.iron_guard.duration) + 0.2, 1, self)
+	SkillFx.flash_light(get_parent(), global_position + Vector3.UP * 1.2, SkillFx.C_IRON, 2.0, 4.0, 0.3)
+	_iron_flash = 1.0
+	_iron_shield.scale = Vector3(0.3, 0.3, 1)
+	_iron_shield.create_tween().tween_property(_iron_shield, "scale", Vector3.ONE, 0.14).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	_shake = maxf(_shake, 0.2)
 
 
 func _iron_update(_delta: float) -> void:
@@ -3739,6 +3799,7 @@ func _ult_info(dmg: float, extra := {}) -> Dictionary:
 func _ult_landed(r: String, body: Node3D, info: Dictionary) -> void:
 	if UltKit.landed(r) and is_instance_valid(body):
 		Fx.impact(get_parent(), body.global_position + Vector3(0, 1.2, 0), Vector3.UP, Color(0.75, 0.1, 0.08), 12)
+		UltKit.impact_fx(self, body, info, str(_sp.get("effect", "")))
 		if str(info.get("react", "")) == "stagger":
 			_on_hit_landed(true)
 		else:
@@ -3769,6 +3830,8 @@ func _ult_aimed(max_range: float, cone := 0.8) -> Node3D:
 func _ult_enter() -> void:
 	_ult = {}
 	_ult_drive = false
+	UltKit.cast_fx(self, str(_sp.effect))
+	camera.fov += 5.0
 	match str(_sp.effect):
 		"colossus":
 			_ult_blade = UltKit.make_giant_blade(_blade_tip, UltKit.C_GIANT)
@@ -3947,7 +4010,7 @@ func _ult_update(delta: float, fwd: Vector3) -> void:
 			while int(_ult.i) < n and elapsed >= gap * float(_ult.i):
 				var i := int(_ult.i)
 				_ult.i = i + 1
-				var list: Array = (_ult.targets as Array).filter(func(b): return is_instance_valid(b) and not bool(b.get("dead")))
+				var list: Array = (_ult.targets as Array).filter(func(b): return is_instance_valid(b) and b.get("dead") != true)
 				if list.is_empty():
 					_attack_timer = 0.0
 					break

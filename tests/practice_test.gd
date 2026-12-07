@@ -5,6 +5,7 @@ extends SceneTree
 ##     표적·허수아비를 치면 피해 측정(맞힌 수, 최고 한 방, 연속 합계)이 오른다.
 ##     대련 상대 둘은 마당 밖으로 나가지 않고 이리저리 움직이며, 반격 버튼으로 켜고 끈다. 맞으면 측정에 들어간다.
 ##     맵 버튼을 치면 그 맵이 에임 연습 맵으로 정해진다.
+##     표식·시간 감속이 허수아비와 대련 상대에게도 걸린다 (표식 붙은 허수아비는 1.35배 피해).
 ##  2) 에임 연습: 고른 맵이 뜨고, 숫자 세기 뒤 표적 셋이 생기고, 맞히면 점수가 오르고 새 표적이 생긴다.
 ##     시간이 끝나면 최고 기록이 저장되고 결과 메뉴가 뜬다.
 ## 실행: godot --headless --fixed-fps 60 -s res://tests/practice_test.gd   (shots=폴더 로 사진)
@@ -20,6 +21,7 @@ var _backup := ""
 var _spar_start := {}
 var _spar_out := 0
 var _spar_moved := {}
+var _mark_dummy: TrainingDummy
 
 
 func _initialize() -> void:
@@ -31,6 +33,7 @@ func _initialize() -> void:
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(Progress.PATH))
 	seed(20261204)
 	Game.test_player_build = CharacterBuild.preset("궁수")
+	Game.test_player_build.skills = ["mark", "time_slow"]
 	Game.map_choice = "a"
 	Game.test_practice_map = true
 	_next()
@@ -155,6 +158,46 @@ func _practice_part() -> void:
 		# 플레이어를 대련장 가까이 데려가 본다 (빙빙 돌며 막기)
 		g.player.global_position = PracticeGround.SPAR_HOME + Vector3(-5, 0, -5)
 		_shot("p2_spar")
+	if _f == 400 and pg:
+		# 표식: 바라본 허수아비에 붙고, 다음 한 방이 세진다
+		var dm: TrainingDummy = null
+		for c in pg.get_children():
+			if c is TrainingDummy and (c as TrainingDummy).max_hp == TrainingDummy.MAX_HP and not (c as TrainingDummy).down:
+				dm = c
+				break
+		var p := g.player
+		var fwd := Vector3(0, 0, -1)
+		p.global_position = dm.global_position - fwd * 4.0 + Vector3.UP * 0.1
+		p.rotation.y = 0.0
+		p.velocity = Vector3.ZERO
+		p.camera.rotation.x = -0.05
+		_mark_dummy = dm
+	if _f == 404 and _mark_dummy:
+		var p := g.player
+		var used := p.use_skill("mark")
+		_check("표식 → 허수아비", used and _mark_dummy.skills.is_marked(), "used=%s" % used)
+		var hp0 := _mark_dummy.hp
+		_hit(_mark_dummy, 20)
+		_check("표식 허수아비 1.35배", hp0 - _mark_dummy.hp == 27 and not _mark_dummy.skills.is_marked(), "%d" % (hp0 - _mark_dummy.hp))
+	if _f == 420 and pg:
+		# 시간 감속: 대련 상대 곁에서 쓰면 대련 상대(둘 다 16m 안)와 둘레 허수아비가 느려진다
+		var p := g.player
+		var d0: Duelist = pg.sparrers[0]
+		p.global_position = d0.global_position + Vector3(3, 0.1, 0)
+		p.velocity = Vector3.ZERO
+	if _f == 424 and pg:
+		var p := g.player
+		var used := p.use_skill("time_slow")
+		var slowed := 0
+		for d in pg.sparrers:
+			if (d as Duelist).skills.slowed() and (d as Duelist).skills.slow_kind == "time":
+				slowed += 1
+		var field := false
+		for c in g.get_children():
+			if c is TimeField:
+				field = true
+		_check("시간 감속 → 대련 상대 둘", used and slowed == pg.sparrers.size(), "used=%s slowed=%d" % [used, slowed])
+		_check("시간 감속 구역", field)
 	if _f == 620 and pg:
 		_check("대련 상대 마당 안", _spar_out == 0, "밖으로 나간 프레임 %d" % _spar_out)
 		var moved := true
