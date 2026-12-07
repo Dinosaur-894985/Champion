@@ -68,6 +68,18 @@ var _wrist_l: Node3D
 var _torso: Node3D
 var _head: Node3D
 var _grip2: Node3D            # 두 손 무기: 왼손이 잡을 자리
+## 손에 든 것을 붙이는 자리 (손목 노드의 자식). 고품질 몸이면 매 프레임 모델의 진짜 손뼈 자리로 옮긴다:
+## 허리·어깨가 돌면 모델 손이 관절 노드보다 몇 cm 어긋나서, 무기가 손에서 떨어져 보이던 것을 고친다
+var _hand_r: Node3D
+var _hand_l: Node3D
+var _hand_base: Array = []     # 손 자리의 원래 transform (손목 기준) [오른, 왼]
+var _hand_cal: Array = []      # 쉬는 자세에서 (손목 노드 → 손뼈) 의 역 [오른, 왼]
+var _hand_bone: Array = []
+var _lgrip_err := Vector3.ZERO # 왼손: 모델 손이 관절 노드에서 어긋난 만큼 (몸통 기준). 자루 잡을 때 빼 준다
+## 쥔 주먹 속 자루 자리 (손뼈 줄기에서 손가락 쪽으로, 오른손 기준. 왼손은 x 를 뒤집는다).
+## 모델 손가락 마디 가운데를 재서 정했다 — 예전엔 자루가 주먹 옆으로 비껴 지나가 손과 무기가 떨어져 보였다
+const FIST_IN := Vector3(-0.019, -0.022, 0.0)
+var _lgrip_sgn := 1.0          # 두 손 무기 왼손 쥐는 방향 (프레임마다 뒤집히지 않게 기억)
 var _flaps: Array[Node3D] = [] # 천자락 (움직임에 따라 흔들린다)
 var _flash_mat: StandardMaterial3D
 var _body_meshes: Array[MeshInstance3D] = []
@@ -135,6 +147,21 @@ var _flip_t := -1.0              # 0~1 동안 공중제비. 음수면 없음
 var _flip_turns := 1.0
 var _t := 0.0
 var _flap_sway := Vector3.ZERO
+## 가만히 서 있으면 조금 뒤 무기마다 전투 대기 동작을 한 번 보여 준다 (AnimStyle "show")
+const SHOW_AFTER := 3.5
+const SHOW_LEN := 2.2
+var _still := 0.0
+var _show_t := -1.0              # 0~SHOW_LEN 동안 보여 주는 중. 음수면 없음
+var _show_kind := ""
+var _wrist_eul := Vector3.ZERO   # 오른손목 자세 (덧붙이는 돌리기를 빼고)
+var _show_spin := 0.0            # 이번 프레임 손목 돌리기 (라디안, 아래팔 축)
+var _show_spin_l := 0.0
+var _show_free_left := false
+var _twist_target_add := 0.0
+var _show_jab := false
+var _wrist_l_eul := Vector3.ZERO     # 두 손 무기를 한 손으로 돌리는 동안 왼손을 뗀다
+## 서 있기: 믹사모 복싱 대기 동작(통통 튀는 것) 대신 코드로 만든 차분한 자세 (0~1 섞는 정도)
+const CALM_STANCE := 1.0
 
 # 몸집 (빌드에서)
 var _w := 1.0      # 몸통 굵기
@@ -329,6 +356,7 @@ func animate(delta: float, local_vel: Vector3) -> void:
 		# 믹사모 동작: 서 있기, 걷기/달리기, 점프, 착지, 맞기가 다리와 엉덩이를 정한다
 		_mo.update(delta, local_vel, airborne, vy, landed)
 		_mo.apply_lower(_mo_nodes)
+		_calm_lower(_stance_amt * (1.0 - _air_amt) * CALM_STANCE, sta, drop)
 		# 휘두를 때 앞발 내딛기는 그 위에 살짝 얹는다
 		var sw := 0.6 * stk * _stance_amt * (1.0 - _air_amt)
 		if sw > 0.01:
@@ -384,11 +412,20 @@ func animate(delta: float, local_vel: Vector3) -> void:
 	elif _neutral:
 		# 걸을 때 무기 든 팔도 조금 흔든다
 		sh_t.x += sin(_walk_phase) * 9.0 * amt * (1.0 - _air_amt)
+	var show := _idle_show(delta, speed)
+	if show.size() > 0:
+		var sk: float = show[0]
+		sh_t = sh_t.lerp(show[1], sk) if show[1] != null else sh_t + (show[2] as Vector3) * sk
+		el_t = lerpf(el_t, float(show[3]), sk) if show[3] != null else el_t
+		_twist_target_add = float(show[4]) * sk
+	else:
+		_twist_target_add = 0.0
 	if _strike_amt > 0.0:
 		# 휘두른 끝을 조금 지나갔다가 돌아온다
 		sh_t += _strike_over * sin((1.0 - _strike_amt) * PI)
 	_arm_r.rotation_degrees = _arm_r.rotation_degrees.lerp(sh_t, k)
-	_wrist.rotation_degrees = _wrist.rotation_degrees.lerp(wr_t, k)
+	_wrist_eul = _wrist_eul.lerp(wr_t, k)
+	_wrist.transform.basis = Basis.from_euler(_wrist_eul * (PI / 180.0)) * Basis(Vector3.UP, _show_spin)
 	_elbow_r.rotation.x = lerpf(_elbow_r.rotation.x, el_t, k)
 	var tk := clampf(delta * 10.0, 0, 1)
 	var lean := -_lean_target - d * (-_dash_local.z) * 0.25 - float(st.lean) * _run_amt * (1.0 - _air_amt) \
@@ -401,6 +438,10 @@ func animate(delta: float, local_vel: Vector3) -> void:
 		# 서 있기·달리기·공중·착지의 몸 기울기는 동작이 이미 갖고 있다. 공격과 대시 기울기만 얹는다
 		lean = -_lean_target - d * (-_dash_local.z) * 0.25 - 0.14 * stk + 0.04 * _coil
 		roll = -d * _dash_local.x * 0.3
+		# 차분한 서 있기: 살짝 앞으로 숙이고, 무게를 아주 천천히 옮긴다
+		var calm_k := _stance_amt * (1.0 - _air_amt) * CALM_STANCE
+		lean -= 0.06 * calm_k
+		roll += sin(_t * 0.9) * 0.012 * calm_k
 	if _leg_kick_amt > 0.01:
 		lean += _leg_kick_amt * 0.25          # 발을 뻗으면 몸을 뒤로 젖혀 균형을 잡는다
 		roll -= _leg_kick_amt * (0.3 if kick_style == "kick_round" else 0.1)
@@ -417,11 +458,12 @@ func animate(delta: float, local_vel: Vector3) -> void:
 	_lean_cur = lerpf(_lean_cur, lean, tk)
 	_roll_cur = lerpf(_roll_cur, roll, tk)
 	# 휘두를 때는 허리가 팔보다 먼저 돈다 (몸통이 이끌고 팔과 칼이 따라온다)
-	_twist_cur = lerpf(_twist_cur, _twist_target, clampf(delta * (12.0 + 34.0 * _strike_amt), 0, 1))
+	_twist_cur = lerpf(_twist_cur, _twist_target + _twist_target_add, clampf(delta * (12.0 + 34.0 * _strike_amt), 0, 1))
 	# 걸으면 골반과 어깨가 반대로 비틀린다
 	var hip_yaw := -sin(_walk_phase) * lerpf(0.12, 0.2, _run_amt) * amt * fa * (1.0 - _air_amt)
 	if _mo != null:
-		_torso.quaternion = _mo.torso_q * Quaternion.from_euler(Vector3(_lean_cur + _kick.x * 0.4, _twist_cur, _roll_cur + _kick.z * 0.4))
+		var tq := _mo.torso_q.slerp(Quaternion.IDENTITY, _stance_amt * (1.0 - _air_amt) * CALM_STANCE)
+		_torso.quaternion = tq * Quaternion.from_euler(Vector3(_lean_cur + _kick.x * 0.4 + breathe, _twist_cur, _roll_cur + _kick.z * 0.4))
 	else:
 		_hips.rotation.y = hip_yaw
 		_torso.rotation.x = _lean_cur + _kick.x * 0.4 + breathe
@@ -446,7 +488,9 @@ func animate(delta: float, local_vel: Vector3) -> void:
 	if _mo != null:
 		# 엉덩이 높낮이는 동작이 정한다 (공격 준비·휘두르기로 낮아지는 것만 얹는다)
 		var r := _mo.root
-		position = Vector3(r.x, -_low_amt * 0.55 + r.y - (0.05 * _coil + 0.07 * stk) * 0.6, r.z + _kick.x * -0.08)
+		var calm := _stance_amt * (1.0 - _air_amt) * CALM_STANCE
+		r = r.lerp(Vector3(0, -drop * 0.6 + breathe * 0.4, 0), calm)
+		position = Vector3(r.x, -_low_amt * 0.55 + r.y - (0.05 * _coil + 0.07 * stk) * 0.6 * (1.0 - calm), r.z + _kick.x * -0.08)
 	# 공중제비: 몸 가운데(허리 높이)를 축으로 앞으로 돈다
 	var flip := 0.0
 	if _flip_t >= 0.0:
@@ -497,6 +541,7 @@ func _overlay_and_skin(delta: float) -> void:
 				m.material_overlay = want
 	if _skin != null:
 		_skin.apply()
+		_fix_hands()
 
 
 ## 온몸 동작 (쓰러지기, 승리): 팔까지 동작대로. 무기는 손목에 붙어 있어 같이 움직인다
@@ -514,13 +559,105 @@ func celebrate() -> void:
 		_mo.celebrate()
 
 
+## 서 있기를 차분하게: 믹사모 대기 동작 대신 다리를 어깨너비로 벌리고 앞뒤로 엇갈려 무릎을 살짝 굽힌 자세.
+## w: 섞는 정도 (서 있을수록 1, 걷거나 뛰면 0 → 걷기·달리기는 믹사모 동작 그대로)
+func _calm_lower(w: float, sta: Dictionary, drop: float) -> void:
+	if w <= 0.01:
+		return
+	var nodes := [_hips, _leg_l, _knee_l, _ankle_l, _leg_r, _knee_r, _ankle_r]
+	var keep: Array = []
+	for n in nodes:
+		keep.append((n as Node3D).quaternion)
+	_hips.quaternion = Quaternion.IDENTITY
+	for n in [_leg_l, _knee_l, _leg_r, _knee_r]:
+		(n as Node3D).rotation = Vector3.ZERO
+	# 무기 표의 서 있기보다 조금 더 곧게 (무릎을 덜 굽히고 다리를 덜 벌린다: 어깨너비)
+	var stag := float(sta.stagger) * 0.85
+	var dr := drop * 0.6
+	_leg_ik(_leg_l, _knee_l, -stag * 0.5, dr, 1.0)
+	_leg_ik(_leg_r, _knee_r, stag * 0.5, dr, 1.0)
+	var spread := float(sta.spread) * 0.45 + 0.04
+	_leg_l.rotation = Vector3(_leg_l.rotation.x, 0.12, -spread)
+	_leg_r.rotation = Vector3(_leg_r.rotation.x, -0.12, spread)
+	# 발바닥은 땅에 평평하게
+	for pr in [[_leg_l, _knee_l, _ankle_l], [_leg_r, _knee_r, _ankle_r]]:
+		var leg: Node3D = pr[0]
+		var knee: Node3D = pr[1]
+		var ank: Node3D = pr[2]
+		var up_b := (leg.basis * knee.basis).orthonormalized()
+		ank.basis = up_b.inverse() * Basis(Vector3.UP, leg.rotation.y * 0.6)
+	for i in nodes.size():
+		var n: Node3D = nodes[i]
+		n.quaternion = (keep[i] as Quaternion).slerp(n.quaternion, w)
+	_mo._pivot_hips(_hips)
+
+
+## 가만히 서 있으면 조금 뒤 무기마다 전투 대기 동작을 한 번 (끝나면 몇 초 뒤 또).
+## 돌려주는 값: [] 이면 없음, 아니면 [섞는 정도, 어깨 목표(또는 null), 어깨에 더할 것, 팔꿈치(또는 null), 허리 비틀기]
+func _idle_show(delta: float, speed: float) -> Array:
+	_show_spin = 0.0
+	_show_spin_l = 0.0
+	_show_free_left = false
+	_show_jab = false
+	var calm := _neutral and speed < 0.3 and not airborne and _bow_amt <= 0.001 and _cast_amt < 0.05 \
+			and _reach_amt < 0.05 and not frozen
+	if not calm:
+		_still = minf(_still, 0.0)
+		if _show_t >= 0.0:
+			_show_t = -1.0
+		return []
+	if _show_t < 0.0:
+		_still += delta
+		if _still < SHOW_AFTER:
+			return []
+		_show_t = 0.0
+		_show_kind = str(AnimStyle.val(weapon, "show", "twirl"))
+	_show_t += delta
+	if _show_t >= SHOW_LEN:
+		_show_t = -1.0
+		# 다음은 조금 더 기다렸다가 (전역 난수는 쓰지 않는다: AI 판단 난수 순서가 바뀌지 않게)
+		_still = -(3.0 + fposmod(_t * 7.31, 3.0))
+		return []
+	var t := _show_t / SHOW_LEN
+	var env := smoothstep(0.0, 0.18, t) * (1.0 - smoothstep(0.78, 1.0, t))
+	var e := clampf((t - 0.2) / 0.5, 0.0, 1.0)
+	e = e * e * (3.0 - 2.0 * e)
+	match _show_kind:
+		"twirl":
+			# 손목을 돌려 무기를 손 안에서 한 바퀴 빙글 (쌍단검은 왼손이 조금 늦게 따라 한다)
+			_show_spin = TAU * e
+			var el := clampf((t - 0.32) / 0.5, 0.0, 1.0)
+			_show_spin_l = -TAU * el * el * (3.0 - 2.0 * el)
+			return [env, null, Vector3(18, 0, -6), null, -0.15]
+		"spin":
+			# 긴 자루를 한 손으로 몸 앞에서 한 바퀴 돌리고 다시 두 손으로 잡는다
+			_show_free_left = env > 0.3
+			_show_spin = TAU * e
+			return [env, null, Vector3(30, 0, 10), null, -0.2]
+		"heave":
+			# 큰 무기를 어깨에 척 걸쳤다가 다시 겨눈다
+			var up := sin(clampf(t * 1.25, 0.0, 1.0) * PI)
+			_show_free_left = up > 0.35
+			return [up, Vector3(150, -20, 30), Vector3.ZERO, 1.9, 0.25]
+		"jab":
+			# 가볍게 잽 두 번 (다른 손은 얼굴을 지킨다)
+			_show_jab = true
+			var j := maxf(sin(clampf((t - 0.2) / 0.24, 0.0, 1.0) * PI), sin(clampf((t - 0.5) / 0.24, 0.0, 1.0) * PI))
+			return [maxf(j, 0.0), Vector3(84, 0, -10), Vector3.ZERO, 0.25, -0.25 * j]
+		"inspect":
+			# 무기를 들어 살펴본다
+			_show_spin = sin(e * PI) * 0.8
+			return [env, null, Vector3(28, 0, 0), null, 0.0]
+	return []
+
+
 ## 왼팔: 두 손 무기는 자루를 잡고, 쌍단검은 오른팔을 거울처럼 따라 하고, 맨몸은 손에 따라 주먹을 낸다
 func _left_arm(delta: float) -> void:
 	var k := clampf(delta * _pose_speed, 0, 1)
 	_reach_amt = lerpf(_reach_amt, reach, clampf(delta * 14.0, 0, 1))
 	_cast_amt = lerpf(_cast_amt, cast, clampf(delta * (18.0 if cast > _cast_amt else 9.0), 0, 1))
-	if _grip2 != null and _reach_amt < 0.5 and _cast_amt < 0.35 \
-			and _torso.to_local(_grip2.global_position).distance_to(_arm_l.position) < _upper + _fore + 0.14:
+	if _grip2 != null and _reach_amt < 0.5 and _cast_amt < 0.35 and not _show_free_left \
+			and _torso.to_local(_grip2.global_position).distance_to(_arm_l.position) < _upper + _fore + (0.3 if weapon == "greatsword" else 0.14):
 		_grip_left(_grip2)
 		return
 	var target := Vector3(20, 0, -12)
@@ -539,7 +676,8 @@ func _left_arm(delta: float) -> void:
 		elbow = float(left[1])
 	if _run_amt > 0.05 or _air_amt > 0.05 or not _neutral:
 		wrist_t = wrist_t.lerp(Vector3.ZERO, maxf(_run_amt, _air_amt) if _neutral else 1.0)
-	_wrist_l.rotation_degrees = _wrist_l.rotation_degrees.lerp(wrist_t, k)
+	_wrist_l_eul = _wrist_l_eul.lerp(wrist_t, k)
+	_wrist_l.transform.basis = Basis.from_euler(_wrist_l_eul * (PI / 180.0)) * Basis(Vector3.UP, _show_spin_l)
 	if _run_amt > 0.05 and _neutral and _grip2 == null:
 		# 달리기: 왼팔은 오른팔과 엇갈려 팔꿈치를 굽히고 앞뒤로 흔든다
 		target = target.lerp(Vector3(22.0 - sin(_walk_phase) * 40.0, 0, -12), _run_amt * (1.0 - _air_amt))
@@ -551,7 +689,7 @@ func _left_arm(delta: float) -> void:
 		target = mirror
 		elbow = _elbow_target
 	elif weapon == "fists":
-		if _hand in ["l", "both"]:
+		if _hand in ["l", "both"] and not _show_jab:
 			target = mirror
 			elbow = _elbow_target
 		else:
@@ -584,7 +722,8 @@ func _left_arm(delta: float) -> void:
 ## 엄지가 날 쪽을 보게 쥐는 것과 반대로 쥐는 것 중 덜 꺾이는 쪽을 고른다.
 func _grip_left(grip: Node3D) -> void:
 	var inv := _torso.global_transform.affine_inverse()
-	var tgt := inv * grip.global_position
+	# 모델 손은 관절 노드에서 조금 어긋나 있다: 그만큼 빼서 보이는 손이 자루에 닿게
+	var tgt := inv * grip.global_position - _lgrip_err
 	var axis := (inv.basis * grip.global_transform.basis.y).normalized()
 	var g := 0.04 + (SkinModel.PALM if _skin != null else 0.0)
 	var best: Array = []
@@ -595,8 +734,13 @@ func _grip_left(grip: Node3D) -> void:
 			sol = _solve_arm(_arm_l, _elbow_l, _wrist_l, {"hand": hand, "dir": axis * sgn, "free_side": true}, Vector3(-0.6, -1.0, 0.35))
 			var wb := Basis.from_euler(sol[0] * (PI / 180.0)) * Basis(Vector3.RIGHT, sol[2]) * Basis.from_euler(sol[1] * (PI / 180.0))
 			hand = tgt + wb.y.normalized() * g
-		if best.is_empty() or float(sol[3]) + 4.0 < float(best[3]):   # 비슷하면 엄지가 날 쪽
-			best = sol
+		# 지난 프레임에 쥔 방향을 웬만하면 그대로 (손이 프레임마다 뒤집혀 비틀려 보이지 않게)
+		var c := float(sol[3]) + (0.0 if sgn == _lgrip_sgn else 12.0)
+		if best.is_empty() or c < float(best[3]):
+			best = sol.duplicate()
+			best[3] = c
+			best.append(sgn)
+	_lgrip_sgn = best[4]
 	_l_shoulder = best[0]
 	_l_elbow = best[2]
 	_arm_l.transform.basis = Basis.from_euler(_l_shoulder * (PI / 180.0))
@@ -966,16 +1110,21 @@ func _build() -> void:
 		var wr := Node3D.new()
 		wr.position = Vector3(0, -FORE, 0)
 		el.add_child(wr)
+		var hand := Node3D.new()
+		hand.name = "Hand"
+		wr.add_child(hand)
 		_p(wr, LowPoly.box(Vector3(0.075, 0.085, 0.08) * arm_t), look[5], Vector3(0, -0.035, 0))
 		_p(wr, LowPoly.box(Vector3(0.028, 0.045, 0.035) * arm_t), look[5], Vector3(-0.045 * side, -0.02, -0.03), Vector3(0, 0, 20 * side))
 		if side < 0:
 			_arm_l = sh
 			_elbow_l = el
 			_wrist_l = wr
+			_hand_l = hand
 		else:
 			_arm_r = sh
 			_elbow_r = el
 			_wrist = wr
+			_hand_r = hand
 	_arm_r.rotation_degrees = _shoulder_target
 	_build_outfit_arms(s_arms)
 
@@ -990,7 +1139,7 @@ func _build() -> void:
 		wrap.emission_enabled = true
 		wrap.emission = Color(1.0, 0.5, 0.1)
 		wrap.emission_energy_multiplier = 0.0
-		for wr in [_wrist, _wrist_l]:
+		for wr in [_hand_r, _hand_l]:
 			if skinned:
 				# 고품질 몸: 손목과 손등에 감은 붕대 (힘을 모으면 빛난다)
 				_p(wr, LowPoly.cyl(0.043, 0.04, 0.05, 10), wrap, Vector3(0, SkinModel.PALM, 0))
@@ -1001,10 +1150,10 @@ func _build() -> void:
 		blade_mat = wrap
 		blade_tip = Node3D.new()
 		blade_tip.position = Vector3(0, -0.08, 0)
-		_wrist.add_child(blade_tip)
+		_hand_r.add_child(blade_tip)
 		blade_tip_l = Node3D.new()
 		blade_tip_l.position = Vector3(0, -0.08, 0)
-		_wrist_l.add_child(blade_tip_l)
+		_hand_l.add_child(blade_tip_l)
 		set_pose(MoveSet.BODY_POSES.guard, 12.0)
 	else:
 		var holder := Node3D.new()
@@ -1012,7 +1161,9 @@ func _build() -> void:
 		holder.position = Vector3(0, -0.04, 0)
 		if weapon == "spear":
 			holder.position = Vector3(0, -0.04, 0.2)   # 긴 자루는 뒤로도 나온다 (뒷손이 자루 끝 가까이)
-		_wrist.add_child(holder)
+		if skinned and weapon != "bow":
+			holder.position += FIST_IN * Vector3(1, 1, 1)
+		_hand_r.add_child(holder)
 		if weapon == "bow":
 			_bow_holder = holder
 		var model := Weapons.build_model(holder, weapon, false, opts)
@@ -1023,16 +1174,16 @@ func _build() -> void:
 		if weapon in ["daggers", "shuriken"]:
 			# 왼손에도 하나
 			var lh := Node3D.new()
-			lh.position = Vector3(0, -0.04, 0)
+			lh.position = Vector3(0, -0.04, 0) + (FIST_IN * Vector3(-1, 1, 1) if skinned else Vector3.ZERO)
 			lh.rotation_degrees = Vector3(-90, 0, 0)
-			_wrist_l.add_child(lh)
+			_hand_l.add_child(lh)
 			blade_tip_l = Weapons.build_model(lh, weapon, true, opts).tip
 		elif weapon == "kusarigama":
 			# 왼손 쇠뭉치: 사슬은 여기서 나간다
 			var lw := Node3D.new()
 			lw.position = Vector3(0, -0.12, 0)
 			lw.rotation_degrees = Vector3(180, 0, 0)
-			_wrist_l.add_child(lw)
+			_hand_l.add_child(lw)
 			blade_tip_l = Weapons.build_weight(lw, acc)
 		elif weapon == "bow":
 			# 활은 세워 든다 (활대가 손에서 위아래, 시위가 몸 쪽)
@@ -1081,7 +1232,42 @@ func _use_skin(body_parts: Array) -> void:
 		foot_base.position = Vector3(0, -_shin * 0.6, -0.02)
 	for m in _skin.meshes:
 		_body_meshes.append(m)
+	_calibrate_hands()
 	_skin.apply()
+
+
+## 쉬는 자세(허리·엉덩이 곧게)에서 손목 노드와 모델 손뼈 사이를 재 둔다 (_fix_hands 가 쓴다)
+func _calibrate_hands() -> void:
+	var sk := _skin.skeleton
+	var keep := [_hips.transform, _torso.transform]
+	_hips.transform = Transform3D(Basis(), _hips.position)
+	_torso.transform = Transform3D(Basis(), _torso.position)
+	_skin.apply()
+	_hand_bone = [sk.find_bone("hand_r"), sk.find_bone("hand_l")]
+	_hand_base = [_hand_r.transform, _hand_l.transform]
+	_hand_cal = []
+	for i in 2:
+		var wr: Node3D = _wrist if i == 0 else _wrist_l
+		var b := sk.global_transform * sk.get_bone_global_pose(_hand_bone[i])
+		_hand_cal.append((wr.global_transform.affine_inverse() * b).affine_inverse())
+	_hips.transform = keep[0]
+	_torso.transform = keep[1]
+
+
+## 손에 든 것을 모델의 진짜 손 자리로 (뼈에 옮겨 담은 뒤 매 프레임)
+func _fix_hands() -> void:
+	if _hand_cal.is_empty():
+		return
+	var sk := _skin.skeleton
+	for i in 2:
+		var wr: Node3D = _wrist if i == 0 else _wrist_l
+		var an: Node3D = _hand_r if i == 0 else _hand_l
+		var b := sk.global_transform * sk.get_bone_global_pose(_hand_bone[i])
+		var base: Transform3D = _hand_base[i]
+		an.transform = wr.global_transform.affine_inverse() * b * (_hand_cal[i] as Transform3D) * base
+		if i == 1:
+			var off := an.global_position - (wr.global_transform * base).origin
+			_lgrip_err = _torso.global_basis.inverse() * off
 
 
 ## 옷차림: 가슴, 어깨, 허리 아래 천자락, 망토
@@ -1315,7 +1501,7 @@ func _bow_arms(delta: float) -> void:
 		_bow_in_left = left
 		var xf := _bow_holder.transform
 		_bow_holder.get_parent().remove_child(_bow_holder)
-		(_wrist_l if left else _wrist).add_child(_bow_holder)
+		(_hand_l if left else _hand_r).add_child(_bow_holder)
 		_bow_holder.transform = xf
 	if _bow_amt <= 0.001:
 		if not bow_model.is_empty():

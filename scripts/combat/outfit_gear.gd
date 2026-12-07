@@ -735,13 +735,16 @@ static func _edge_distance(pos: PackedVector3Array, idx: PackedInt32Array, edges
 
 ## 옷 입히기: 부위마다 새 옷 조각을 만들어 SkinModel 뼈대에 붙인다.
 ## looks: 부위 → 모양 id. arms_only: 1인칭 팔 (fp 조각만, 팔 부분만 잘라서)
-static func dress(sm: SkinModel, body: Mesh, skin: Skin, looks: Dictionary, acc: Color, arms_only: bool) -> void:
+## only: 1인칭 다리처럼 그 부위(뼈 부위 이름)만 잘라 입힐 때
+static func dress(sm: SkinModel, body: Mesh, skin: Skin, looks: Dictionary, acc: Color, arms_only: bool, only: Array = []) -> void:
 	for part in ["torso", "arms", "legs", "feet", "back"]:
 		var style: String = looks.get(part, "")
 		if not style in STYLES and part != "back":
 			continue
 		for pc in pieces(style, part):
 			if arms_only and not pc.fp:
+				continue
+			if not only.is_empty() and part not in ["legs", "feet"]:
 				continue
 			var mesh := build_piece(pc, body, skin, sm)
 			if mesh == null:
@@ -754,6 +757,12 @@ static func dress(sm: SkinModel, body: Mesh, skin: Skin, looks: Dictionary, acc:
 			mi.skeleton = NodePath("..")
 			if arms_only:
 				var cut := sm._cut(mi, ["arms"], "gear_" + pc.key)
+				if cut == null:
+					mi.free()
+					continue
+				mi.mesh = cut
+			elif not only.is_empty():
+				var cut := sm._cut(mi, only, "gear_" + pc.key)
 				if cut == null:
 					mi.free()
 					continue

@@ -21,6 +21,9 @@ const SHADER := preload("res://scripts/shaders/character.gdshader")
 const MODEL_SCALE := 1.06
 ## 손바닥 가운데까지 (손목 뼈에서) — 무기 자루를 이만큼 손 안쪽에 둔다
 const PALM := 0.045
+## 1인칭 발차기 발끝을 펴는 각도 (도)
+const FOOT_POINT := 45.0
+var _cut_side := ""   # 잘라 낼 때 이 끝말(_r)이 붙은 뼈만 (1인칭 오른다리)
 
 ## 부위 모양 → [옷 출처, 물들일 색, 덧붙일 것]. 출처: base(맨살) / peasant / ranger.
 ## 머리는 여기 없다: 가면(FaceGear)이 정한다 (머리카락 / 레인저 두건 / 안 보임).
@@ -310,7 +313,35 @@ func setup_arms(build: CharacterBuild) -> void:
 		skeleton.set_bone_pose_rotation(bi, (_grip[bi] as Basis).get_rotation_quaternion())
 
 
-func _dress(build: CharacterBuild, arms_only := false) -> void:
+## 1인칭 발차기 다리: 오른다리(허벅지·정강이·발)만 잘라 입힌 모델 (옷·신발은 3인칭과 같다).
+## 발끝은 발등 쪽으로 쭉 펴 둔다 (차는 발)
+func setup_kick_leg(build: CharacterBuild) -> void:
+	name = "FpLegModel"
+	var base: Node3D = (load(BASE_FILE) as PackedScene).instantiate()
+	add_child(base)
+	skeleton = base.find_children("*", "Skeleton3D", true, false)[0]
+	_cut_side = "_r"
+	_dress(build, false, ["legs", "shins", "feet"])
+	for mi in meshes:
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var fi := skeleton.find_bone("foot_r")
+	if fi >= 0:
+		var g := skeleton.get_bone_global_rest(fi).basis.orthonormalized()
+		var axis := (g.inverse() * Vector3.RIGHT).normalized()
+		skeleton.set_bone_pose_rotation(fi, (skeleton.get_bone_rest(fi).basis.orthonormalized() * Basis(axis, deg_to_rad(FOOT_POINT))).get_rotation_quaternion())
+
+
+## 발차기 다리 모델의 발목 자리와 무릎 자리 (모델 공간, 크기 곱하기 전)
+func leg_points() -> Array:
+	return [skeleton.get_bone_global_rest(skeleton.find_bone("foot_r")).origin,
+			skeleton.get_bone_global_rest(skeleton.find_bone("calf_r")).origin]
+
+
+## only: 그 부위만 잘라 입힌다 (1인칭 다리 등). arms_only 는 1인칭 팔
+func _dress(build: CharacterBuild, arms_only := false, only: Array = []) -> void:
+	if arms_only:
+		only = ["arms"]
+	var part_only := not only.is_empty()
 	var acc := build.accent()
 	var dyes := {
 		"accent": acc, "dark": acc.darkened(0.55), "leather": Color(0.42, 0.26, 0.14),
@@ -328,7 +359,7 @@ func _dress(build: CharacterBuild, arms_only := false) -> void:
 		else:
 			looks[p] = LOOKS[p].get(style, LOOKS[p].knight)
 	var head_kind := FaceGear.head_kind(build.part("head"))
-	if arms_only:
+	if part_only:
 		head_kind = ""
 	looks["head"] = ["ranger" if head_kind == "hood" else "", "dark", []]
 	var skin_tint := _skin_tint(build.skin_color())
@@ -341,8 +372,12 @@ func _dress(build: CharacterBuild, arms_only := false) -> void:
 			bare.append(p)
 	if bare.has("legs") or bare.has("feet"):
 		bare.append("shins")   # 맨발이면 바지 아래 정강이도 보인다
-	if arms_only:
-		bare = ["arms"] if bare.has("arms") else []
+	if part_only:
+		var keep_bare: Array = []
+		for b in bare:
+			if only.has(b):
+				keep_bare.append(b)
+		bare = keep_bare
 	var body_mesh: Mesh = null
 	var body_skin: Skin = null
 	for c in skeleton.get_children():
@@ -353,11 +388,11 @@ func _dress(build: CharacterBuild, arms_only := false) -> void:
 		if not c is MeshInstance3D:
 			continue
 		var mi := c as MeshInstance3D
-		if arms_only and (bare.is_empty() or not mi.name.begins_with("SuperHero")):
+		if part_only and (bare.is_empty() or not mi.name.begins_with("SuperHero")):
 			mi.queue_free()   # 1인칭: 눈썹 등은 필요 없다
 			continue
 		if mi.name.begins_with("SuperHero"):
-			mi.mesh = _cut(mi, bare, "base") if arms_only else _cut_base(mi, bare)
+			mi.mesh = _cut(mi, bare, "base") if part_only else _cut_base(mi, bare)
 			mi.material_override = _skin_mat(mi.mesh.surface_get_material(0), skin_tint)
 		elif mi.name == "Eyebrows":
 			var mat := StandardMaterial3D.new()
@@ -390,7 +425,15 @@ func _dress(build: CharacterBuild, arms_only := false) -> void:
 				continue
 			if PIECE_EXTRA.has(piece) and not (look[2] as Array).has(PIECE_EXTRA[piece]):
 				continue
-			if arms_only:
+			if part_only and not arms_only:
+				# 1인칭 다리: 다리·신발 조각의 그 부위만
+				if part not in ["legs", "feet"]:
+					continue
+				var cut_l := _cut(c as MeshInstance3D, only, src + piece)
+				if cut_l == null:
+					continue
+				(c as MeshInstance3D).mesh = cut_l
+			elif arms_only:
 				# 1인칭: 팔 조각과, 몸통 조각 중 팔에 걸친 부분(소매)만. 어깨받이는 눈앞을 가려 뺀다
 				if part not in ["arms", "torso"] or piece == "Acc_Pauldron" or PIECE_EXTRA.get(piece, "") == "belt":
 					continue
@@ -403,11 +446,11 @@ func _dress(build: CharacterBuild, arms_only := false) -> void:
 		o.free()
 
 	# 우리만의 옷 + 장신구(등)
-	if not arms_only:
+	if not part_only:
 		gear_looks["back"] = build.part("back")
 	if body_mesh != null and body_skin != null:
-		OutfitGear.dress(self, body_mesh, body_skin, gear_looks, acc, arms_only)
-		if not arms_only and build.part("back") != "none":
+		OutfitGear.dress(self, body_mesh, body_skin, gear_looks, acc, arms_only, only if part_only and not arms_only else [])
+		if not part_only and build.part("back") != "none":
 			cloth = ClothRig.new()
 			cloth.setup(self, build.part("back"), acc)
 
@@ -564,6 +607,8 @@ func _cut(mi: MeshInstance3D, regions: Array, key: String) -> Mesh:
 			var bone_name := skin.get_bind_name(bi) if skin != null and bi < skin.get_bind_count() else StringName()
 			# 빗장뼈(어깨)에 붙은 살도 팔과 함께 움직이니 팔로 친다
 			vin[v] = 1 if regions.has(_region(String(bone_name))) or String(bone_name).begins_with("clavicle") else 0
+			if _cut_side != "" and not String(bone_name).ends_with(_cut_side):
+				vin[v] = 0
 		var keep := PackedInt32Array()
 		for t in range(0, idx.size(), 3):
 			# 세 정점이 모두 팔이어야 (몸통에 남는 정점이 있으면 길게 늘어난 띠가 생긴다)

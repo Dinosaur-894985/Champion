@@ -200,6 +200,9 @@ var _air_amt := 0.0
 var _idle_t := 0.0
 var _pump_off := Vector3.ZERO
 var _flourish_t := -1.0        # 0~1 동안 무기 돌리기 (이중 점프, 바람 발판). 음수면 없음
+var _flourish_len := 0.5       # 무기 돌리기 한 번 걸리는 시간 (가만히 있을 때 보여 주는 것은 천천히)
+var _still_t := 0.0            # 가만히 서 있은 시간: 조금 지나면 무기를 한 번 돌려 보인다 (전투 대기 동작)
+const STILL_SHOW_AFTER := 5.0
 
 var head: Node3D
 var camera: Camera3D
@@ -398,7 +401,7 @@ func _build_sword() -> void:
 		_make_left_root()
 		# 왼손: 다른 무기처럼 주먹을 쥐고(사슬을 감아 쥔다), 쇠뭉치가 주먹 위로 나와 있다
 		var lw := Node3D.new()
-		lw.rotation_degrees = Vector3(-62, -8, 8)
+		lw.rotation_degrees = Vector3(-38, -8, 8)   # 주먹을 덜 눕혀 손목이 곧게
 		_left_pivot.add_child(lw)
 		if skinned:
 			_fp_arms.set_target("l", lw)
@@ -438,7 +441,14 @@ func _build_sword() -> void:
 
 	if skinned and weapon != "bow":
 		_fp_arms.set_target("r", sword)
-		if model.grip2 != null:
+		if weapon in ["spear", "greatsword"]:
+			# 창: 1인칭에선 왼손을 덜 앞으로 (너무 멀면 어깨가 화면으로 밀려 나와 잘린 팔 끝이 보인다)
+			# 대검: 왼손이 오른손 바로 아래를 잡아 두 손이 다 화면에 보이게
+			var g2 := Node3D.new()
+			g2.position = Vector3(0, 0.3 if weapon == "spear" else -0.13, 0)
+			model.root.add_child(g2)
+			_fp_arms.set_target("l", g2)
+		elif model.grip2 != null:
 			_fp_arms.set_target("l", model.grip2)   # 두 손 무기: 왼손이 자루 아래를 잡는다
 		elif weapon not in ["kusarigama", "daggers", "shuriken"]:
 			_fp_arms.set_target("l", null)
@@ -505,6 +515,18 @@ func _build_kick_leg(hm: Dictionary) -> void:
 	_kick_leg.position = LEG_HIDDEN
 	_kick_leg.visible = false
 	camera.add_child(_kick_leg)
+	if SkinModel.available():
+		# 고품질 몸의 오른다리를 잘라 쓴다 (신발·바지도 3인칭과 같다). 발이 기준점, 정강이·허벅지는 뒤 아래로
+		var leg := SkinModel.new()
+		_kick_leg.add_child(leg)
+		leg.setup_kick_leg(build)
+		var pts := leg.leg_points()
+		var shin := Vector3(0.5, -0.5, 0.7).normalized()       # 발목 → 무릎 (오른쪽 아래 뒤로: 오른다리로 찬다)
+		var toe := Vector3(-0.6, 0.75, 0.2)                    # 발끝 (펴기 전): 위 안쪽 — 발 옆모습이 보여 차는 발로 읽힌다
+		toe = (toe - shin * toe.dot(shin)).normalized()
+		var b := Basis(shin.cross(toe), shin, toe).scaled(Vector3.ONE * SkinModel.MODEL_SCALE)
+		leg.transform = Transform3D(b, Vector3(0, 0.0, 0.05) - b * (pts[0] as Vector3))
+		return
 	# 발끝이 앞(-Z), 정강이가 뒤 아래로 이어진다
 	LowPoly.part(_kick_leg, LowPoly.box(Vector3(0.13, 0.1, 0.26)), hm.boot, Vector3(0, 0, -0.04))
 	LowPoly.part(_kick_leg, LowPoly.box(Vector3(0.11, 0.05, 0.08)), hm.boot, Vector3(0, 0.0, -0.18), Vector3(-15, 0, 0))
@@ -2265,8 +2287,17 @@ func _style_layer(delta: float, on_floor: bool, sprinting: bool, horiz: float, s
 	# 달릴 때 손이 걸음에 맞춰 앞뒤로 (두 손 쓰는 무기는 같이, 쌍단검/맨몸은 번갈아)
 	_pump_off = Vector3(0, absf(cos(_bob_t * 0.5)) * 0.4, sin(_bob_t * 0.5)) * float(st.pump) * _run_amt
 	pos += _pump_off
+	# 가만히 서 있으면 조금 뒤 무기를 한 번 돌려 보인다 (다시 서 있으면 몇 초 뒤 또)
+	if free and on_floor and still > 0.97 and _flourish_t < 0.0 and weapon != "bow":
+		_still_t += delta
+		if _still_t > STILL_SHOW_AFTER:
+			_still_t = -(3.0 + fposmod(_idle_t * 7.31, 3.0))   # 전역 난수는 쓰지 않는다 (AI 난수 순서 그대로)
+			_flourish_t = 0.0
+			_flourish_len = 1.1
+	elif _flourish_t < 0.0:
+		_still_t = minf(_still_t, 0.0) if _still_t < 0.0 else 0.0
 	if _flourish_t >= 0.0:
-		_flourish_t += delta / 0.5
+		_flourish_t += delta / _flourish_len
 		var t := clampf(_flourish_t, 0.0, 1.0)
 		var e := 1.0 - pow(1.0 - t, 3.0)
 		var lift := sin(t * PI)
@@ -2284,6 +2315,7 @@ func _style_layer(delta: float, on_floor: bool, sprinting: bool, horiz: float, s
 				pos.y += lift * 0.07
 		if _flourish_t >= 1.0 or not free:
 			_flourish_t = -1.0
+			_flourish_len = 0.5
 	return [rot, pos]
 
 
