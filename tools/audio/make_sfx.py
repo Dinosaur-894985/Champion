@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""챔피언 효과음 생성기.
+"""바운드 듀얼리스트 효과음 생성기.
 
     python3 tools/audio/make_sfx.py
 

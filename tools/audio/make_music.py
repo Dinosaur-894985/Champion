@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""챔피언 배경음악 생성기.
+"""바운드 듀얼리스트 배경음악 생성기.
 
     python3 tools/audio/make_music.py
 
