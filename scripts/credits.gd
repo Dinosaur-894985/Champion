@@ -8,8 +8,8 @@ class_name Credits
 
 const GAME := "챔피언 (Champion)"
 
-## 만든 사람 이름: 출시할 때 원하는 이름(또는 팀 이름)으로 바꾸면 된다
-const MAKER := "김기찬"
+## 만든 사람 이름(가명·팀 이름). 실명은 넣지 않는다: 이 저장소와 게임은 누구나 볼 수 있다.
+const MAKER := "오이지 스튜디오 (Oiji Studio)"
 
 ## [제목, 줄들]
 const ENTRIES := [
