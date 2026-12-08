@@ -140,6 +140,8 @@ func net_hit_fx(result: String, damage: int, dir: Vector3, big: bool) -> void:
 		"hit", "guard_broken", "wrong_guard":
 			var r: Dictionary = MoveSet.REACTIONS["stagger" if big else "flinch"]
 			rig.hit_kick(global_transform.basis.inverse() * dir, float(r.kick))
+			if result == "guard_broken":
+				rig.react("guard_break")
 			_play(_wsnd("hit", str(target.weapon) if target else ""))
 			if big:
 				_play("hit_big", -4.0)

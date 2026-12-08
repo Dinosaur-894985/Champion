@@ -354,11 +354,11 @@ func animate(delta: float, local_vel: Vector3) -> void:
 		_leg_r.rotation.y = 0.0
 	if _mo != null:
 		# 믹사모 동작: 서 있기, 걷기/달리기, 점프, 착지, 맞기가 다리와 엉덩이를 정한다
-		_mo.update(delta, local_vel, airborne, vy, landed)
+		_mo.update(delta, local_vel, airborne, vy, landed, low)
 		_mo.apply_lower(_mo_nodes)
-		_calm_lower(_stance_amt * (1.0 - _air_amt) * CALM_STANCE, sta, drop)
+		_calm_lower(_calm_w(), sta, drop)
 		# 휘두를 때 앞발 내딛기는 그 위에 살짝 얹는다
-		var sw := 0.6 * stk * _stance_amt * (1.0 - _air_amt)
+		var sw := 0.6 * stk * _stance_amt * (1.0 - _air_amt) * (1.0 - _mo.busy())
 		if sw > 0.01:
 			var dr := 0.07 * stk
 			_leg_ik(_leg_l, _knee_l, -float(sta.stagger) * 0.5 - 0.2 * stk, dr, sw)
@@ -439,7 +439,7 @@ func animate(delta: float, local_vel: Vector3) -> void:
 		lean = -_lean_target - d * (-_dash_local.z) * 0.25 - 0.14 * stk + 0.04 * _coil
 		roll = -d * _dash_local.x * 0.3
 		# 차분한 서 있기: 살짝 앞으로 숙이고, 무게를 아주 천천히 옮긴다
-		var calm_k := _stance_amt * (1.0 - _air_amt) * CALM_STANCE
+		var calm_k := _calm_w()
 		lean -= 0.06 * calm_k
 		roll += sin(_t * 0.9) * 0.012 * calm_k
 	if _leg_kick_amt > 0.01:
@@ -462,7 +462,7 @@ func animate(delta: float, local_vel: Vector3) -> void:
 	# 걸으면 골반과 어깨가 반대로 비틀린다
 	var hip_yaw := -sin(_walk_phase) * lerpf(0.12, 0.2, _run_amt) * amt * fa * (1.0 - _air_amt)
 	if _mo != null:
-		var tq := _mo.torso_q.slerp(Quaternion.IDENTITY, _stance_amt * (1.0 - _air_amt) * CALM_STANCE)
+		var tq := _mo.torso_q.slerp(Quaternion.IDENTITY, _calm_w())
 		_torso.quaternion = tq * Quaternion.from_euler(Vector3(_lean_cur + _kick.x * 0.4 + breathe, _twist_cur, _roll_cur + _kick.z * 0.4))
 	else:
 		_hips.rotation.y = hip_yaw
@@ -476,7 +476,8 @@ func animate(delta: float, local_vel: Vector3) -> void:
 		_bow_arms(delta)
 	# 미끄러질 때: 몸을 낮추고 뒤로 젖히며 한쪽 다리를 앞으로 뻗는다
 	_low_amt = lerpf(_low_amt, low, clampf(delta * 12.0, 0, 1))
-	if _low_amt > 0.01:
+	var code_low := _low_amt if _mo == null or not _mo.has_slide() else 0.0   # 동작이 있으면 다리·높이는 동작이 정한다
+	if code_low > 0.01:
 		_leg_l.rotation.x = lerpf(_leg_l.rotation.x, -1.35, _low_amt)
 		_leg_r.rotation.x = lerpf(_leg_r.rotation.x, 0.6, _low_amt)
 		_knee_r.rotation.x = lerpf(_knee_r.rotation.x, -1.2, _low_amt)
@@ -484,13 +485,13 @@ func animate(delta: float, local_vel: Vector3) -> void:
 	var bounce := absf(sin(_t * 5.0)) * float(sta.bounce) * _stance_amt * (1.0 - _air_amt)
 	# 걸음마다 몸이 위아래로 들썩인다 (두 발이 엇갈릴 때 가장 높다)
 	var bob := (0.5 - absf(sin(_walk_phase))) * lerpf(0.04, 0.08, _run_amt) * amt * (1.0 - _air_amt)
-	position = Vector3(0, -_low_amt * 0.55 + bounce + bob - drop * (1.0 - _air_amt), _kick.x * -0.08)
+	position = Vector3(0, -code_low * 0.55 + bounce + bob - drop * (1.0 - _air_amt), _kick.x * -0.08)
 	if _mo != null:
 		# 엉덩이 높낮이는 동작이 정한다 (공격 준비·휘두르기로 낮아지는 것만 얹는다)
 		var r := _mo.root
-		var calm := _stance_amt * (1.0 - _air_amt) * CALM_STANCE
+		var calm := _calm_w()
 		r = r.lerp(Vector3(0, -drop * 0.6 + breathe * 0.4, 0), calm)
-		position = Vector3(r.x, -_low_amt * 0.55 + r.y - (0.05 * _coil + 0.07 * stk) * 0.6 * (1.0 - calm), r.z + _kick.x * -0.08)
+		position = Vector3(r.x, -code_low * 0.55 + r.y - (0.05 * _coil + 0.07 * stk) * 0.6 * (1.0 - calm), r.z + _kick.x * -0.08)
 	# 공중제비: 몸 가운데(허리 높이)를 축으로 앞으로 돈다
 	var flip := 0.0
 	if _flip_t >= 0.0:
@@ -500,7 +501,7 @@ func animate(delta: float, local_vel: Vector3) -> void:
 		if _flip_t >= 1.0 or (not airborne and _flip_t > 0.3):
 			_flip_t = -1.0
 			flip = 0.0
-	rotation.x = _low_amt * 0.35 + flip
+	rotation.x = code_low * 0.35 + flip
 	if flip != 0.0:
 		var c := Vector3(0, 0.95, 0)
 		position += c - c.rotated(Vector3.RIGHT, flip)
@@ -557,6 +558,17 @@ func _animate_full(delta: float) -> void:
 func celebrate() -> void:
 	if _mo != null:
 		_mo.celebrate()
+
+
+## 차분한 서 있기를 섞는 정도: 서 있을수록 크고, 넘어지기·막기 깨짐·미끄러지기 동작 중에는 뺀다
+func _calm_w() -> float:
+	return _stance_amt * (1.0 - _air_amt) * CALM_STANCE * (1.0 - _mo.busy())
+
+
+## 넘어졌다 일어나기("knockdown"), 막기 깨져 휘청("guard_break"). 동작이 없으면 아무것도 안 한다
+func react(kind: String) -> void:
+	if _mo != null:
+		_mo.react(kind)
 
 
 ## 서 있기를 차분하게: 믹사모 대기 동작 대신 다리를 어깨너비로 벌리고 앞뒤로 엇갈려 무릎을 살짝 굽힌 자세.

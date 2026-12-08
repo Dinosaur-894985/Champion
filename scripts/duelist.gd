@@ -1647,6 +1647,7 @@ func _take_hit(info: Dictionary, dir: Vector3) -> String:
 			_apply_damage(damage / 2, dir, true)
 			if not dead:
 				_stagger(MoveSet.REACTIONS.guard_break.time)
+				rig.react("guard_break")
 			return "hit"
 		_play(_wsnd("clash"), -4.0)
 		_push = dir * (3.0 if big else 1.5)
@@ -1675,6 +1676,7 @@ func _take_hit(info: Dictionary, dir: Vector3) -> String:
 			_apply_damage(damage / 2, dir, true)
 			if not dead:
 				_stagger(MoveSet.REACTIONS.guard_break.time)
+				rig.react("guard_break")
 			return "hit"
 		_play(_wsnd("clash"))
 		_push = dir * (4.0 if big else 2.0)
@@ -1686,6 +1688,7 @@ func _take_hit(info: Dictionary, dir: Vector3) -> String:
 			_apply_damage(damage / 2, dir, true)
 			if not dead:
 				_stagger(MoveSet.REACTIONS.guard_break.time)
+				rig.react("guard_break")
 			return "hit"
 		if randf() < counter_chance and not info.get("projectile", false):
 			# 막아낸 뒤 상대가 튕겨난 틈에 바로 반격
@@ -2887,6 +2890,7 @@ func _after_hit(result: String, info: Dictionary, dir: Vector3) -> void:
 		apply_knockback(Vector3(dir.x, 0, dir.z).normalized() * l.x + Vector3.UP * l.y)
 	if info.get("knockdown", false):
 		_stagger(MoveSet.REACTIONS.knockdown.time)
+		rig.react("knockdown")   # 넘어졌다 일어난다 (몸 동작)
 
 
 ## 강한 공격이나 던지기로 날려 보낸다
