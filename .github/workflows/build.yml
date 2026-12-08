@@ -140,6 +140,11 @@ jobs:
           godot --headless --fixed-fps 60 -s res://tests/loading_test.gd 2>&1 | grep -vE 'Parameter "m" is null|mesh_get_surface_count' | tee loading.log
           grep -q "LOADING => OK" loading.log
 
+      - name: "자동 점검 (관절 범위·몸과 무기 관통)"
+        run: |
+          godot --headless --fixed-fps 60 -s res://tests/body_limits_test.gd 2>&1 | grep -vE 'Parameter "m" is null|mesh_get_surface_count' | tee limits.log
+          grep -q "LIMITS => OK" limits.log
+
       - name: "자동 점검 (캐릭터 3개 저장)"
         run: |
           godot --headless --fixed-fps 60 -s res://tests/roster_test.gd 2>&1 | grep -vE 'Parameter "m" is null|mesh_get_surface_count' | tee roster.log

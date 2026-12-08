@@ -683,7 +683,7 @@ static func hitstop_time(weapon: String, big: bool) -> float:
 
 
 ## 무기마다 두 손으로 쥐는 자리 (손잡이 기준 +Y 거리). 없으면 한 손 무기.
-const GRIP2 := {"greatsword": -0.2, "spear": 0.72, "staff": 0.42, "hammer": -0.32}
+const GRIP2 := {"greatsword": -0.12, "spear": 0.72, "staff": 0.42, "hammer": -0.32}
 
 static func build_model(parent: Node3D, weapon: String, left_hand := false, opts := {}) -> Dictionary:
 	weapon = valid(weapon)

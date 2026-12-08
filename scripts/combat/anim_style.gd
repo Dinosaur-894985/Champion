@@ -52,7 +52,7 @@ const STYLES := {
 		"antic": 0.32, "follow": 0.3, "snap": "cubic", "flourish": "heave", "land": 1.8,
 		"guard": [Vector3(140, -30, -10), Vector3(0, -20, 0), -0.55, 0.06, 0.9],
 		# 두 손으로 자루를 잡고 몸 가운데 앞에 세운다 (오른손이 날밑 쪽, 왼손이 그 아래)
-		"hold": {"hand": Vector3(0.05, 0.16, -0.34), "dir": Vector3(-0.12, 0.8, -0.58), "side": Vector3(1, 0, 0), "twist": -0.2, "lean": 0.1},
+		"hold": {"hand": Vector3(0.04, 0.2, -0.45), "dir": Vector3(-0.12, 0.8, -0.58), "side": Vector3(1, 0, 0), "twist": -0.2, "lean": 0.1},
 		"run_hold": {"hand": Vector3(0.12, 0.35, -0.22), "dir": Vector3(0.15, 0.45, 0.88), "side": Vector3(1, 0, 0)},
 		"left": [Vector3(60, 0, -20), 1.0],
 		"stance": {"spread": 0.2, "stagger": 0.18, "crouch": 0.12, "bounce": 0.0},
@@ -74,14 +74,15 @@ const STYLES := {
 	},
 	# 창: 낮게 깔고 창끝을 길게 앞으로. 길게 뻗었다가 끌어당긴다
 	"spear": {
-		"show": "heave",   # 가만히 있으면 보여 주는 전투 대기 동작 (BodyRig._idle_show)
+		"show": "spin",   # 가만히 있으면 보여 주는 전투 대기 동작 (BodyRig._idle_show)
 		"fp_rest": [Vector3(-4, 6, -8), Vector3(-0.02, -0.02, 0.02)],
 		"fp_run": [Vector3(-20, 0, 0), Vector3(0.0, -0.08, 0.12)],
 		"fp_air": [Vector3(20, 0, 10), Vector3(0.0, 0.06, 0.0)],
 		"idle": [0.006, 1.4], "pump": 0.025, "alt": false,
 		"antic": 0.24, "follow": 0.25, "snap": "expo", "flourish": "twirl", "land": 1.2,
 		"guard": [Vector3(58, -6, 0), Vector3(-72, 0, 0), -0.6, 0.14, 0.45],
-		"hold": {"hand": Vector3(0.17, 0.1, -0.04), "dir": Vector3(-0.45, 0.5, -0.74), "free_side": true, "twist": -0.3, "lean": 0.12},
+		# 창끝을 앞 위로 비스듬히 세우고 자루 끝은 오른 허벅지 바깥 뒤로 (자루가 몸 앞을 가로지르지 않게)
+		"hold": {"hand": Vector3(0.2, 0.05, -0.12), "dir": Vector3(-0.25, 0.75, -0.6), "free_side": true, "twist": -0.3, "lean": 0.12},
 		"left": [Vector3(60, 0, -20), 0.6],
 		"stance": {"spread": 0.18, "stagger": 0.36, "crouch": 0.12, "bounce": 0.0},
 		"run": "low", "lean": 0.35, "amp": 1.2, "air_flip": 0.0,

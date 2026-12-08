@@ -78,6 +78,8 @@ var _parent := PackedInt32Array()
 var _grip := {}                # 손가락 뼈 번호 → 쥐는 자세 지역 회전
 var _kb := Basis()             # 뼈대 공간 → rig 공간 (회전만)
 var _pelvis := Vector3.ZERO    # 골반 쉬는 자리 (rig 공간)
+var _twist := {}               # 아래팔 뼈 번호 → 손목 관절: 손바닥 뒤집기의 반을 아래팔이 나눠 진다 (사람 팔처럼)
+const TWIST_SHARE := 0.5
 
 
 static func available() -> bool:
@@ -186,6 +188,7 @@ func setup(rig: Node3D, build: CharacterBuild, joints: Dictionary) -> Dictionary
 		_add_map("upperarm_" + side, joints["arm_" + side])
 		_add_map("lowerarm_" + side, joints["elbow_" + side])
 		_add_map("hand_" + side, joints["wrist_" + side])
+		_twist[skeleton.find_bone("lowerarm_" + side)] = joints["wrist_" + side]
 		_add_map("thigh_" + side, joints["leg_" + side])
 		_add_map("calf_" + side, joints["knee_" + side])
 		_add_map("foot_" + side, joints.get("ankle_" + side, joints["knee_" + side]))
@@ -266,6 +269,9 @@ func apply() -> void:
 			b = Basis(Quaternion(a).slerp(Quaternion(c), float(src[2])))
 		else:
 			b = _cached(cache, src)
+		if _twist.has(m[0]):
+			var tw := BodyLimits.wrist_parts((_twist[m[0]] as Node3D).transform.basis).x
+			b = b * Basis(Vector3.UP, tw * TWIST_SHARE)
 		targets[m[0]] = _k_inv * (b * (_cal[m[0]] as Basis))
 	var count := skeleton.get_bone_count()
 	var glob: Array[Basis] = []
