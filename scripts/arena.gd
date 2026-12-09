@@ -1301,12 +1301,8 @@ func _style_planter(center: Vector3, size: Vector3, b: Dictionary) -> void:
 	_part(LowPoly.box(Vector3(size.x, pot_h, size.z)), _mats.stone2, Vector3(center.x, bottom + pot_h * 0.5, center.z))
 	_part(LowPoly.box(Vector3(size.x + 0.1, 0.14, size.z + 0.1)), _mats.coral, Vector3(center.x, bottom + pot_h - 0.05, center.z))
 	var seed_v := int(absf(b.c.x * 7.0 + b.c.y * 13.0))
-	_part(LowPoly.box(Vector3(size.x - 0.16, 0.48, size.z - 0.16)), _mats.leaf, Vector3(center.x, bottom + pot_h + 0.2, center.z), Vector3.ZERO, 0.05, seed_v)
-	# 덤불 위 작은 꽃 몇 송이
-	for k in 3:
-		var a := TAU * k / 3.0 + seed_v
-		var p := Vector3(center.x + cos(a) * size.x * 0.25, bottom + size.y + 0.04, center.z + sin(a) * size.z * 0.25)
-		_part(LowPoly.sphere(0.12, 5, 3), _mats.gold if k == 0 else _mats.coral, p)
+	# 꽃 핀 덤불 (블렌더로 다듬은 모델)
+	ArenaDeco.bush(_cur, Vector3(center.x, bottom + pot_h - 0.06, center.z), size, _mats, seed_v)
 
 
 func _build_lift(l: Dictionary) -> void:
@@ -1521,20 +1517,33 @@ func _build_backdrop() -> void:
 		var col := LowPoly.part(self, LowPoly.cyl(rng.randf_range(4.0, 7.0), rng.randf_range(6.0, 9.0), h, 7, 2), _mats.rock, p, Vector3.ZERO, 0.6, i)
 		col.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		LowPoly.part(self, LowPoly.cyl(rng.randf_range(4.2, 7.2), rng.randf_range(4.0, 7.0), 1.2, 7), grass2, p + Vector3.UP * (h * 0.5 + 0.4), Vector3.ZERO, 0.3, i + 50)
+		_column_tops.append(p + Vector3.UP * (h * 0.5 + 1.0))
+	# 골짜기의 나무·덤불·바위 (Nature: 블렌더로 다듬은 모델, 모델마다 한 번에 그린다)
+	var green := {"bark": (bark as StandardMaterial3D).albedo_color, "leaves": (leaf as StandardMaterial3D).albedo_color}
+	var pink := {"bark": green.bark, "leaves": (leaf2 as StandardMaterial3D).albedo_color}
+	var flora := Nature.Batch.new(self, green)
 	for i in 46:
 		var a := rng.randf() * TAU
 		var r := rng.randf_range(34.0, 120.0)
 		var p := Vector3(cos(a) * r, 0, sin(a) * r)
 		p.y = _hill_height(p.x, p.z) - 0.2
-		var tree := Node3D.new()
-		tree.position = p
-		tree.rotation.y = rng.randf() * TAU
-		tree.scale = Vector3.ONE * rng.randf_range(1.6, 2.8)
-		add_child(tree)
-		LowPoly.part(tree, LowPoly.cyl(0.16, 0.24, 2.0, 6), bark, Vector3(0, 1.0, 0), Vector3.ZERO, 0.03, i)
-		var lm: Material = leaf2 if i % 4 == 0 else leaf
-		LowPoly.part(tree, LowPoly.sphere(1.3, 7, 5), lm, Vector3(0, 2.8, 0), Vector3.ZERO, 0.22, i + 100)
-		LowPoly.part(tree, LowPoly.sphere(0.9, 6, 4), grass2 if i % 3 == 0 else lm, Vector3(0.6, 3.4, 0.3), Vector3.ZERO, 0.15, i + 200)
+		flora.add_h(TREES[i % TREES.size()], p, rng.randf() * TAU, rng.randf_range(6.5, 11.0), rng.randf_range(0.88, 1.06),
+				pink if i % 4 == 0 else {})
+	for i in 40:
+		var a := rng.randf() * TAU
+		var r := rng.randf_range(30.0, 110.0)
+		var p := Vector3(cos(a) * r, 0, sin(a) * r)
+		p.y = _hill_height(p.x, p.z) - 0.15
+		if i % 3 == 0:
+			flora.add(ROCKS[i % ROCKS.size()], p, rng.randf() * TAU, rng.randf_range(1.6, 3.4), 1.0, {"rock": _pal.rock.lightened(0.15)})
+		else:
+			flora.add(BUSHES[i % BUSHES.size()], p, rng.randf() * TAU, rng.randf_range(1.8, 3.2), rng.randf_range(0.9, 1.05))
+	# 바위 기둥 꼭대기 덤불
+	for k in _column_tops.size():
+		var q: Vector3 = _column_tops[k]
+		flora.add(BUSHES[k % BUSHES.size()], q + Vector3(1.2, -0.4, 0.6), k * 1.3, 2.2)
+		flora.add_h(TREES[(k + 2) % TREES.size()], q + Vector3(-1.4, -0.4, -0.8), k * 0.7, 5.5)
+	flora.done()
 
 
 ## 하늘 풍경: 경기장 둘레를 천천히 도는 열기구와 둥실 떠 있는 바위섬.
@@ -1599,9 +1608,10 @@ func _build_sky_life() -> void:
 		var w := rng.randf_range(3.0, 5.5)
 		LowPoly.part(isl, LowPoly.cyl(w, 0.4, w * 1.6, 7, 2), _mats.rock, Vector3(0, -w * 0.8, 0), Vector3.ZERO, 0.35, i + 30)
 		LowPoly.part(isl, LowPoly.cyl(w + 0.15, w, 0.5, 7), grass, Vector3(0, 0.2, 0), Vector3.ZERO, 0.12, i + 40)
-		LowPoly.part(isl, LowPoly.cyl(0.18, 0.25, 1.8, 6), bark, Vector3(w * 0.3, 1.3, 0))
-		LowPoly.part(isl, LowPoly.sphere(1.2, 7, 5), _mats.leaf, Vector3(w * 0.3, 2.7, 0), Vector3.ZERO, 0.2, i + 50)
 		LowPoly.merge_children(isl, false)
+		var paint := {"bark": (bark as StandardMaterial3D).albedo_color, "leaves": _pal.leaf}
+		Nature.place(isl, TREES[i % 2], paint, Vector3(w * 0.3, 0.4, 0), i * 1.1, Nature.scale_to(TREES[i % 2], 3.6), false)
+		Nature.place(isl, BUSHES[i % BUSHES.size()], paint, Vector3(-w * 0.35, 0.4, w * 0.2), i * 0.8, 1.3, false)
 		var bob := create_tween().set_loops().set_trans(Tween.TRANS_SINE)
 		bob.tween_property(isl, "position:y", isl.position.y + 1.2, 4.0 + i * 0.7)
 		bob.tween_property(isl, "position:y", isl.position.y, 4.0 + i * 0.7)
@@ -1610,6 +1620,12 @@ func _build_sky_life() -> void:
 # ---------------- 미래 항구 풍경 ----------------
 
 const SEA_Y := -30.0
+## 풍경 모델 (assets/nature)
+const TREES := ["tree_round_1", "tree_round_2", "tree_maple_1", "tree_maple_2", "tree_maple_3"]
+const BUSHES := ["bush_1", "bush_flowers_1", "bush_2", "bush_flowers_2", "bush_3"]
+const ROCKS := ["rock_1", "rock_2", "rock_3", "rock_4", "rock_5"]
+var _column_tops: Array = []
+var _flora := {}   # 부모 노드 -> Nature.Batch (풍경 나무를 모아 한 번에 그린다)
 
 
 ## 바다 위 고층 건물 한 채. kind 0 = 층층이 좁아지는 네모 탑, 1 = 둥근 탑 + 돔, 2 = 쌍둥이 탑과 이음 다리.
@@ -1800,17 +1816,9 @@ func _peak(parent: Node3D, p: Vector3, r: float, h: float, seed_v: int, rock: Ma
 
 ## 눈 쌓인 전나무 (줄기 + 세 겹 잎 + 잎 끝의 눈)
 func _pine(parent: Node3D, p: Vector3, sc: float, seed_v: int, bark: Material, needles: Material, snow: Material) -> void:
-	var t := Node3D.new()
-	t.position = p
-	t.rotation.y = seed_v * 0.9
-	t.scale = Vector3.ONE * sc
-	parent.add_child(t)
-	LowPoly.part(t, LowPoly.cyl(0.1, 0.16, 1.0, 6), bark, Vector3(0, 0.5, 0))
-	for k in 3:
-		var w := 1.1 - k * 0.3
-		var y := 1.0 + k * 0.8
-		LowPoly.part(t, LowPoly.cyl(0.05, w, 1.2, 7), needles, Vector3(0, y + 0.5, 0), Vector3.ZERO, 0.05, seed_v + k)
-		LowPoly.part(t, LowPoly.cyl(0.04, w * 0.55, 0.45, 7), snow, Vector3(0, y + 0.95, 0), Vector3.ZERO, 0.03, seed_v + k + 9)
+	var paint := {"bark": (bark as StandardMaterial3D).albedo_color, "leaves": (needles as StandardMaterial3D).albedo_color,
+			"snow": (snow as StandardMaterial3D).albedo_color}
+	_flora_at(parent).add_h("pine_%d_snow" % (1 + seed_v % 4), p, seed_v * 0.9, 3.6 * sc, 1.0, paint)
 
 
 ## 설산 사원: 구름바다 위로 솟은 눈 봉우리들. 가까운 바위 봉우리 하나에는 작은 사원과 전나무,
@@ -1864,6 +1872,7 @@ func _build_peaks() -> void:
 			_temple(scenery, base + Vector3.UP * (h * 0.62), a)
 	if temple_at < 0:
 		_temple(scenery, Vector3(cos(0.3) * 60.0, -8.0, sin(0.3) * 60.0), 0.3)
+	_flush_flora()
 	LowPoly.merge_static(scenery)
 
 
@@ -1949,15 +1958,22 @@ const LAKE_Y := -16.0
 
 ## 꽃나무 한 그루 (줄기 + 분홍 꽃 덩어리 셋). parent 에 붙이고 합치는 건 부르는 쪽이 한다.
 func _blossom_tree(parent: Node3D, p: Vector3, sc: float, seed_v: int, bark: Material, petals: Array) -> void:
-	var t := Node3D.new()
-	t.position = p
-	t.rotation.y = seed_v * 0.7
-	t.scale = Vector3.ONE * sc
-	parent.add_child(t)
-	LowPoly.part(t, LowPoly.cyl(0.14, 0.24, 2.2, 6), bark, Vector3(0, 1.1, 0), Vector3(0, 0, 6), 0.03, seed_v)
-	LowPoly.part(t, LowPoly.sphere(1.25, 7, 5), petals[seed_v % petals.size()], Vector3(0, 2.7, 0), Vector3.ZERO, 0.22, seed_v + 100)
-	LowPoly.part(t, LowPoly.sphere(0.85, 6, 4), petals[(seed_v + 1) % petals.size()], Vector3(0.7, 3.1, 0.2), Vector3.ZERO, 0.18, seed_v + 200)
-	LowPoly.part(t, LowPoly.sphere(0.7, 6, 4), petals[(seed_v + 2) % petals.size()], Vector3(-0.6, 3.2, -0.3), Vector3.ZERO, 0.18, seed_v + 300)
+	var paint := {"bark": (bark as StandardMaterial3D).albedo_color,
+			"leaves": (petals[seed_v % petals.size()] as StandardMaterial3D).albedo_color}
+	_flora_at(parent).add_h(TREES[seed_v % 2], p - Vector3.UP * 0.1, seed_v * 0.7, 4.0 * sc, 1.0, paint)
+
+
+## 풍경 나무 모음 (부모마다 하나). 다 놓은 뒤 _flush_flora 로 그린다
+func _flora_at(parent: Node3D) -> Nature.Batch:
+	if not _flora.has(parent):
+		_flora[parent] = Nature.Batch.new(parent, {})
+	return _flora[parent]
+
+
+func _flush_flora() -> void:
+	for b in _flora.values():
+		(b as Nature.Batch).done()
+	_flora.clear()
 
 
 ## 노을 정원: 해 질 녘 잔잔한 호수 한가운데 솟은 절벽 위 정원.
@@ -2005,6 +2021,11 @@ func _build_lake() -> void:
 		LowPoly.part(scenery, LowPoly.cyl(w * 0.75, w * 0.85, 0.4, 7), moss, p + Vector3.UP * 1.1, Vector3.ZERO, 0.15, i + 120)
 		for k in (1 if w < 4.0 else 2):
 			_blossom_tree(scenery, p + Vector3(k * w * 0.4, 1.3, -k * w * 0.2), rng.randf_range(1.2, 1.9), i * 3 + k, bark, petals)
+		# 섬 가장자리 바위와 꽃덤불
+		_flora_at(scenery).add(ROCKS[i % ROCKS.size()], p + Vector3(-w * 0.7, 0.9, w * 0.3), i * 1.7, rng.randf_range(1.2, 2.0), 1.0, {"rock": _pal.rock})
+		_flora_at(scenery).add("bush_flowers_%d" % (1 + i % 2), p + Vector3(w * 0.2, 1.25, w * 0.45), i * 0.9, 1.5, 1.0,
+				{"leaves": (moss as StandardMaterial3D).albedo_color.darkened(0.15)})
+	_flush_flora()
 	LowPoly.merge_static(scenery)
 
 
@@ -2048,6 +2069,7 @@ func _build_lanterns() -> void:
 		LowPoly.part(isl, LowPoly.cyl(w + 0.15, w, 0.5, 7), moss, Vector3(0, 0.2, 0), Vector3.ZERO, 0.12, i + 40)
 		_blossom_tree(isl, Vector3(w * 0.25, 0.4, 0), 1.3, i, bark, petals)
 		LowPoly.merge_children(isl, true)
+		_flush_flora()
 		var bob := create_tween().set_loops().set_trans(Tween.TRANS_SINE)
 		bob.tween_property(isl, "position:y", isl.position.y + 1.2, 4.0 + i * 0.7)
 		bob.tween_property(isl, "position:y", isl.position.y, 4.0 + i * 0.7)
