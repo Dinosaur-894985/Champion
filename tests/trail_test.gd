@@ -127,7 +127,8 @@ func _process(_delta: float) -> bool:
 	if _f > 90 and _f < 160:
 		ai._think_t = 1.0
 		_v.ai_max = maxi(int(_v.get("ai_max", 0)), _ai_pts(ai))
-	if _f == 200:
+	# 끝 확인: 바로 그 순간 AI 의 느린 무기(망치)가 막 맞혀 멈춤 중이면 멈춤이 풀릴 때까지 조금 기다린다
+	if _f >= 200 and (Engine.time_scale > 0.999 or _f >= 215):
 		var w := p.weapon
 		_v.ts_end = Engine.time_scale
 		if off:

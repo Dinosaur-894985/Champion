@@ -101,3 +101,11 @@ static func make_fill(sun_rot: Vector3, color: Color, energy: float) -> Directio
 	fill.shadow_enabled = false
 	fill.sky_mode = DirectionalLight3D.SKY_MODE_LIGHT_ONLY
 	return fill
+
+
+## 맵별 색보정 표 (Arena.ENV 의 grade_lo/grade_hi, 없으면 기본: 그늘 살짝 푸르게, 밝은 곳 살짝 따뜻하게)
+static var _grades := {}
+static func grade(theme: String, e: Dictionary) -> Texture3D:
+	if not _grades.has(theme):
+		_grades[theme] = RenderFinish.grade_lut(e.get("grade_lo", Color(-0.02, 0.0, 0.04)), e.get("grade_hi", Color(0.03, 0.015, -0.02)))
+	return _grades[theme]

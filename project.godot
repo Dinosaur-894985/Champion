@@ -8,7 +8,7 @@ config_version=5
 config/name="Champion"
 config/description="오프라인 1대1 1인칭 근접 전투 게임"
 run/main_scene="res://scenes/main.tscn"
-config/features=PackedStringArray("4.3", "Forward Plus")
+config/features=PackedStringArray("4.7", "Forward Plus")
 
 [autoload]
 
@@ -22,6 +22,8 @@ window/stretch/mode="canvas_items"
 window/stretch/aspect="expand"
 
 [physics]
+
+3d/physics_engine="GodotPhysics3D"
 
 common/physics_ticks_per_second=120
 common/max_physics_steps_per_frame=12

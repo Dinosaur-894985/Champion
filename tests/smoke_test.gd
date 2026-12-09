@@ -396,8 +396,10 @@ func _set_goal(player: Player, ai: Duelist) -> void:
 	var g: Array = CHASE_GOALS[_goal]
 	player.global_position = _P(g[0])
 	player.velocity = Vector3.ZERO
-	if Game.mix_override > 0:
-		player._zip_cd = 999.0   # 판을 바꾼 점검: 서 있는 플레이어가 옆 짚라인을 잡고 내려가 버리지 않게
+	# 서 있는 플레이어가 옆 짚라인을 잡고 내려가 버리지 않게 (탄 채로 옮겨져도 내린다)
+	player._zip_cd = 999.0
+	if player.sm.is_in(["zip"]):
+		player.sm.go("free")
 	ai.traits["wall_climb"] = g[2]
 	ai.skills._cd["grapple"] = 999.0   # 갈고리 지름길 없이 길찾기만 본다
 	ai.global_position = Vector3(0, 0.1, 0)

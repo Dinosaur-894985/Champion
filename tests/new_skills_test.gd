@@ -158,6 +158,9 @@ func _decoy(p: Player, ai: Duelist) -> void:
 		_v.used = p.use_skill("decoy")
 		_v.cloak = p.skills.cloaked()
 		_v.decoy = is_instance_valid(p.decoy)
+		# AI 가 분신을 꿰뚫어 볼 확률(난수)은 빼고, 속았을 때를 본다
+		ai._decoy_seen = p.decoy
+		ai._decoy_wise = false
 	if _f > 4 and _f < 200 and ai._fooled():
 		_v.fooled = true
 	if _f == 200:
