@@ -160,6 +160,31 @@ var _show_free_left := false
 var _twist_target_add := 0.0
 var _show_jab := false
 var _wrist_l_eul := Vector3.ZERO     # 두 손 무기를 한 손으로 돌리는 동안 왼손을 뗀다
+## 관절 범위와 몸·무기 관통 막기 (BodyLimits)
+var _limits: BodyLimits
+var _holder_r: Node3D            # 오른손 무기 (손 노드의 자식)
+var _holder_l: Node3D            # 왼손 무기 (쌍단검·수리검)
+var _holder_base := [Transform3D(), Transform3D()]
+var _seg := [[], []]             # 무기 길이 방향 선분 (손 노드 기준) [오른, 왼]
+# 지난 프레임에 보여 준 (몸 밖) 어깨·손목 자세 (오른·왼). 다음 프레임은 여기서 동작 쪽으로 옮겨 간다
+var _corr := [Basis(), Basis(), Basis(), Basis()]   # 지난 프레임에 밀어낸 만큼 (어깨, 손목 × 오른·왼)
+var _anim_a := [Basis(), Basis()]   # 이번 프레임 밀기 전 어깨·손목 (다시 고칠 때 기준)
+var _anim_w := [Basis(), Basis()]
+var _fix_dt := 1.0 / 60.0
+var _hand_sm := [Transform3D(), Transform3D()]   # 무기 든 손 자리 (모델 손을 천천히 따라간 값)
+var _hand_sm_ok := [false, false]
+const HAND_FOLLOW := 0.2
+const CORR_EASE := 8.0             # 밀어낸 것을 푸는 빠르기 (1초에)
+var _push := [Vector3.ZERO, Vector3.ZERO]   # 이번 프레임 처음 밀어낸 방향 (무기가 몸을 가로지를 때 좌우로 왔다 갔다 하지 않게)
+var _arm_r_eul := Vector3(55, -15, 0)   # 오른팔 움직임 상태 (어깨 오일러, 도) — 관통 막기로 고친 값은 여기 안 들어간다
+var _elbow_r_ang := 0.15
+var _grip_last := []             # 왼손 자루 쥐기 지난 답 [자루 자리, 자루 방향, [어깨, 팔꿈치, 손목]]
+var _gripping := false           # 이번 프레임 왼손이 두 손 무기 자루를 잡았나
+var _spin_kind := ""             # 손 안에서 무기를 돌리는 중 ("twirl", "spin")
+var _spin_env := 0.0
+var audit_note := ""
+## 점검용: 끄면 관절 범위·관통 막기를 하지 않는다 (전후 비교, 실행 인자 limits=off)
+static var limits_on := not OS.get_cmdline_user_args().has("limits=off")
 ## 서 있기: 믹사모 복싱 대기 동작(통통 튀는 것) 대신 코드로 만든 차분한 자세 (0~1 섞는 정도)
 const CALM_STANCE := 1.0
 
@@ -407,7 +432,7 @@ func animate(delta: float, local_vel: Vector3) -> void:
 		# 두 팔을 걸음에 맞춰 앞뒤로 힘차게 흔든다 (오른팔은 왼다리와 함께 앞으로)
 		var pump := Vector3(sin(_walk_phase) * 38.0, 0, 0) if str(st.run) == "back" and not st.has("run_hold") else Vector3(sin(_walk_phase) * 6.0, 0, 0)
 		sh_t = sh_t.lerp(rp[0] + pump, run_arm)
-		wr_t = wr_t.lerp(rp[1], run_arm)
+		wr_t = wr_t.lerp(_wrist_ok(rp[1]), run_arm)
 		el_t = lerpf(el_t, float(rp[2]), run_arm)
 	elif _neutral:
 		# 걸을 때 무기 든 팔도 조금 흔든다
@@ -423,10 +448,14 @@ func animate(delta: float, local_vel: Vector3) -> void:
 	if _strike_amt > 0.0:
 		# 휘두른 끝을 조금 지나갔다가 돌아온다
 		sh_t += _strike_over * sin((1.0 - _strike_amt) * PI)
-	_arm_r.rotation_degrees = _arm_r.rotation_degrees.lerp(sh_t, k)
+	# 움직임 상태는 따로 둔다 (관통 막기로 고친 자세가 다음 프레임 움직임에 섞여 들어가 흔들리지 않게)
+	_arm_r_eul = _arm_r_eul.lerp(sh_t, k)
+	_arm_r.rotation_degrees = _arm_r_eul
 	_wrist_eul = _wrist_eul.lerp(wr_t, k)
-	_wrist.transform.basis = Basis.from_euler(_wrist_eul * (PI / 180.0)) * Basis(Vector3.UP, _show_spin)
-	_elbow_r.rotation.x = lerpf(_elbow_r.rotation.x, el_t, k)
+	_wrist.transform.basis = Basis.from_euler(_wrist_eul * (PI / 180.0)) * Basis(Vector3.UP, _show_spin if _spin_kind == "" else 0.0)
+	_spin_holders()
+	_elbow_r_ang = lerpf(_elbow_r_ang, el_t, k)
+	_elbow_r.transform.basis = Basis(Vector3.RIGHT, _elbow_r_ang)
 	var tk := clampf(delta * 10.0, 0, 1)
 	var lean := -_lean_target - d * (-_dash_local.z) * 0.25 - float(st.lean) * _run_amt * (1.0 - _air_amt) \
 			- 0.18 * _air_amt - 0.14 * stk - 0.22 * land_k + 0.04 * _coil \
@@ -481,6 +510,15 @@ func animate(delta: float, local_vel: Vector3) -> void:
 		_leg_l.rotation.x = lerpf(_leg_l.rotation.x, -1.35, _low_amt)
 		_leg_r.rotation.x = lerpf(_leg_r.rotation.x, 0.6, _low_amt)
 		_knee_r.rotation.x = lerpf(_knee_r.rotation.x, -1.2, _low_amt)
+	# 팔다리를 다 잡은 뒤: 관절 범위 + 몸을 뚫지 않게 (오른팔이 움직였으면 두 손 무기 왼손은 다시 자루를 쥔다)
+	if _limits != null and limits_on:
+		_limits.update_caps()
+	_fix_dt = delta
+	_arm_fix(true)
+	if _gripping:
+		_grip_fix()
+	else:
+		_arm_fix(false)
 	# 가볍게 들썩이며 서는 무기 (맨몸, 수리검)
 	var bounce := absf(sin(_t * 5.0)) * float(sta.bounce) * _stance_amt * (1.0 - _air_amt)
 	# 걸음마다 몸이 위아래로 들썩인다 (두 발이 엇갈릴 때 가장 높다)
@@ -542,7 +580,12 @@ func _overlay_and_skin(delta: float) -> void:
 				m.material_overlay = want
 	if _skin != null:
 		_skin.apply()
+		var hand_was: Array = [_hand_r.transform, _hand_l.transform]
 		_fix_hands()
+		if _hand_moved(hand_was) and _recheck():
+			# 모델 손 자리로 옮기니 무기가 몇 cm 움직여 몸에 닿았다: 한 번 더 밀어내고 다시 옮겨 담는다
+			_skin.apply()
+			_fix_hands()
 
 
 ## 온몸 동작 (쓰러지기, 승리): 팔까지 동작대로. 무기는 손목에 붙어 있어 같이 움직인다
@@ -609,6 +652,8 @@ func _calm_lower(w: float, sta: Dictionary, drop: float) -> void:
 func _idle_show(delta: float, speed: float) -> Array:
 	_show_spin = 0.0
 	_show_spin_l = 0.0
+	_spin_kind = ""
+	_spin_env = 0.0
 	_show_free_left = false
 	_show_jab = false
 	var calm := _neutral and speed < 0.3 and not airborne and _bow_amt <= 0.001 and _cast_amt < 0.05 \
@@ -637,13 +682,19 @@ func _idle_show(delta: float, speed: float) -> Array:
 	match _show_kind:
 		"twirl":
 			# 손목을 돌려 무기를 손 안에서 한 바퀴 빙글 (쌍단검은 왼손이 조금 늦게 따라 한다)
+			# 손목은 그대로 두고 무기만 손가락 사이에서 몸 바깥쪽으로 세워 한 바퀴 (손목을 한 바퀴 비틀 수는 없다)
+			_spin_kind = "twirl"
+			_spin_env = env
 			_show_spin = TAU * e
 			var el := clampf((t - 0.32) / 0.5, 0.0, 1.0)
 			_show_spin_l = -TAU * el * el * (3.0 - 2.0 * el)
 			return [env, null, Vector3(18, 0, -6), null, -0.15]
 		"spin":
 			# 긴 자루를 한 손으로 몸 앞에서 한 바퀴 돌리고 다시 두 손으로 잡는다
+			# 자루 가운데를 쥐고 몸 옆에서 세로로 돌린다 (돌리는 동안 손이 자루 가운데로 미끄러진다)
 			_show_free_left = env > 0.3
+			_spin_kind = "spin"
+			_spin_env = env
 			_show_spin = TAU * e
 			return [env, null, Vector3(30, 0, 10), null, -0.2]
 		"heave":
@@ -668,9 +719,13 @@ func _left_arm(delta: float) -> void:
 	var k := clampf(delta * _pose_speed, 0, 1)
 	_reach_amt = lerpf(_reach_amt, reach, clampf(delta * 14.0, 0, 1))
 	_cast_amt = lerpf(_cast_amt, cast, clampf(delta * (18.0 if cast > _cast_amt else 9.0), 0, 1))
+	_gripping = false
 	if _grip2 != null and _reach_amt < 0.5 and _cast_amt < 0.35 and not _show_free_left \
 			and _torso.to_local(_grip2.global_position).distance_to(_arm_l.position) < _upper + _fore + (0.3 if weapon == "greatsword" else 0.14):
-		_grip_left(_grip2)
+		_gripping = true
+		if _limits == null or not limits_on or frozen:
+			_grip_left(_grip2)
+		# (관통 막기가 켜져 있으면 오른팔을 다 고친 뒤 _grip_fix 가 쥔다)
 		return
 	var target := Vector3(20, 0, -12)
 	var elbow := 0.45
@@ -689,7 +744,7 @@ func _left_arm(delta: float) -> void:
 	if _run_amt > 0.05 or _air_amt > 0.05 or not _neutral:
 		wrist_t = wrist_t.lerp(Vector3.ZERO, maxf(_run_amt, _air_amt) if _neutral else 1.0)
 	_wrist_l_eul = _wrist_l_eul.lerp(wrist_t, k)
-	_wrist_l.transform.basis = Basis.from_euler(_wrist_l_eul * (PI / 180.0)) * Basis(Vector3.UP, _show_spin_l)
+	_wrist_l.transform.basis = Basis.from_euler(_wrist_l_eul * (PI / 180.0))
 	if _run_amt > 0.05 and _neutral and _grip2 == null:
 		# 달리기: 왼팔은 오른팔과 엇갈려 팔꿈치를 굽히고 앞뒤로 흔든다
 		target = target.lerp(Vector3(22.0 - sin(_walk_phase) * 40.0, 0, -12), _run_amt * (1.0 - _air_amt))
@@ -712,8 +767,10 @@ func _left_arm(delta: float) -> void:
 			_elbow_r.rotation.x = lerpf(_elbow_r.rotation.x, 0.15, _reach_amt)
 		if _hand == "l":
 			# 왼손 동작: 오른손은 지키는 자세로 돌려 둔다 (이미 오른팔 목표가 동작 자세라 여기서 바꾼다)
-			_arm_r.rotation_degrees = _arm_r.rotation_degrees.lerp(Vector3(45, 0, -16), k)
-			_elbow_r.rotation.x = lerpf(_elbow_r.rotation.x, 2.0, k)
+			_arm_r_eul = _arm_r_eul.lerp(Vector3(45, 0, -16), k)
+			_elbow_r_ang = lerpf(_elbow_r_ang, 2.0, k)
+			_arm_r.rotation_degrees = _arm_r_eul
+			_elbow_r.transform.basis = Basis(Vector3.RIGHT, _elbow_r_ang)
 	else:
 		# 한 손 무기: 걸을 때 팔을 흔든다
 		target.x -= sin(_walk_phase) * 25.0 * clampf(_dash_amt + 0.5, 0, 1) * (1.0 - _run_amt)
@@ -737,13 +794,25 @@ func _grip_left(grip: Node3D) -> void:
 	# 모델 손은 관절 노드에서 조금 어긋나 있다: 그만큼 빼서 보이는 손이 자루에 닿게
 	var tgt := inv * grip.global_position - _lgrip_err
 	var axis := (inv.basis * grip.global_transform.basis.y).normalized()
+	# 자루가 지난번과 거의 같은 자리면 지난 답을 그대로 (서 있을 때 매 프레임 다시 풀지 않게)
+	if not _grip_last.is_empty() and tgt.distance_to(_grip_last[0]) < 0.002 and axis.dot(_grip_last[1]) > 0.9995:
+		var lb: Array = _grip_last[2]
+		_arm_l.transform.basis = lb[0]
+		_elbow_l.transform.basis = lb[1]
+		_wrist_l.transform.basis = lb[2]
+		return
 	var g := 0.04 + (SkinModel.PALM if _skin != null else 0.0)
 	var best: Array = []
-	for sgn in [1.0, -1.0]:
+	# 자루가 조금만 움직였으면 지난번 쥔 방향과 팔꿈치 자리 근처만 찾는다 (빠르게)
+	var near := not _grip_last.is_empty() and tgt.distance_to(_grip_last[0]) < 0.05 and axis.dot(_grip_last[1]) > 0.97
+	var pole := Vector3(-0.6, -1.0, 0.35)
+	if near:
+		pole = ((_grip_last[2] as Array)[0] as Basis) * Vector3(0, -1, 0)
+	for sgn in ([_lgrip_sgn] if near else [1.0, -1.0]):
 		var hand := tgt
 		var sol: Array = []
 		for it in 2:
-			sol = _solve_arm(_arm_l, _elbow_l, _wrist_l, {"hand": hand, "dir": axis * sgn, "free_side": true}, Vector3(-0.6, -1.0, 0.35))
+			sol = _solve_arm(_arm_l, _elbow_l, _wrist_l, {"hand": hand, "dir": axis * sgn, "free_side": true, "pole": pole} if near else {"hand": hand, "dir": axis * sgn, "free_side": true}, pole, 24.0 if near else 72.0, 5 if near else 9)
 			var wb := Basis.from_euler(sol[0] * (PI / 180.0)) * Basis(Vector3.RIGHT, sol[2]) * Basis.from_euler(sol[1] * (PI / 180.0))
 			hand = tgt + wb.y.normalized() * g
 		# 지난 프레임에 쥔 방향을 웬만하면 그대로 (손이 프레임마다 뒤집혀 비틀려 보이지 않게)
@@ -758,6 +827,7 @@ func _grip_left(grip: Node3D) -> void:
 	_arm_l.transform.basis = Basis.from_euler(_l_shoulder * (PI / 180.0))
 	_elbow_l.transform.basis = Basis(Vector3.RIGHT, _l_elbow)
 	_wrist_l.transform.basis = Basis.from_euler(best[1] * (PI / 180.0))
+	_grip_last = [tgt, axis, [_arm_l.transform.basis, _elbow_l.transform.basis, _wrist_l.transform.basis]]
 
 
 ## 손 위치와 무기 방향으로 오른팔 자세를 만든다 (두 마디 팔 IK, 몸통 기준).
@@ -780,50 +850,14 @@ func _lhold_pose(hold: Dictionary) -> Array:
 	return _hold_cache[key]
 
 
-## 손목이 꺾이지 않는 범위 (도). 손목 기준: 아래팔 방향 = +Y, 손에 든 것 = -Z
-##   twist: 아래팔을 축으로 돌리기 (손바닥 뒤집기), dev: 든 것이 팔꿈치/손끝 쪽으로 기울기, flex: 손등/손바닥 쪽으로 꺾기
-const WRIST_LIMIT := {"twist": 95.0, "dev": 32.0, "flex": 40.0}
-
-
-## 손목 회전(아래팔 기준)을 [twist, dev, flex] (라디안) 로 나눈다. w = Ry(twist) * Rx(dev) * Rz(flex)
-static func _wrist_parts(w: Basis) -> Vector3:
-	var a := -w.z
-	var dev := asin(clampf(a.y, -1.0, 1.0))
-	var tw := atan2(-a.x, -a.z)
-	var w0 := Basis(Vector3.UP, tw) * Basis(Vector3.RIGHT, dev)
-	var m := w0.inverse() * w
-	return Vector3(tw, dev, atan2(m.x.y, m.x.x))
-
-
-static func _wrist_from(parts: Vector3) -> Basis:
-	return Basis(Vector3.UP, parts.x) * Basis(Vector3.RIGHT, parts.y) * Basis(Vector3.BACK, parts.z)
-
-
-## 손목이 사람 손처럼 꺾일 수 있는 만큼만 남긴다 (넘치면 무기 방향이 조금 바뀐다)
-static func _wrist_clamp(w: Basis) -> Basis:
-	var p := _wrist_parts(w)
-	var L := WRIST_LIMIT
-	p.x = clampf(p.x, -deg_to_rad(L.twist), deg_to_rad(L.twist))
-	p.y = clampf(p.y, -deg_to_rad(L.dev), deg_to_rad(L.dev))
-	p.z = clampf(p.z, -deg_to_rad(L.flex), deg_to_rad(L.flex))
-	return _wrist_from(p)
-
-
-## 손목이 얼마나 억지로 꺾였나 (0 = 편함). 범위를 넘는 만큼을 크게 센다
-static func _wrist_cost(w: Basis) -> float:
-	var p := _wrist_parts(w) * (180.0 / PI)
-	var L := WRIST_LIMIT
-	var c := absf(p.x) * 0.15 + absf(p.y) * 0.5 + absf(p.z) * 0.6
-	c += maxf(absf(p.x) - L.twist, 0.0) * 4.0 + maxf(absf(p.y) - L.dev, 0.0) * 4.0 + maxf(absf(p.z) - L.flex, 0.0) * 4.0
-	return c
-
-
 ## 두 마디 팔 IK (몸통 기준): 손목이 hold.hand 에 오고, 손에 든 것의 축(손목 -Z)이 hold.dir 를 향하게.
 ## 팔꿈치는 X 축 경첩 (굽히면 아래팔이 -Z 로 간다). 돌려주는 값 [어깨 오일러(도), 손목 오일러(도), 팔꿈치 굽힘]
 ## 팔꿈치가 어깨-손목 선을 축으로 도는 각도는 정해져 있지 않으니, 손목이 가장 덜 꺾이는 쪽을 고른다
 ## (pole 쪽에서 너무 멀리 가지 않게, 팔꿈치가 어깨 위로 올라가지 않게). 그래도 꺾이면 손목을 범위 안으로 되돌린다.
 ## hold.free_side = true 면 든 것을 축으로 손을 돌려도 되는 것 (둥근 자루) — side 를 무시하고 손목을 가장 편하게
-func _solve_arm(arm: Node3D, elbow: Node3D, wrist: Node3D, hold: Dictionary, pole_default: Vector3) -> Array:
+## span/steps: 팔꿈치를 훑는 범위(도)와 횟수, guard: 팔꿈치가 어깨 위로·몸 반대편으로 가는 것을 막을지
+func _solve_arm(arm: Node3D, elbow: Node3D, wrist: Node3D, hold: Dictionary, pole_default: Vector3,
+		span := 72.0, steps := 25, guard := true) -> Array:
 	var s: Vector3 = arm.position
 	var t: Vector3 = hold.hand
 	var u_len := elbow.position.length()
@@ -846,28 +880,76 @@ func _solve_arm(arm: Node3D, elbow: Node3D, wrist: Node3D, hold: Dictionary, pol
 	var best := INF
 	var best_ba := Basis.IDENTITY
 	var best_w := Basis.IDENTITY
+	var best_sw := 0.0
 	var side_x := 1.0 if s.x > 0.0 else -1.0
-	for i in 25:
-		var sw := deg_to_rad(-72.0 + i * 6.0)
+	for i in steps:
+		var sw := deg_to_rad(-span + i * (2.0 * span / float(steps - 1)))
 		var b2 := pole0.rotated(b1, sw)
 		var ba := (Basis(b1, b2, b1.cross(b2)) * a_basis).orthonormalized()
 		var fore_b := ba * Basis(Vector3.RIGHT, e)
 		var w := (fore_b.inverse() * wt).orthonormalized()
 		if free:
 			# 둥근 자루: 자루를 축으로 손을 돌려 손목 꺾임(flex)을 없앤다
-			var p := _wrist_parts(w)
+			var p := BodyLimits.wrist_parts(w)
 			p.z = 0.0
-			w = _wrist_from(p)
-		var cost := _wrist_cost(w) + absf(rad_to_deg(sw)) * 0.12
+			w = BodyLimits.wrist_from(p)
+		var cost := BodyLimits.wrist_cost(w, side_x) + absf(rad_to_deg(sw)) * 0.12
+		if not guard:
+			if cost < best:
+				best = cost
+				best_ba = ba
+				best_w = w
+				best_sw = sw
+			continue
 		var elbow_pos := s + ba * Vector3(0, -u_len, 0)
 		cost += maxf(elbow_pos.y - s.y + 0.02, 0.0) * 300.0          # 팔꿈치가 어깨 위로
 		cost += maxf(-(elbow_pos.x * side_x) + 0.06, 0.0) * 300.0     # 팔꿈치가 몸 가운데를 넘어 반대편으로
+		cost += _arm_in_trunk(elbow_pos, t) * 3000.0                   # 팔꿈치·아래팔이 몸통 속으로
 		if cost < best:
 			best = cost
 			best_ba = ba
 			best_w = w
-	var wc := _wrist_clamp(best_w)
+			best_sw = sw
+	# 훑은 간격 사이도 한 번씩 더 본다 (적게 훑어도 정확하게)
+	if steps < 25:
+		var half := span / float(steps - 1)
+		var base_sw := best_sw
+		for k in [-1.0, 1.0]:
+			var sw := base_sw + deg_to_rad(half * k)
+			var b2 := pole0.rotated(b1, sw)
+			var ba := (Basis(b1, b2, b1.cross(b2)) * a_basis).orthonormalized()
+			var w := ((ba * Basis(Vector3.RIGHT, e)).inverse() * wt).orthonormalized()
+			if free:
+				var p := BodyLimits.wrist_parts(w)
+				p.z = 0.0
+				w = BodyLimits.wrist_from(p)
+			var cost := BodyLimits.wrist_cost(w, side_x) + absf(rad_to_deg(sw)) * 0.12
+			if guard:
+				var elbow_pos := s + ba * Vector3(0, -u_len, 0)
+				cost += maxf(elbow_pos.y - s.y + 0.02, 0.0) * 300.0
+				cost += maxf(-(elbow_pos.x * side_x) + 0.06, 0.0) * 300.0
+				cost += _arm_in_trunk(elbow_pos, t) * 3000.0
+			if cost < best:
+				best = cost
+				best_ba = ba
+				best_w = w
+				best_sw = sw
+	var wc := BodyLimits.wrist_clamp(best_w, side_x)
 	return [best_ba.get_euler() * (180.0 / PI), wc.get_euler() * (180.0 / PI), e, best]
+
+
+## 손목 자세(오일러, 도)를 사람 범위 안으로 (표에 적힌 자세가 손목을 너무 꺾을 때)
+static func _wrist_ok(eul: Vector3) -> Vector3:
+	var b := Basis.from_euler(eul * (PI / 180.0))
+	if BodyLimits.wrist_over(b, 1.0) <= 0.5:
+		return eul
+	return BodyLimits.wrist_clamp(b, 1.0).get_euler() * (180.0 / PI)
+
+
+## 팔꿈치와 아래팔 가운데가 몸통 캡슐에 파고든 깊이 (몸통 기준 좌표)
+static func _arm_in_trunk(elbow_pos: Vector3, hand_pos: Vector3) -> float:
+	return maxf(BodyLimits.trunk_depth(elbow_pos, BodyLimits.ELBOW_R),
+			BodyLimits.trunk_depth((elbow_pos + hand_pos) * 0.5, BodyLimits.ELBOW_R))
 
 
 ## 달리기 팔 자세 [어깨, 손목, 팔꿈치] (AnimStyle 의 run 값)
@@ -1138,6 +1220,7 @@ func _build() -> void:
 			_wrist = wr
 			_hand_r = hand
 	_arm_r.rotation_degrees = _shoulder_target
+	_arm_r_eul = _shoulder_target
 	_build_outfit_arms(s_arms)
 
 	# ---- 무기 ----
@@ -1176,6 +1259,7 @@ func _build() -> void:
 		if skinned and weapon != "bow":
 			holder.position += FIST_IN * Vector3(1, 1, 1)
 		_hand_r.add_child(holder)
+		_holder_r = holder
 		if weapon == "bow":
 			_bow_holder = holder
 		var model := Weapons.build_model(holder, weapon, false, opts)
@@ -1190,6 +1274,7 @@ func _build() -> void:
 			lh.rotation_degrees = Vector3(-90, 0, 0)
 			_hand_l.add_child(lh)
 			blade_tip_l = Weapons.build_model(lh, weapon, true, opts).tip
+			_holder_l = lh
 		elif weapon == "kusarigama":
 			# 왼손 쇠뭉치: 사슬은 여기서 나간다
 			var lw := Node3D.new()
@@ -1208,6 +1293,7 @@ func _build() -> void:
 			set_pose(MoveSet.BODY_POSES.guard, 12.0)
 	# 얼굴 가리개 (모든 결투사는 얼굴을 가린다)
 	FaceGear.build(_head, s_head, build)
+	_setup_limits()
 	for m in find_children("*", "MeshInstance3D", true, false):
 		if not _body_meshes.has(m):
 			_body_meshes.append(m)
@@ -1264,6 +1350,340 @@ func _calibrate_hands() -> void:
 		_hand_cal.append((wr.global_transform.affine_inverse() * b).affine_inverse())
 	_hips.transform = keep[0]
 	_torso.transform = keep[1]
+
+
+# ---------------- 관절 범위와 관통 막기 ----------------
+
+func _setup_limits() -> void:
+	_limits = BodyLimits.new(self, {"torso": _torso, "hips": _hips, "head": _head,
+			"leg_l": _leg_l, "leg_r": _leg_r, "knee_l": _knee_l, "knee_r": _knee_r})
+	# 무기 선분은 손 노드 기준이라 자세와 상관없이 한 번만 잰다
+	if _holder_r != null:
+		_holder_base[0] = _holder_r.transform
+		_seg[0] = BodyLimits.weapon_segment(_hand_r, _holder_r, blade_tip)
+	if _holder_l != null:
+		_holder_base[1] = _holder_l.transform
+		_seg[1] = BodyLimits.weapon_segment(_hand_l, _holder_l, blade_tip_l)
+
+
+## 손 안에서 무기 돌리기 (대기 동작): 손목은 그대로, 무기만 몸 바깥쪽으로 조금 내밀어 세로로 돈다.
+## 봉·창처럼 긴 것은 돌리는 동안 자루 가운데를 쥔다
+func _spin_holders() -> void:
+	for i in 2:
+		var h: Node3D = _holder_r if i == 0 else _holder_l
+		if h == null:
+			continue
+		var base: Transform3D = _holder_base[i]
+		if _spin_kind == "" or (i == 1 and _spin_kind != "twirl"):
+			h.transform = base
+			continue
+		var side := 1.0 if i == 0 else -1.0
+		var ang := _show_spin if i == 0 else _show_spin_l
+		var seg: Array = _seg[i]
+		var slide := Vector3.ZERO
+		if _spin_kind == "spin" and seg.size() >= 2:
+			var ax := ((seg[1] as Vector3) - (seg[0] as Vector3)).normalized()
+			var mid := ((seg[0] as Vector3) + (seg[1] as Vector3)) * 0.5
+			slide = -ax * (mid - base.origin).dot(ax) * _spin_env
+		var p0 := base.origin
+		var off := Vector3(0.08 * side * _spin_env, 0, 0)
+		h.transform = Transform3D(Basis(Vector3.RIGHT, ang), p0 + off) * Transform3D(Basis(), slide - p0) * base
+
+
+## 둥근 자루: 쥔 손을 자루를 축으로 돌려도 되는 무기
+func _round_grip() -> bool:
+	return weapon in ["spear", "staff", "hammer", "magic", "kusarigama"]
+
+
+## 팔 하나를 사람 관절 범위 안으로, 그리고 손·아래팔·무기가 몸에 파고들지 않게 (매 프레임, 팔 자세를 다 잡은 뒤)
+func _arm_fix(right: bool, again := false) -> bool:
+	var i := 0 if right else 1
+	if _limits == null or frozen or not limits_on or (weapon == "bow" and _bow_amt > 0.2) or (not right and _gripping):
+		# 활 당기기는 따로 잡은 자세, 두 손 무기 왼손은 자루를 쥔다
+		if not again:
+			_corr[i * 2] = Basis()
+			_corr[i * 2 + 1] = Basis()
+		return false
+	var changed := false
+	var side := 1.0 if right else -1.0
+	var arm := _arm_r if right else _arm_l
+	var elbow := _elbow_r if right else _elbow_l
+	var wrist := _wrist if right else _wrist_l
+	var hand := _hand_r if right else _hand_l
+	# 1) 팔꿈치: 한 방향으로만, 145도까지
+	var ea := elbow.rotation.x
+	var ec := clampf(ea, -0.05, BodyLimits.ELBOW_MAX)
+	if ec != ea:
+		elbow.transform.basis = Basis(Vector3.RIGHT, ec)
+		changed = true
+	# 2) 손목: 범위를 넘으면 손 자리와 무기 방향은 그대로 두고 팔꿈치를 돌려 덜 꺾이는 쪽을 찾는다. 그래도 넘치면 범위 안으로
+	if BodyLimits.wrist_over(wrist.transform.basis, side) > 1.0:
+		var inv := _torso.global_transform.affine_inverse()
+		var wg := wrist.global_transform
+		var hold := {"hand": inv * wg.origin, "dir": (inv.basis * -wg.basis.z).normalized(),
+				"side": (inv.basis * wg.basis.x).normalized(), "free_side": _round_grip(),
+				"pole": inv * elbow.global_position - arm.position}
+		var sol := _solve_arm(arm, elbow, wrist, hold, Vector3.DOWN, 48.0, 7, false)
+		arm.transform.basis = Basis.from_euler((sol[0] as Vector3) * (PI / 180.0))
+		elbow.transform.basis = Basis(Vector3.RIGHT, float(sol[2]))
+		wrist.transform.basis = Basis.from_euler((sol[1] as Vector3) * (PI / 180.0))
+		changed = true
+	# 3) 몸 밖으로: 노드는 마지막에 한 번만 바꾸고 (자식 무기 모양까지 매번 옮겨지지 않게) 계산은 변환 행렬 사본으로
+	var seg: Array = _seg[i] if _spin_kind == "" else []
+	if right and _bow_in_left:
+		seg = []
+	var tp := _torso.global_transform
+	var ta := arm.transform
+	var te := elbow.transform
+	var tw := wrist.transform
+	var warm := false
+	# 손 자리: 모델 손 자리를 천천히 따라간 값 (지난 프레임 값을 그대로 쓰면 고친 자세가 다음 답을 바꿔 왔다 갔다 한다)
+	if not again:
+		if not _hand_sm_ok[i]:
+			_hand_sm[i] = _hand_base[i] if _hand_base.size() == 2 else hand.transform
+			_hand_sm_ok[i] = true
+		_hand_sm[i] = (_hand_sm[i] as Transform3D).interpolate_with(hand.transform, HAND_FOLLOW)
+	var th: Transform3D = _hand_sm[i]
+	if not again:
+		_anim_a[i] = ta.basis
+		_anim_w[i] = tw.basis
+		# 지난 프레임에 밀어낸 만큼에서 시작한다 (조금씩 풀어 주며). 무기가 몸 가운데를 지나는 동작에서도
+		# 늘 가까운 쪽으로 밀려 반대편으로 휙 넘어가지 않는다. 단 이번 자세에선 오히려 몸 속으로 넣으면 쓰지 않는다
+		var qa := Quaternion((_corr[i * 2] as Basis))
+		var qw := Quaternion((_corr[i * 2 + 1] as Basis))
+		if qa.w < 0.99999 or qw.w < 0.99999:
+			var k := exp(-_fix_dt * CORR_EASE)
+			var ta2 := Transform3D(Basis(Quaternion.IDENTITY.slerp(qa, k)) * ta.basis, ta.origin)
+			var tw2 := Transform3D(BodyLimits.wrist_clamp(Basis(Quaternion.IDENTITY.slerp(qw, k)) * tw.basis, side), tw.origin)
+			var ge0 := tp * ta * te
+			var ge2 := tp * ta2 * te
+			var d0 := float(_deepest_xf(seg, ge0.origin, ge0 * tw, ge0 * tw * th)[0])
+			var d2 := float(_deepest_xf(seg, ge2.origin, ge2 * tw2, ge2 * tw2 * th)[0])
+			if d2 <= d0 + 0.005:
+				ta = ta2
+				tw = tw2
+				warm = true
+	var res := _push_out(i, side, seg, tp, ta, te, tw, th)
+	res[2] = res[2] or warm
+	if res[2]:
+		arm.transform = res[0]
+		wrist.transform = res[1]
+		changed = true
+	_corr[i * 2] = ((res[0] as Transform3D).basis * (_anim_a[i] as Basis).inverse()).orthonormalized()
+	_corr[i * 2 + 1] = ((res[1] as Transform3D).basis * (_anim_w[i] as Basis).inverse()).orthonormalized()
+	return changed
+
+
+## 몸 밖으로 밀어내기 (변환 행렬 사본으로): [어깨, 손목, 바꿨나, 남은 깊이]
+func _push_out(i: int, side: float, seg: Array, tp: Transform3D, ta: Transform3D, te: Transform3D, tw: Transform3D, th: Transform3D) -> Array:
+	var moved := false
+	var left := 0.0
+	_push[i] = Vector3.ZERO   # 미는 방향은 이번 계산 안에서만 기억 (좌우로 왔다 갔다 하지 않게)
+	for it in 12:
+		var ga := tp * ta
+		var ge := ga * te
+		var gw := ge * tw
+		var hit := _deepest_xf(seg, ge.origin, gw, gw * th)
+		if float(hit[0]) > 0.002:
+			hit = _steady(hit, i)
+		var depth: float = hit[0]
+		if depth <= 0.002:
+			break
+		moved = true
+		if hit[3] and (hit[1] as Vector3).distance_to(gw.origin) > 0.15:
+			# 무기 끝 쪽이 파고들었다: 먼저 손목을 (사람 범위 안에서) 돌려 본다
+			var rot := _turn_basis(gw.origin, hit[1], hit[2], depth)
+			var tw_was := tw
+			tw.basis = BodyLimits.wrist_clamp(ge.basis.inverse() * rot * ge.basis * tw.basis, side)
+			gw = ge * tw
+			var h2 := _deepest_xf(seg, ge.origin, gw, gw * th)
+			if float(h2[0]) <= 0.002:
+				break
+			if _side_depth(h2, i) > depth + 0.05:
+				# 손목 범위 끝에서 돌리니 오히려 깊어졌다 (자루 반대쪽이 몸으로): 손목은 그대로 두고 어깨로
+				tw = tw_was
+				gw = ge * tw
+			else:
+				h2 = _steady(h2, i)
+				if float(h2[0]) < depth * 0.6:
+					continue
+				hit = h2
+				depth = h2[0]
+		# 손·팔이 파고들었거나 손목으로 모자라면 어깨를 돌려 팔째 밀어낸다
+		# 미는 쪽이 오히려 더 깊이 들어가면 (팔이 배·가슴으로) 반만 밀어 보고, 그래도 나빠지면 그만 (좁은 자세에서 팔이 크게 튀지 않게)
+		var rot2 := _turn_basis(ga.origin, hit[1], hit[2], depth)
+		var ok := false
+		for tryk in 3:
+			var nb := tp.basis.inverse() * rot2 * tp.basis * ta.basis
+			var ga2 := tp * Transform3D(nb, ta.origin)
+			var gw2 := ga2 * te * tw
+			var hb := _deepest_xf(seg, (ga2 * te).origin, gw2, gw2 * th)
+			var db := _side_depth(hb, i)
+			if db < depth:
+				ta.basis = nb
+				ok = true
+				break
+			if tryk == 0:
+				# 밀었더니 다른 곳이 더 깊이 닿았다 (팔이 배로, 무기가 다리로): 두 곳을 함께 피하는 쪽으로
+				var nbv: Vector3 = hb[2]
+				if _push[i] != Vector3.ZERO and nbv.dot(_push[i]) < -0.1:
+					nbv = -nbv
+				rot2 = _turn_basis(ga2.origin, hb[1], nbv, db) * rot2
+			else:
+				rot2 = Basis(_turn_basis(ga.origin, hit[1], hit[2], depth).get_rotation_quaternion().slerp(Quaternion.IDENTITY, 0.5))
+		if not ok:
+			break
+	var gx := tp * ta * te
+	left = float(_deepest_xf(seg, gx.origin, gx * tw, gx * tw * th)[0])
+	return [ta, tw, moved, left]
+
+
+## 모델 손 자리로 옮기며 손에 든 것이 지난 프레임보다 1cm 넘게 움직였나 (그만큼은 여유로 둔다)
+func _hand_moved(was: Array) -> bool:
+	for i in 2:
+		var a: Transform3D = was[i]
+		var b: Transform3D = (_hand_r if i == 0 else _hand_l).transform
+		var reach := 1.4 if i == 0 or _holder_l != null else 0.2   # 무기 길이만큼 각도가 끝을 움직인다
+		if a.origin.distance_to(b.origin) + a.basis.z.distance_to(b.basis.z) * reach > 0.01:
+			return true
+	return false
+
+
+## 뼈에 옮겨 담은 뒤 다시 본다: 아직 파고든 팔이 있으면 그 팔만 한 번 더 밀어낸다. 고쳤으면 true
+func _recheck() -> bool:
+	if _limits == null or not limits_on or frozen or (_mo != null and _mo.full_active()):
+		return false
+	if weapon == "bow" and _bow_amt > 0.2:
+		return false
+	_limits.update_caps()
+	var fixed := false
+	for right in [true, false]:
+		if not right and _gripping:
+			continue
+		var seg: Array = _seg[0 if right else 1] if _spin_kind == "" else []
+		if right and _bow_in_left:
+			seg = []
+		var h := _deepest(seg, _elbow_r if right else _elbow_l, _wrist if right else _wrist_l, _hand_r if right else _hand_l)
+		if float(h[0]) > 0.004:
+			_arm_fix(right, true)
+			if right and _gripping:
+				_grip_fix(true)
+			fixed = true
+	return fixed
+
+
+## 두 손 무기: 왼손은 자루에서 떼지 않는다. 왼팔이 몸에 파고들면 오른팔째 무기를 밀어내고 다시 쥔다
+## (무기가 몸을 뚫지 않는 것이 먼저라 오른팔 막기를 마지막에 한 번 더)
+func _grip_fix(again := false) -> void:
+	_grip_left(_grip2)
+	if _limits == null or not limits_on or frozen:
+		return
+	for it in 2:
+		var h := _deepest([], _elbow_l, _wrist_l, _hand_l)
+		if float(h[0]) <= 0.008:
+			return   # 소매가 몸에 살짝 닿는 정도는 그대로
+		_turn(_arm_r, _arm_r.global_position, _grip2.global_position, h[2], float(h[0]))
+		_arm_fix(true, true)
+		_grip_left(_grip2)
+	# 그래도 왼팔이 몸을 뚫으면 (몸을 크게 감는 휘두르기) 사람처럼 왼손을 잠깐 놓고 몸 밖으로 뺀다
+	if float(_deepest([], _elbow_l, _wrist_l, _hand_l)[0]) > 0.015:
+		_gripping = false
+		_arm_fix(false, again)
+
+
+## 점검용: 지금 자세에서 [가장 깊이 파고든 깊이(m), 손목이 범위를 넘은 정도(도)]
+func limits_audit() -> Vector2:
+	if _limits == null or frozen or (_mo != null and _mo.full_active()):
+		return Vector2.ZERO
+	_limits.update_caps()
+	var out := Vector2.ZERO
+	for right in [true, false]:
+		if weapon == "bow" and _bow_amt > 0.2:
+			continue
+		var side := 1.0 if right else -1.0
+		var wrist := _wrist if right else _wrist_l
+		var seg: Array = _seg[0 if right else 1] if _spin_kind == "" else []
+		if right and _bow_in_left:
+			seg = []
+		if not right and _gripping:
+			seg = []
+		var h := _deepest(seg, _elbow_r if right else _elbow_l, wrist, _hand_r if right else _hand_l)
+		if float(h[0]) > out.x:
+			audit_note = ("R" if right else "L") + (" weapon" if h[3] else " arm") + (" grip" if _gripping else "")
+		out.x = maxf(out.x, float(h[0]))
+		out.y = maxf(out.y, BodyLimits.wrist_over(wrist.transform.basis, side))
+	return out
+
+
+## 가장 깊이 파고든 곳 [깊이, 점, 밀어낼 방향, 무기인가]: 무기 선분, 주먹, 아래팔(몸통과만)
+func _deepest(seg: Array, elbow: Node3D, wrist: Node3D, hand: Node3D) -> Array:
+	return _deepest_xf(seg, elbow.global_position, wrist.global_transform, hand.global_transform)
+
+
+func _deepest_xf(seg: Array, elbow_pos: Vector3, wx: Transform3D, hx: Transform3D) -> Array:
+	var best := [0.0, Vector3.ZERO, Vector3.UP, false, 0.0]
+	if seg.size() >= 2:
+		var h := _limits.seg_hit(hx * (seg[0] as Vector3), hx * (seg[1] as Vector3), BodyLimits.WEAPON_R)
+		if float(h[0]) > float(best[0]):
+			best = [h[0], h[1], h[2], true, h[3]]
+	else:
+		# 맨손 (무기가 있으면 무기 선분이 주먹을 지나간다)
+		var fist := wx * Vector3(0, -0.075, 0)
+		var h2 := _limits.seg_hit(fist, fist, BodyLimits.HAND_R)
+		if float(h2[0]) > float(best[0]):
+			best = [h2[0], h2[1], h2[2], false, h2[3]]
+	var h3 := _limits.seg_hit(elbow_pos, wx.origin, BodyLimits.ELBOW_R, true)
+	if float(h3[0]) > float(best[0]):
+		best = [h3[0], h3[1], h3[2], false, h3[3]]
+	return best
+
+
+## 밀어낼 방향을 지난번과 같은 쪽으로 맞춘다 (반대쪽이면 몸을 건너 반대편으로 빼낸다)
+func _steady(hit: Array, i: int) -> Array:
+	var ref: Vector3 = _push[i]
+	var n: Vector3 = hit[2]
+	if ref != Vector3.ZERO and n.dot(ref) < -0.1:
+		var rs: float = hit[4]
+		hit = [2.0 * rs - float(hit[0]), hit[1], -n, hit[3], rs]
+	else:
+		_push[i] = n
+	return hit
+
+
+## _steady 와 같은 쪽 기준 깊이 (기억은 바꾸지 않는다)
+func _side_depth(hit: Array, i: int) -> float:
+	var ref: Vector3 = _push[i]
+	if float(hit[0]) > 0.002 and ref != Vector3.ZERO and (hit[2] as Vector3).dot(ref) < -0.1:
+		return 2.0 * float(hit[4]) - float(hit[0])
+	return hit[0]
+
+
+## pivot 을 축으로 돌려 점 q 가 n 쪽으로 depth 만큼 나오게 하는 (전역) 회전
+static func _turn_basis(pivot: Vector3, q: Vector3, n: Vector3, depth: float) -> Basis:
+	var r := q - pivot
+	var axis := r.cross(n)
+	if axis.length() < 1e-5:
+		return Basis()
+	axis = axis.normalized()
+	var per := axis.cross(r).dot(n)   # 1 라디안 돌리면 q 가 n 쪽으로 가는 거리
+	if per < 0.03:
+		return Basis()   # 이 축으로는 거의 안 나온다 (조금 파고든 걸 빼려고 팔을 크게 휘두르지 않게)
+	return Basis(axis, minf(depth / per * 1.05, 0.6))
+
+
+## 관절 node 를 pivot 을 축으로 돌려 점 q 가 n 쪽으로 depth 만큼 나오게
+static func _turn(node: Node3D, pivot: Vector3, q: Vector3, n: Vector3, depth: float) -> void:
+	var r := q - pivot
+	var axis := r.cross(n)
+	if axis.length() < 1e-5:
+		return
+	axis = axis.normalized()
+	var per := axis.cross(r).dot(n)   # 1 라디안 돌리면 q 가 n 쪽으로 가는 거리
+	if per < 0.03:
+		return
+	var ang := minf(depth / per * 1.05, 0.6)
+	var gt := node.global_transform
+	node.global_transform = Transform3D(Basis(axis, ang) * gt.basis, gt.origin)
 
 
 ## 손에 든 것을 모델의 진짜 손 자리로 (뼈에 옮겨 담은 뒤 매 프레임)
