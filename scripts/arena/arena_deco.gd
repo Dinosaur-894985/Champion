@@ -434,8 +434,7 @@ static func planter(p: Node3D, center: Vector3, size: Vector3, M: Dictionary, se
 			_box(p, Vector3(size.x - 0.1, pot_h, size.z - 0.1), M.white, c0 + Vector3.UP * (bottom + pot_h * 0.5))
 			_box(p, Vector3(size.x, 0.08, size.z), M.metal, c0 + Vector3.UP * (bottom + pot_h - 0.04))
 			_box(p, Vector3(size.x + 0.02, 0.03, size.z + 0.02), M.tech_glow, c0 + Vector3.UP * (bottom + 0.2))
-			var bush := _p(p, LowPoly.sphere(0.5, 12, 8), M.leaf, c0 + Vector3.UP * (bottom + pot_h + 0.08))
-			bush.scale = Vector3(size.x - 0.2, 0.9, size.z - 0.2)
+			bush(p, c0 + Vector3.UP * (bottom + pot_h - 0.06), size, M, seed_v, "bush_1")
 		"c":
 			# 이끼 바위 + 고사리 덤불 + 버섯
 			_p(p, LowPoly.box(Vector3(size.x, pot_h + 0.1, size.z)), M.rock2, c0 + Vector3.UP * (bottom + (pot_h + 0.1) * 0.5), Vector3(0, seed_v % 40, 0), 0.08, seed_v)
@@ -445,22 +444,37 @@ static func planter(p: Node3D, center: Vector3, size: Vector3, M: Dictionary, se
 				var q := c0 + Vector3(cos(a) * size.x * 0.55, 0, sin(a) * size.z * 0.55)
 				_p(p, LowPoly.cyl(0.03, 0.04, 0.22, 6), M.paper, q + Vector3.UP * 0.11)
 				_p(p, LowPoly.cyl(0.02, 0.14, 0.08, 10), M.coral, q + Vector3.UP * 0.24)
+			# 이끼 위 풀·꽃 포기 (Nature 모델)
+			var moss: Color = (M.moss as StandardMaterial3D).albedo_color
+			var top := bottom + pot_h + 0.43
+			Nature.place(p, "grass_1", {"grass": moss.darkened(0.1)}, c0 + Vector3(size.x * 0.22, top, -size.z * 0.18), seed_v * 0.7, 1.1)
+			Nature.place(p, "flowers_1", {"leaves": moss, "flowers": Color(1, 1, 1)}, c0 + Vector3(-size.x * 0.2, top, size.z * 0.2), seed_v * 1.3, 1.2)
 		_:
 			if _garden(M):
 				# 나무 통 + 꽃나무 덤불
 				_p(p, LowPoly.cyl(size.x * 0.48, size.x * 0.42, pot_h, 12), M.wood, c0 + Vector3.UP * (bottom + pot_h * 0.5))
 				for y in [0.15, pot_h - 0.12]:
 					_p(p, LowPoly.cyl(size.x * 0.49, size.x * 0.49, 0.06, 12), M.wood_dark, c0 + Vector3.UP * (bottom + y))
-				_p(p, LowPoly.box(Vector3(size.x - 0.16, 0.48, size.z - 0.16)), M.leaf, c0 + Vector3.UP * (bottom + pot_h + 0.2), Vector3.ZERO, 0.06, seed_v)
+				bush(p, c0 + Vector3.UP * (bottom + pot_h - 0.06), size, M, seed_v)
 			else:
 				# 돌 화분 + 놋쇠 테 + 덤불
 				_box(p, Vector3(size.x, pot_h, size.z), M.stone2, c0 + Vector3.UP * (bottom + pot_h * 0.5))
 				_box(p, Vector3(size.x + 0.1, 0.12, size.z + 0.1), M.brass, c0 + Vector3.UP * (bottom + pot_h - 0.05))
 				_box(p, Vector3(size.x + 0.08, 0.16, size.z + 0.08), M.stone, c0 + Vector3.UP * (bottom + 0.08))
-				_p(p, LowPoly.box(Vector3(size.x - 0.16, 0.48, size.z - 0.16)), M.leaf, c0 + Vector3.UP * (bottom + pot_h + 0.2), Vector3.ZERO, 0.05, seed_v)
-			for k in 3:
-				var a := TAU * k / 3.0 + seed_v
-				_p(p, LowPoly.sphere(0.12, 5, 3), M.gold if k == 0 else M.coral, Vector3(center.x + cos(a) * size.x * 0.25, bottom + size.y + 0.04, center.z + sin(a) * size.z * 0.25))
+				bush(p, c0 + Vector3.UP * (bottom + pot_h - 0.06), size, M, seed_v)
+
+
+## 화분 위 덤불 (Nature 모델). 화분 윗면을 덮고 위로 조금만 솟게 (위에 올라서도 발이 묻히지 않게)
+static func bush(p: Node3D, base: Vector3, size: Vector3, M: Dictionary, seed_v: int, model := "") -> void:
+	if model == "":
+		model = "bush_flowers_1" if seed_v % 2 == 0 else "bush_1"
+	var m := Nature.mesh(model).get_aabb()
+	var sx := (size.x - 0.06) / maxf(m.size.x, 0.1)
+	var sz := (size.z - 0.06) / maxf(m.size.z, 0.1)
+	var s := minf(sx, sz)
+	var sy := 0.62 / maxf(m.size.y, 0.1)
+	var leaf: Color = (M.leaf as StandardMaterial3D).albedo_color
+	Nature.place(p, model, {"leaves": leaf, "flowers": Color(1, 1, 1)}, base, float(seed_v % 7) * 0.9, Vector3(s, sy, s))
 
 
 # ---------------- 부서지는 기둥 (BreakablePillar 가 부른다: 밑동이 원점) ----------------

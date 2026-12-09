@@ -178,13 +178,17 @@ static func build_backdrop(a: Arena) -> void:
 		var p := Vector3(cos(ang) * dist, CANYON_Y + h * 0.5, sin(ang) * dist)
 		var sp := LowPoly.part(root, LowPoly.cyl(rng.randf_range(1.6, 2.6), rng.randf_range(3.0, 4.5), h, 6, 3), red if i % 2 == 0 else red2, p, Vector3.ZERO, 0.6, i + 300)
 		sp.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	# 골짜기 바닥의 덤불
-	for i in 40:
+	# 골짜기 바닥의 덤불·바위·마른 나무 (Nature 모델, 한 번에 그린다)
+	var flora := Nature.Batch.new(root, {"leaves": (sage as StandardMaterial3D).albedo_color, "rock": (red2 as StandardMaterial3D).albedo_color.lightened(0.1)})
+	for i in 72:
 		var ang := rng.randf() * TAU
 		var dist := rng.randf_range(50.0, 170.0)
-		var p := Vector3(cos(ang) * dist, CANYON_Y + 0.6, sin(ang) * dist)
-		var bush := LowPoly.part(root, LowPoly.sphere(rng.randf_range(1.2, 2.6), 6, 4), sage, p, Vector3.ZERO, 0.3, i + 400)
-		bush.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var p := Vector3(cos(ang) * dist, CANYON_Y, sin(ang) * dist)
+		if i % 4 == 3:
+			flora.add(Arena.ROCKS[i % Arena.ROCKS.size()], p, rng.randf() * TAU, rng.randf_range(3.5, 7.0))
+		else:
+			flora.add(Arena.BUSHES[i % 3], p, rng.randf() * TAU, rng.randf_range(3.0, 5.5), rng.randf_range(0.9, 1.05))
+	flora.done()
 	LowPoly.merge_static(root)
 
 
