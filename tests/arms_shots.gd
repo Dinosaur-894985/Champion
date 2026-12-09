@@ -21,6 +21,9 @@ func _initialize() -> void:
 			_set = a.substr(4)
 		elif a.begins_with("only="):
 			_list = Array(a.substr(5).split(","))
+		elif a.begins_with("q="):   # 화질 (클라우드 CPU 그림은 저절로 '낮음'이 된다)
+			GameSettings.ensure_loaded()
+			GameSettings.quality = a.substr(2)
 	_next()
 
 

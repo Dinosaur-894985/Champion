@@ -76,7 +76,8 @@ static func link() -> Net:
 		_inst.name = "Net"
 		_inst.process_mode = Node.PROCESS_MODE_ALWAYS
 		var tree := Engine.get_main_loop() as SceneTree
-		tree.root.add_child(_inst)
+		# 처음 장면이 막 붙는 중(_ready)에는 root 에 바로 못 붙인다 → 다음 틈에 붙인다
+		tree.root.add_child.call_deferred(_inst)
 	return _inst
 
 

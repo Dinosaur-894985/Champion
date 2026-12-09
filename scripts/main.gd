@@ -1126,6 +1126,11 @@ func _setup_inputs() -> void:
 
 # ---------------- 하늘과 빛 ----------------
 
+## AgX 는 ACES 보다 조금 어둡고 물빠져 보여서 맞춘다
+const AGX_EXPOSURE := 1.45
+const AGX_SATURATION := 1.3
+
+
 func _build_environment(theme: String) -> void:
 	var e: Dictionary = Arena.ENV.get(theme, Arena.ENV.sky)
 	var compat: bool = RenderingServer.get_rendering_device() == null   # 웹, 또는 그래픽 카드가 오래돼 호환 모드로 켜진 경우
@@ -1171,6 +1176,15 @@ func _build_environment(theme: String) -> void:
 	env.adjustment_enabled = true
 	env.adjustment_saturation = e.saturation
 	env.adjustment_contrast = float(e.get("contrast", 1.06))
+	# 맵마다 그늘·밝은 곳 빛깔 (색보정)
+	env.adjustment_color_correction = RenderStyle.grade(theme, e)
+	if not compat:
+		# AgX: 아주 밝은 곳도 하얗게 날아가지 않고 색이 자연스럽게 남는다 (Godot 4.4+)
+		env.tonemap_mode = Environment.TONE_MAPPER_AGX
+		env.tonemap_exposure = float(e.get("exposure", 0.84)) * AGX_EXPOSURE
+		env.tonemap_agx_white = 12.0
+		env.tonemap_agx_contrast = 1.45
+		env.adjustment_saturation = float(e.saturation) * AGX_SATURATION
 
 	# 웹(호환 렌더러)은 같은 설정이 더 밝고 물빠져 보여서 따로 맞춘다
 	if compat:
@@ -1199,8 +1213,13 @@ func _build_environment(theme: String) -> void:
 	# 반대편 약한 푸른 빛: 그늘 쪽 몸과 벽의 윤곽을 살린다
 	var fill := RenderStyle.make_fill(e.sun_rot, e.get("fill", Color(0.62, 0.74, 1.0)), 0.25 if compat else 0.28)
 	add_child(fill)
-	# 화질 설정(그림자, 구석 그늘, 빛 번짐, 테두리 매끄럽게)을 적용한다
-	GameSettings.register_world(env, sun, fill)
+	# 얇은 외곽선 (화질 설정에서 켜고 끈다). 웹(호환 렌더러)은 그 셰이더를 못 써서 만들지 않는다
+	var outline: MeshInstance3D = null
+	if not compat:
+		outline = RenderFinish.make_outline()
+		add_child(outline)
+	# 화질 설정(그림자, 구석 그늘, 빛 번짐, 테두리 매끄럽게, 외곽선)을 적용한다
+	GameSettings.register_world(env, sun, fill, outline)
 
 
 ## 화면이 안정될 때까지 불러오는 화면 뒤에서 기다린다.

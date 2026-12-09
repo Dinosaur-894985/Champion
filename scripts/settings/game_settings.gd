@@ -34,14 +34,14 @@ const HELD := ["move_forward", "move_back", "move_left", "move_right", "crouch",
 ## 화질 단계. shadow: 해 그림자 (0 = 끔), soft: 그림자 테두리 부드럽게(0~5),
 ## msaa: 물체 테두리 계단 줄이기, scale: 3D 화면 해상도 (낮으면 빠름. 웹은 항상 1)
 const QUALITY := {
-	"low": {"name": "낮음", "desc": "그림자·빛 번짐·표면 무늬를 끄고 화면을 조금 거칠게 그려요. 느린 컴퓨터용",
+	"low": {"name": "낮음", "desc": "그림자·빛 번짐·표면 무늬·외곽선을 끄고 화면을 조금 거칠게 그려요. 느린 컴퓨터용",
 		"shadow": 0, "soft": 0, "ssao": false, "glow": false, "msaa": Viewport.MSAA_DISABLED, "scale": 0.75},
 	"medium": {"name": "보통", "desc": "그림자는 조금 거칠게, 구석 그늘은 꺼요",
-		"shadow": 2048, "soft": 1, "ssao": false, "glow": true, "msaa": Viewport.MSAA_2X, "scale": 1.0},
+		"shadow": 2048, "soft": 1, "ssao": false, "glow": true, "msaa": Viewport.MSAA_2X, "scale": 1.0, "smaa": true},
 	"high": {"name": "높음", "desc": "부드러운 그림자, 구석 그늘, 빛 번짐 모두 켜요 (기본)",
-		"shadow": 4096, "soft": 3, "ssao": true, "glow": true, "msaa": Viewport.MSAA_2X, "scale": 1.0},
+		"shadow": 4096, "soft": 3, "ssao": true, "glow": true, "msaa": Viewport.MSAA_2X, "scale": 1.0, "smaa": true},
 	"ultra": {"name": "최고", "desc": "테두리 계단을 더 매끄럽게, 그림자도 가장 곱고, 벽에 반사된 빛까지 그려요. 좋은 그래픽 카드용",
-		"shadow": 4096, "soft": 4, "ssao": true, "glow": true, "msaa": Viewport.MSAA_4X, "scale": 1.0, "ssil": true},
+		"shadow": 4096, "soft": 4, "ssao": true, "glow": true, "msaa": Viewport.MSAA_4X, "scale": 1.0, "ssil": true, "smaa": true},
 }
 const QUALITY_ORDER := ["low", "medium", "high", "ultra"]
 
@@ -85,6 +85,8 @@ static var show_fps := false
 static var trails := true
 ## 화면 흔들림: 걸을 때 흔들림, 착지 눌림, 옆걸음 기울기, 손이 늦게 따라오기. 멀미가 나면 끈다
 static var view_motion := true
+## 얇은 외곽선 (화질 '보통' 이상, 웹 제외)
+static var outline := true
 ## 행동 이름 -> ["key:87", "mouse:1", ...]. 비어 있으면 기본 키.
 static var bindings := {}
 
@@ -92,6 +94,7 @@ static var _loaded := false
 static var _env: Environment
 static var _sun: DirectionalLight3D
 static var _fill: DirectionalLight3D
+static var _outline: Node3D
 
 
 ## 처음 부를 때 저장된 설정을 읽는다
@@ -122,6 +125,7 @@ static func ensure_loaded() -> void:
 	show_fps = bool(cfg.get_value("graphics", "show_fps", false))
 	trails = bool(cfg.get_value("graphics", "trails", true))
 	view_motion = bool(cfg.get_value("graphics", "view_motion", true))
+	outline = bool(cfg.get_value("graphics", "outline", true))
 	bindings = {}
 	# 키 배치 2판 (2026-11-30): 달리기 키 없음(앞으로 가면 저절로 달림), 스킬 Shift/E, 필살기 R, 보조 동작 Q. 예전에 저장된 이 네 행동의 키는 새 기본으로 돌린다
 	var old_layout := int(cfg.get_value("controls", "keys_version", 1)) < KEYS_VERSION
@@ -156,6 +160,7 @@ static func save() -> void:
 	cfg.set_value("graphics", "show_fps", show_fps)
 	cfg.set_value("graphics", "trails", trails)
 	cfg.set_value("graphics", "view_motion", view_motion)
+	cfg.set_value("graphics", "outline", outline)
 	if cfg.has_section("keys"):
 		cfg.erase_section("keys")
 	for a in bindings:
@@ -339,10 +344,11 @@ static func _make_event(code: String) -> InputEvent:
 # ---------------- 화질 ----------------
 
 ## main.gd 가 하늘(Environment)과 해를 만든 뒤 알려 준다
-static func register_world(env: Environment, sun: DirectionalLight3D, fill: DirectionalLight3D = null) -> void:
+static func register_world(env: Environment, sun: DirectionalLight3D, fill: DirectionalLight3D = null, outline_node: Node3D = null) -> void:
 	_env = env
 	_sun = sun
 	_fill = fill
+	_outline = outline_node
 	apply_graphics()
 
 
@@ -352,6 +358,11 @@ static func auto_quality() -> String:
 	if DisplayServer.get_name() != "headless" and RenderingServer.get_video_adapter_type() == RenderingDevice.DEVICE_TYPE_CPU:
 		return "low"
 	return "high"
+
+
+## 외곽선을 그리나 (설정에서 켰고, 화질 '낮음'이 아니고, 웹이 아닐 때)
+static func outline_on() -> bool:
+	return outline and quality != "low" and not is_compat()
 
 
 static func is_compat() -> bool:
@@ -365,7 +376,10 @@ static func apply_graphics() -> void:
 	if tree == null:
 		return
 	var vp := tree.root
-	vp.msaa_3d = q.msaa
+	# 외곽선은 깊이·면 방향 그림을 읽어야 하는데, MSAA 를 켜면 못 읽는다 → 외곽선을 쓰면 MSAA 대신 SMAA 로만 매끄럽게
+	vp.msaa_3d = Viewport.MSAA_DISABLED if outline_on() else q.msaa
+	# SMAA: 칼날·난간 같은 가는 선과 반짝이는 면의 계단을 한 번 더 매끄럽게 (가볍다, Godot 4.5+)
+	vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_SMAA if q.get("smaa", false) else Viewport.SCREEN_SPACE_AA_DISABLED
 	if not is_compat():
 		# 웹(호환 렌더러)은 해상도 낮추기를 지원하지 않는다.
 		# 전체 화면에서 해상도를 모니터보다 낮게 골랐으면 3D 를 그만큼 작게 그려 늘린다 (글자·메뉴는 그대로 선명)
@@ -386,6 +400,8 @@ static func apply_graphics() -> void:
 		_env.ssil_intensity = 0.8
 	if is_instance_valid(_fill):
 		_fill.visible = quality != "low"
+	if is_instance_valid(_outline):
+		_outline.visible = outline_on()
 	if is_instance_valid(_sun):
 		# 그림자 단계 수: 가까운 곳을 더 곱게 (보통 이하는 두 단계로 가볍게)
 		_sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS if quality in ["high", "ultra"] \

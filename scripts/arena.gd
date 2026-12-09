@@ -349,27 +349,32 @@ const TRAIN_THEME := {"name": "협곡 훈련장", "turn": 0,
 		"window": Color(0.22, 0.18, 0.24)}}
 const THEME_ORDER := ["sky", "city", "garden", "snow"]
 ## 하늘과 빛 (Game._build_environment 가 쓴다). 웹은 거기서 따로 조금 눌러 준다.
+## grade_lo / grade_hi: 색보정 (그늘 / 밝은 곳에 더할 빛깔, RenderFinish.grade_lut)
 const ENV := {
 	"sky": {"top": Color(0.30, 0.58, 0.90), "horizon": Color(0.86, 0.90, 0.93), "ground_h": Color(0.80, 0.82, 0.78),
 		"ground_b": Color(0.45, 0.52, 0.40), "ambient": Color(0.86, 0.84, 0.80), "fog": Color(0.84, 0.88, 0.93),
 		"fog_density": 0.004, "sun_rot": Vector3(-52, -30, 0), "sun": Color(1.0, 0.94, 0.84), "sun_energy": 1.0,
-		"saturation": 1.08},
+		"saturation": 1.08, "grade_lo": Color(-0.02, 0.0, 0.04), "grade_hi": Color(0.03, 0.015, -0.02)},
 	"garden": {"top": Color(0.30, 0.44, 0.82), "horizon": Color(1.0, 0.82, 0.62), "ground_h": Color(0.98, 0.78, 0.62),
 		"ground_b": Color(0.50, 0.42, 0.58), "ambient": Color(0.90, 0.86, 0.84), "fog": Color(0.98, 0.86, 0.76),
 		"fog_density": 0.0025, "sun_rot": Vector3(-34, 115, 0), "sun": Color(1.0, 0.86, 0.68), "sun_energy": 1.1,
-		"saturation": 1.16, "exposure_web": 0.52},
+		"saturation": 1.16, "exposure_web": 0.52,
+		"grade_lo": Color(0.03, -0.015, 0.05), "grade_hi": Color(0.05, 0.02, -0.035)},
 	"snow": {"top": Color(0.20, 0.42, 0.84), "horizon": Color(0.84, 0.91, 0.98), "ground_h": Color(0.88, 0.92, 0.97),
 		"ground_b": Color(0.56, 0.63, 0.74), "ambient": Color(0.84, 0.88, 0.97), "fog": Color(0.88, 0.92, 0.99),
 		"fog_density": 0.0035, "sun_rot": Vector3(-38, 160, 0), "sun": Color(1.0, 0.95, 0.88), "sun_energy": 1.0,
-		"saturation": 1.06, "exposure": 0.76, "exposure_web": 0.5, "clouds": 0.3, "fill": Color(0.58, 0.72, 1.0)},
+		"saturation": 1.06, "exposure": 0.76, "exposure_web": 0.5, "clouds": 0.3, "fill": Color(0.58, 0.72, 1.0),
+		"grade_lo": Color(-0.03, 0.0, 0.06), "grade_hi": Color(0.0, 0.01, 0.015)},
 	"city": {"top": Color(0.16, 0.48, 0.92), "horizon": Color(0.80, 0.92, 0.98), "ground_h": Color(0.70, 0.86, 0.93),
 		"ground_b": Color(0.18, 0.40, 0.56), "ambient": Color(0.84, 0.89, 0.95), "fog": Color(0.82, 0.92, 0.98),
 		"fog_density": 0.003, "sun_rot": Vector3(-50, 62, 0), "sun": Color(1.0, 0.96, 0.90), "sun_energy": 1.0,
-		"saturation": 1.1, "exposure": 0.8, "exposure_web": 0.56, "clouds": 0.35, "fill": Color(0.55, 0.80, 1.0)},
+		"saturation": 1.1, "exposure": 0.8, "exposure_web": 0.56, "clouds": 0.35, "fill": Color(0.55, 0.80, 1.0),
+		"grade_lo": Color(-0.03, 0.02, 0.05), "grade_hi": Color(0.02, 0.01, 0.0)},
 	"train": {"top": Color(0.20, 0.48, 0.86), "horizon": Color(0.98, 0.88, 0.74), "ground_h": Color(0.95, 0.78, 0.60),
 		"ground_b": Color(0.62, 0.40, 0.30), "ambient": Color(0.92, 0.86, 0.80), "fog": Color(0.98, 0.88, 0.76),
 		"fog_density": 0.0026, "sun_rot": Vector3(-48, 40, 0), "sun": Color(1.0, 0.93, 0.82), "sun_energy": 1.0,
-		"saturation": 1.1, "exposure": 0.8, "exposure_web": 0.56, "clouds": 0.25, "fill": Color(0.62, 0.76, 1.0)},
+		"saturation": 1.1, "exposure": 0.8, "exposure_web": 0.56, "clouds": 0.25, "fill": Color(0.62, 0.76, 1.0),
+		"grade_lo": Color(0.02, -0.01, 0.04), "grade_hi": Color(0.04, 0.02, -0.03)},
 }
 
 var theme := "sky"              # Game 이 add_child 전에 정한다

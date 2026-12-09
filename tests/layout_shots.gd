@@ -1,6 +1,6 @@
 extends SceneTree
 ## 배치(A/B/C) 사진: 높은 곳에서 내려다본 모습 + 결투하는 눈높이 + 가까이.
-## 실행: godot --resolution 960x540 -s res://tests/layout_shots.gd -- shots=폴더 map=b [mix=번호]
+## 실행: godot --resolution 960x540 -s res://tests/layout_shots.gd -- shots=폴더 map=b [mix=번호] [q=high]
 ## 사진 이름: map_<맵>_<번호>.png
 const GAME := preload("res://scenes/main.tscn")
 ## [이름, 카메라 위치, 바라볼 곳] (하늘 경기장 기준, 정원은 돌린다)
@@ -29,6 +29,9 @@ func _initialize() -> void:
 			Game.map_choice = a.substr(4)
 		elif a.begins_with("mix="):
 			Game.mix_override = int(a.substr(4))
+		elif a.begins_with("q="):   # 화질 (클라우드 CPU 그림은 저절로 '낮음'이 된다)
+			GameSettings.ensure_loaded()
+			GameSettings.quality = a.substr(2)
 	if Game.map_choice == "":
 		Game.map_choice = "a"
 	_tag = "map_%s" % Game.map_choice
