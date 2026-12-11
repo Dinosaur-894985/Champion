@@ -14,6 +14,8 @@ const CLOTH_SHADER := preload("res://scripts/shaders/gear_cloth.gdshader")
 
 ## 새 옷 모양 id (CharacterBuild.STYLE_ORDER 에 이어 붙인다)
 const STYLES := ["guard", "gale", "pilgrim", "mech"]
+## 예전 모양 중 이 옷 조각으로 입히는 부위 (격투가: 흰 도복 + 손 붕대, 맨발은 그대로)
+const GEAR_PARTS := {"brawler": ["torso", "arms", "legs"]}
 ## 도형 몸(고품질 몸을 끈 때)에서 대신 쓰는 예전 모양
 const SHAPE_FALLBACK := {"guard": "knight", "gale": "shadow", "pilgrim": "monk", "mech": "heavy"}
 ## 장신구(등) 칸
@@ -87,6 +89,23 @@ static func pieces(style: String, part: String) -> Array:
 			out.append(_pc("guard_greave", func(p, _r): return _slab(p.y, 0.02, 0.44), func(p): return 0.014 + 0.01 * clampf(p.z / 0.1, 0, 1),
 					_plate(WHITE, GOLD, 0.01, Vector3.UP, 0.1)))
 			out.append(_pc("sole_dark", func(p, _r): return 0.035 - p.y, 0.016, _cloth(CHAR, 0.8)))
+
+		# ---- 격투가: 흰 도복 (반팔, V 깃, 색 띠) + 손 붕대 ----
+		"brawler:torso":
+			# 웃옷: 엉덩이까지 내려오고 앞은 V 로 파였다
+			out.append(_pc("dobok_top", func(p, _r): return minf(_torso_clip(0.9, 1.53).call(p, _r), maxf(_dobok_v(p), 0.015 - p.z)),
+					0.014, _cloth(OFFWHITE, 0.9), false, 4))
+			# 띠 (캐릭터 색)
+			out.append(_pc("dobok_belt", func(p, _r): return minf(_slab(p.y, 0.95, 1.01), 0.2 - absf(p.x)), 0.024,
+					_plate("acc", "acc_dark", 0.006, Vector3.UP, 0.0, 0.0, 0.0, 0.8, 0)))
+		"brawler:arms":
+			# 반팔: 어깨에서 팔꿈치 위까지, 넉넉하게
+			out.append(_pc("dobok_sleeve", _arm_clip(0.17, 0.37), 0.018, _cloth(OFFWHITE, 0.9), true, 4))
+			# 손 붕대: 팔뚝 끝에서 손가락 마디까지 감은 줄
+			out.append(_pc("brawler_wrap", _arm_clip(0.6, 0.8), 0.007, _wrap(CREAM, Vector3.RIGHT, 0.016), true, 3))
+		"brawler:legs":
+			# 바지: 발목 위까지 넉넉하게
+			out.append(_pc("dobok_pants", _legs_clip(0.13, 1.0), 0.016, _cloth(OFFWHITE, 0.9), false, 4))
 
 		# ---- 질풍: 몸에 붙는 먹색 전투복 + 색 띠 + 밝은 감개 ----
 		"gale:torso":
@@ -179,6 +198,9 @@ static func all_parts() -> Array:
 	for st in STYLES:
 		for part in ["torso", "arms", "legs", "feet"]:
 			out.append([st, part])
+	for st in GEAR_PARTS:
+		for part in GEAR_PARTS[st]:
+			out.append([st, part])
 	for b in BACK_ORDER:
 		out.append([b, "back"])
 	return out
@@ -220,6 +242,11 @@ static func _slab(v: float, lo: float, hi: float) -> float:
 
 static func _sphere(p: Vector3, c: Vector3, r: float) -> float:
 	return r - p.distance_to(c)
+
+
+## 도복 앞 V 파임: 0 보다 크면 옷, 작으면 파인 곳 (가슴 가운데 1.39 에서 목 옆으로 올라감)
+static func _dobok_v(p: Vector3) -> float:
+	return 1.39 + absf(p.x) * 1.3 - p.y
 
 
 static func _bump(v: float, c: float, w: float) -> float:
@@ -772,7 +799,7 @@ static func _edge_distance(pos: PackedVector3Array, idx: PackedInt32Array, edges
 static func dress(sm: SkinModel, body: Mesh, skin: Skin, looks: Dictionary, acc: Color, arms_only: bool, only: Array = []) -> void:
 	for part in ["torso", "arms", "legs", "feet", "back"]:
 		var style: String = looks.get(part, "")
-		if not style in STYLES and part != "back":
+		if not style in STYLES and part != "back" and not part in GEAR_PARTS.get(style, []):
 			continue
 		for pc in pieces(style, part):
 			if arms_only and not pc.fp:

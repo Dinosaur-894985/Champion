@@ -388,7 +388,7 @@ func _dress(build: CharacterBuild, arms_only := false, only: Array = []) -> void
 		if p == "head" or p == "back":
 			continue
 		var style := build.part(p)
-		if style in OutfitGear.STYLES:
+		if style in OutfitGear.STYLES or p in OutfitGear.GEAR_PARTS.get(style, []):
 			gear_looks[p] = style
 			looks[p] = ["base", "none", []]   # 몸 위에 덧입으니 그 아래 몸은 남긴다
 		else:
