@@ -69,6 +69,14 @@ func setup(model: SkinModel, what: String, acc: Color) -> void:
 		return
 	var ri := sk.find_bone(root)
 	var root_rest := sk.get_bone_global_rest(ri)
+	# 천 자리는 남자 몸 기준: 다른 몸이면 붙는 뼈가 옮겨 간 만큼 옮긴다
+	if model.body != 0:
+		var d := root_rest.origin - SkinModel.male_rest(root)
+		for ci in cols.size():
+			var moved := PackedVector3Array()
+			for q in cols[ci]:
+				moved.append(q + d)
+			cols[ci] = moved
 	var skin := Skin.new()
 	for ci in cols.size():
 		var pts: PackedVector3Array = cols[ci]

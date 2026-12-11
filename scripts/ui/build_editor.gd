@@ -23,7 +23,7 @@ var _vp: SubViewport
 var _turntable: Node3D
 var _rig: BodyRig
 var _rig_key := ""
-var _look_buttons := {}   # "color"/"skin"/"hair" → [Button]
+var _look_buttons := {}   # "color"/"skin"/"body"/"hair" → [Button]
 var _part_labels := {}    # 부위 → Label (지금 고른 모양 이름)
 var _set_i := 0
 var _slot := 0
@@ -430,6 +430,7 @@ func _make_preview() -> Control:
 
 	col.add_child(_look_row("색", "color", CharacterBuild.COLORS.size(), func(i): return CharacterBuild.COLORS[i][1]))
 	col.add_child(_look_row("피부", "skin", CharacterBuild.SKINS.size(), func(i): return CharacterBuild.SKINS[i]))
+	col.add_child(_look_row("몸", "body", CharacterBuild.BODIES.size(), Callable(), CharacterBuild.BODIES))
 	col.add_child(_look_row("머리", "hair", CharacterBuild.HAIRS.size(), Callable()))
 	col.add_child(_cycle_row("한 벌", "set"))
 	for p in CharacterBuild.PART_ORDER:
@@ -454,7 +455,7 @@ func _vp_root() -> Node3D:
 
 
 ## 겉모습 고르기 한 줄. swatch 가 있으면 색 칸, 없으면 글자 버튼 (머리 모양)
-func _look_row(title: String, key: String, count: int, swatch: Callable) -> Control:
+func _look_row(title: String, key: String, count: int, swatch: Callable, names: Array = CharacterBuild.HAIRS) -> Control:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 5)
 	var l := _label(title, 17)
@@ -477,7 +478,7 @@ func _look_row(title: String, key: String, count: int, swatch: Callable) -> Cont
 					sb.border_color = C_ON
 				b.add_theme_stylebox_override(st, sb)
 		else:
-			b.text = CharacterBuild.HAIRS[i]
+			b.text = names[i]
 			b.custom_minimum_size = Vector2(60, 30)
 			b.add_theme_font_size_override("font_size", 13)
 		b.pressed.connect(_on_look.bind(key, i))
@@ -554,7 +555,7 @@ func _refresh_look() -> void:
 	if _part_labels.has("set"):
 		(_part_labels["set"] as Label).text = CharacterBuild.SET_NAMES[_set_i] if same else "섞어 입음"
 	# 겉모습을 바꾸는 값이 바뀌었을 때만 몸을 새로 만든다
-	var key2 := "%s|%d|%d|%d|%d|%d|%d|%s" % [build.weapon, build.color, build.skin, build.hair,
+	var key2 := "%s|%d|%d|%d|%d|%d|%d|%d|%s" % [build.weapon, build.color, build.skin, build.hair, build.body,
 			int(build.stats.str), int(build.stats.vit), int(build.stats.agi), str(build.parts)]
 	if key2 == _rig_key or _turntable == null:
 		return

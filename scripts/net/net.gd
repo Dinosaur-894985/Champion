@@ -477,7 +477,7 @@ func one_way() -> float:
 
 static func build_to_dict(b: CharacterBuild) -> Dictionary:
 	return {"name": b.name, "weapon": b.weapon, "stats": b.stats.duplicate(), "skills": b.skills.duplicate(),
-		"color": b.color, "skin": b.skin, "hair": b.hair, "parts": b.parts.duplicate()}
+		"color": b.color, "skin": b.skin, "hair": b.hair, "body": b.body, "parts": b.parts.duplicate()}
 
 
 ## 받은 캐릭터 정보를 규칙대로 확인한다 (규칙에 안 맞으면 null: 점수를 부풀린 캐릭터는 받지 않는다)
@@ -503,6 +503,7 @@ static func build_from_dict(d) -> CharacterBuild:
 	b.color = clampi(int(d.get("color", 0)), 0, CharacterBuild.COLORS.size() - 1)
 	b.skin = clampi(int(d.get("skin", 1)), 0, CharacterBuild.SKINS.size() - 1)
 	b.hair = clampi(int(d.get("hair", 0)), 0, CharacterBuild.HAIRS.size() - 1)
+	b.body = clampi(int(d.get("body", 0)), 0, CharacterBuild.BODIES.size() - 1)
 	var pt = d.get("parts", {})
 	if pt is Dictionary:
 		for p in CharacterBuild.PART_ORDER:

@@ -10,12 +10,18 @@ var _dir := ""
 var _rigs: Array[BodyRig] = []
 var _holders: Array[Node3D] = []
 var _cam: Camera3D
+var _body := 0           # body=1: 여자 몸
+var _wear: Array = []    # wear=knight,guard,..: 줄 세운 사람마다 입힐 한 벌
 
 
 func _initialize() -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("shots="):
 			_dir = a.substr(6)
+		if a.begins_with("body="):
+			_body = int(a.substr(5))
+		if a.begins_with("wear="):
+			_wear = a.substr(5).split(",")
 	Game.next_mode = "duel"
 	Game.test_player_build = CharacterBuild.new()
 	_game = GAME.instantiate()
@@ -34,6 +40,8 @@ func _lineup() -> void:
 	var names := ["검객", "탱커", "암살자", "사냥꾼", "봉술가", "수리검사", "격투가"]
 	for i in names.size():
 		var b := CharacterBuild.preset(names[i])
+		if i < _wear.size():
+			b.wear_set(_wear[i])
 		var r := _spawn(b, Vector3(-4.2 + i * 1.4, 0.1, -2.0))
 		r.set_pose(MoveSet.BODY_POSES.guard, 30.0)
 		_rigs.append(r)
@@ -50,6 +58,7 @@ func _spawn(b: CharacterBuild, at: Vector3) -> BodyRig:
 	h.position = at
 	h.rotation.y = PI
 	var r := BodyRig.new()
+	b.body = _body
 	r.build = b
 	r.weapon = b.weapon
 	h.add_child(r)

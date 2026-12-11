@@ -37,7 +37,7 @@ const RUST := Color(0.6, 0.27, 0.18)
 ## 미리 구운 조각 메시 자리. 끄면 매번 새로 만든다 (굽기·옷 다듬기용)
 const BAKED_DIR := "res://assets/outfits/"
 static var use_baked := true
-static var _base := {}        # 몸 메시 정보 (한 번만 계산)
+static var _bases := {}       # 몸 모양 번호 → 몸 메시 정보 (한 번만 계산)
 static var _cache := {}       # 조각 key → ArrayMesh
 
 
@@ -332,8 +332,8 @@ static func _col(v, acc: Color) -> Color:
 
 ## 몸 메시의 정점 정보와, 같은 자리 정점을 묶은 매끈한 법선
 static func _base_info(body: Mesh, skin: Skin, sm: SkinModel) -> Dictionary:
-	if not _base.is_empty():
-		return _base
+	if _bases.has(sm.body):
+		return _bases[sm.body]
 	var a := body.surface_get_arrays(0)
 	var verts: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
 	var idx: PackedInt32Array = a[Mesh.ARRAY_INDEX]
@@ -386,16 +386,48 @@ static func _base_info(body: Mesh, skin: Skin, sm: SkinModel) -> Dictionary:
 	tris.resize(idx.size())
 	for i in idx.size():
 		tris[i] = weld[idx[i]]
-	_base = {"pos": wpos, "n": wn, "reg": wreg, "first": wfirst, "bones": bones, "weights": weights, "per": per,
-		"tris": tris, "sign": s}
-	return _base
+	# 옷 조각 표의 자리(남자 몸 기준 좌표)에서 볼 자리. 여자 몸은 정점마다 뼈 무게대로
+	# (남자 뼈 자리 - 여자 뼈 자리)만큼 옮겨 본다: 어깨·허리·무릎 높이가 맞아 같은 옷이 같은 곳에 생긴다
+	var cpos := wpos
+	if sm.body != 0:
+		cpos = PackedVector3Array()
+		cpos.resize(wpos.size())
+		var shift := _bone_shift(skin, sm.skeleton)
+		for i in wpos.size():
+			var v := wfirst[i]
+			var d := Vector3.ZERO
+			for j in per:
+				var w := weights[v * per + j]
+				if w > 0.0:
+					d += shift.get(bones[v * per + j], Vector3.ZERO) * w
+			cpos[i] = wpos[i] + d
+	var info := {"pos": wpos, "cpos": cpos, "n": wn, "reg": wreg, "first": wfirst, "bones": bones, "weights": weights,
+		"per": per, "tris": tris, "sign": s}
+	_bases[sm.body] = info
+	return info
+
+
+## 몸 메시의 뼈 번호(skin bind) → 남자 몸 뼈 자리 - 이 몸 뼈 자리 (쉬는 자세)
+static func _bone_shift(skin: Skin, skel: Skeleton3D) -> Dictionary:
+	var out := {}
+	for bi in skin.get_bind_count():
+		var bn := skin.get_bind_name(bi)
+		var a := skel.find_bone(bn)
+		if a >= 0:
+			out[bi] = SkinModel.male_rest(bn) - skel.get_bone_global_rest(a).origin
+	return out
+
+
+## 미리 구운 조각 이름 (여자 몸은 앞에 f_)
+static func baked_key(key: String, body: int) -> String:
+	return key if body == 0 else "f_" + key
 
 
 # ---------------- 조각 만들기 ----------------
 
 ## 조각 메시 (몸의 뼈 무게 그대로). 남는 게 없으면 null
 static func build_piece(pc: Dictionary, body: Mesh, skin: Skin, sm: SkinModel) -> ArrayMesh:
-	var key: String = pc.key
+	var key: String = baked_key(pc.key, sm.body)
 	if _cache.has(key):
 		return _cache[key]
 	# 미리 구워 둔 메시 (tests/bake_outfits.gd). 옷 모양을 바꾸면 다시 구울 것
@@ -405,6 +437,7 @@ static func build_piece(pc: Dictionary, body: Mesh, skin: Skin, sm: SkinModel) -
 		return baked
 	var B := _base_info(body, skin, sm)
 	var pos: PackedVector3Array = B.pos
+	var cpos: PackedVector3Array = B.cpos
 	var nrm: PackedVector3Array = B.n
 	var reg: PackedStringArray = B.reg
 	var first: PackedInt32Array = B.first
@@ -417,7 +450,7 @@ static func build_piece(pc: Dictionary, body: Mesh, skin: Skin, sm: SkinModel) -
 	var f := PackedFloat32Array()
 	f.resize(pos.size())
 	for i in pos.size():
-		f[i] = clip.call(pos[i], reg[i])
+		f[i] = clip.call(cpos[i], reg[i])
 
 	var o_pos := PackedVector3Array()
 	var o_n := PackedVector3Array()
@@ -430,12 +463,12 @@ static func build_piece(pc: Dictionary, body: Mesh, skin: Skin, sm: SkinModel) -
 	var o_idx := PackedInt32Array()
 	var map := {}   # 묶음 번호 또는 "a_b" → 새 정점 번호
 
-	var add_vert := func(p: Vector3, n: Vector3, e: float, bw: Array) -> int:
-		o_t.append(tf.call(p) if tf is Callable else float(tf))
+	var add_vert := func(p: Vector3, n: Vector3, e: float, bw: Array, cp: Vector3) -> int:
+		o_t.append(tf.call(cp) if tf is Callable else float(tf))
 		o_pos.append(p)
 		o_n.append(n)
-		o_uv.append(Vector2(p.x, p.y))
-		o_uv2.append(Vector2(p.z, e))
+		o_uv.append(Vector2(cp.x, cp.y))
+		o_uv2.append(Vector2(cp.z, e))
 		for j in 4:
 			o_b.append(bw[j][0])
 			o_w.append(bw[j][1])
@@ -453,7 +486,7 @@ static func build_piece(pc: Dictionary, body: Mesh, skin: Skin, sm: SkinModel) -
 			return map[w]
 		var bw: Array = weights_of.call(w)
 		bw.sort_custom(func(x, y): return x[1] > y[1])
-		var i: int = add_vert.call(pos[w], nrm[w], f[w], bw.slice(0, 4))
+		var i: int = add_vert.call(pos[w], nrm[w], f[w], bw.slice(0, 4), cpos[w])
 		map[w] = i
 		return i
 
@@ -481,7 +514,7 @@ static func build_piece(pc: Dictionary, body: Mesh, skin: Skin, sm: SkinModel) -
 			bw.append([0, 0.0])
 		for e in bw:
 			e[1] = e[1] / maxf(sum, 1e-6)
-		var i: int = add_vert.call(p, n, 0.0, bw)
+		var i: int = add_vert.call(p, n, 0.0, bw, cpos[a].lerp(cpos[b], t))
 		map[k] = i
 		return i
 

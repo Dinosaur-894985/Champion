@@ -13,9 +13,15 @@ extends Node3D
 
 const DIR := "res://assets/characters/"
 const BASE_FILE := DIR + "Superhero_Male.glb"
-const OUTFIT_FILES := {"peasant": DIR + "Male_Peasant.glb", "ranger": DIR + "Male_Ranger.glb"}
+## CharacterBuild.BODIES 순서 (남자, 여자): 기본 몸과 옷 파일. 뼈대(65뼈)와 옷 조각 이름은 같다
+const BASE_FILES := [DIR + "Superhero_Male.glb", DIR + "Superhero_Female.glb"]
+const OUTFIT_SETS := [
+	{"peasant": DIR + "Male_Peasant.glb", "ranger": DIR + "Male_Ranger.glb"},
+	{"peasant": DIR + "Female_Peasant.glb", "ranger": DIR + "Female_Ranger.glb"},
+]
 ## CharacterBuild.HAIRS 순서: 짧은 머리, 묶은 머리, 뻗친 머리, 민머리
 const HAIR_FILES := ["Hair_SimpleParted", "Hair_Buns", "Hair_Long", "Hair_Buzzed"]
+const HAIR_FILES_F := ["Hair_SimpleParted", "Hair_Buns", "Hair_Long", "Hair_BuzzedFemale"]
 const SHADER := preload("res://scripts/shaders/character.gdshader")
 ## 모델 크기 (원래 키 1.82m → 기존 결투사 키에 맞춤)
 const MODEL_SCALE := 1.06
@@ -53,9 +59,9 @@ const LOOKS := {
 ## 옷 조각 이름 (모델 안 메시 이름의 끝부분) → 부위
 const PIECE_PART := {
 	"Head_Hood": "head", "Body": "torso", "Body_Belt_1": "torso", "Body_Belt_2": "torso",
-	"Arms": "arms", "Arms_Bracer": "arms", "Acc_Pauldron": "arms", "Legs": "legs", "Feet": "feet", "Feet_Boots": "feet",
+	"Arms": "arms", "Arms_Bracer": "arms", "Acc_Pauldron": "arms", "Acc_Pauldrons": "arms", "Legs": "legs", "Feet": "feet", "Feet_Boots": "feet",
 }
-const PIECE_EXTRA := {"Body_Belt_1": "belt", "Body_Belt_2": "belt", "Arms_Bracer": "bracer", "Acc_Pauldron": "pauldron"}
+const PIECE_EXTRA := {"Body_Belt_1": "belt", "Body_Belt_2": "belt", "Arms_Bracer": "bracer", "Acc_Pauldron": "pauldron", "Acc_Pauldrons": "pauldron"}
 
 ## 켜 두면 고품질 몸, 끄면 예전 도형 몸 (비교 사진용)
 static var enabled := true
@@ -67,6 +73,8 @@ var skeleton: Skeleton3D
 var meshes: Array[MeshInstance3D] = []
 ## 흔들리는 천 (장신구). 없으면 null
 var cloth: ClothRig
+## 몸 모양 (CharacterBuild.BODIES 번호: 0 남자, 1 여자)
+var body := 0
 
 # 뼈 옮겨 담기
 var _rig: Node3D
@@ -95,9 +103,7 @@ func setup(rig: Node3D, build: CharacterBuild, joints: Dictionary) -> Dictionary
 	rotation_degrees = Vector3(0, 180, 0)   # 모델은 +Z 를 본다, 결투사는 -Z 를 본다
 	scale = Vector3.ONE * MODEL_SCALE
 	rig.add_child(self)
-	var base: Node3D = (load(BASE_FILE) as PackedScene).instantiate()
-	add_child(base)
-	skeleton = base.find_children("*", "Skeleton3D", true, false)[0]
+	_load_base(build)
 	_dress(build)
 
 	# 뼈대 공간 → rig 공간
@@ -207,6 +213,33 @@ func mocap_geometry() -> Dictionary:
 	return {"kb": _kb.get_rotation_quaternion(), "m": m, "pivot": _pelvis, "pelvis_h": _pelvis.y}
 
 
+## 빌드의 몸 모양에 맞는 기본 몸을 붙인다
+func _load_base(build: CharacterBuild) -> void:
+	body = clampi(build.body, 0, BASE_FILES.size() - 1)
+	var base: Node3D = (load(BASE_FILES[body]) as PackedScene).instantiate()
+	add_child(base)
+	skeleton = base.find_children("*", "Skeleton3D", true, false)[0]
+
+
+static var _male_rest := {}
+
+
+## 남자 몸 뼈의 쉬는 자리 (뼈대 공간). 옷 조각·천 자리는 남자 몸 기준이라 여자 몸은 이만큼 옮겨 쓴다
+static func male_rest(bone: String) -> Vector3:
+	if _male_rest.is_empty():
+		var male: Node3D = (load(BASE_FILES[0]) as PackedScene).instantiate()
+		var msk: Skeleton3D = male.find_children("*", "Skeleton3D", true, false)[0]
+		for i in msk.get_bone_count():
+			_male_rest[msk.get_bone_name(i)] = msk.get_bone_global_rest(i).origin
+		male.free()
+	return _male_rest.get(bone, Vector3.ZERO)
+
+
+## 기본 몸 메시 이름 (SuperHero_Male, Superhero_Female)
+static func is_body_mesh(n: String) -> bool:
+	return n.to_lower().begins_with("superhero")
+
+
 func _add_map(bone: String, src) -> void:
 	var i := skeleton.find_bone(bone)
 	if i >= 0:
@@ -305,9 +338,7 @@ func _cached(cache: Dictionary, node: Node3D) -> Basis:
 ## 어깨·몸통·머리는 그리지 않는다. 손가락은 쥔 모양으로 둔다.
 func setup_arms(build: CharacterBuild) -> void:
 	name = "FpArmsModel"
-	var base: Node3D = (load(BASE_FILE) as PackedScene).instantiate()
-	add_child(base)
-	skeleton = base.find_children("*", "Skeleton3D", true, false)[0]
+	_load_base(build)
 	_dress(build, true)
 	for mi in meshes:
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -323,9 +354,7 @@ func setup_arms(build: CharacterBuild) -> void:
 ## 발끝은 발등 쪽으로 쭉 펴 둔다 (차는 발)
 func setup_kick_leg(build: CharacterBuild) -> void:
 	name = "FpLegModel"
-	var base: Node3D = (load(BASE_FILE) as PackedScene).instantiate()
-	add_child(base)
-	skeleton = base.find_children("*", "Skeleton3D", true, false)[0]
+	_load_base(build)
 	_cut_side = "_r"
 	_dress(build, false, ["legs", "shins", "feet"])
 	for mi in meshes:
@@ -387,18 +416,18 @@ func _dress(build: CharacterBuild, arms_only := false, only: Array = []) -> void
 	var body_mesh: Mesh = null
 	var body_skin: Skin = null
 	for c in skeleton.get_children():
-		if c is MeshInstance3D and c.name.begins_with("SuperHero"):
+		if c is MeshInstance3D and is_body_mesh(c.name):
 			body_mesh = (c as MeshInstance3D).mesh
 			body_skin = (c as MeshInstance3D).skin
 	for c in skeleton.get_children():
 		if not c is MeshInstance3D:
 			continue
 		var mi := c as MeshInstance3D
-		if part_only and (bare.is_empty() or not mi.name.begins_with("SuperHero")):
+		if part_only and (bare.is_empty() or not is_body_mesh(mi.name)):
 			mi.queue_free()   # 1인칭: 눈썹 등은 필요 없다
 			continue
-		if mi.name.begins_with("SuperHero"):
-			mi.mesh = _cut(mi, bare, "base") if part_only else _cut_base(mi, bare)
+		if is_body_mesh(mi.name):
+			mi.mesh = _cut(mi, bare, "base%d" % body) if part_only else _cut_base(mi, bare)
 			mi.material_override = _skin_mat(mi.mesh.surface_get_material(0), skin_tint)
 		elif mi.name == "Eyebrows":
 			var mat := StandardMaterial3D.new()
@@ -415,17 +444,17 @@ func _dress(build: CharacterBuild, arms_only := false, only: Array = []) -> void
 	var wanted := {}   # 파일 → true
 	for p in looks:
 		var src: String = looks[p][0]
-		if OUTFIT_FILES.has(src):
+		if OUTFIT_SETS[body].has(src):
 			wanted[src] = true
 	if head_kind == "hood":
 		wanted["ranger"] = true
 	for src in wanted:
-		var o: Node = (load(OUTFIT_FILES[src]) as PackedScene).instantiate()
+		var o: Node = (load(OUTFIT_SETS[body][src]) as PackedScene).instantiate()
 		var osk: Skeleton3D = o.find_children("*", "Skeleton3D", true, false)[0]
 		for c in osk.get_children():
 			if not c is MeshInstance3D:
 				continue
-			var piece := str(c.name).trim_prefix("Male_Peasant_").trim_prefix("Male_Ranger_")
+			var piece := str(c.name).trim_prefix("Female_").trim_prefix("Male_").trim_prefix("Peasant_").trim_prefix("Ranger_")
 			var part: String = PIECE_PART.get(piece, "")
 			if part == "":
 				continue
@@ -439,7 +468,7 @@ func _dress(build: CharacterBuild, arms_only := false, only: Array = []) -> void
 				# 1인칭 다리: 다리·신발 조각의 그 부위만
 				if part not in ["legs", "feet"]:
 					continue
-				var cut_l := _cut(c as MeshInstance3D, only, src + piece)
+				var cut_l := _cut(c as MeshInstance3D, only, "%d%s%s" % [body, src, piece])
 				if cut_l == null:
 					continue
 				(c as MeshInstance3D).mesh = cut_l
@@ -447,7 +476,7 @@ func _dress(build: CharacterBuild, arms_only := false, only: Array = []) -> void
 				# 1인칭: 팔 조각과, 몸통 조각 중 팔에 걸친 부분(소매)만. 어깨받이는 눈앞을 가려 뺀다
 				if part not in ["arms", "torso"] or piece == "Acc_Pauldron" or PIECE_EXTRA.get(piece, "") == "belt":
 					continue
-				var cut := _cut(c as MeshInstance3D, ["arms"], src + piece)
+				var cut := _cut(c as MeshInstance3D, ["arms"], "%d%s%s" % [body, src, piece])
 				if cut == null:
 					continue
 				(c as MeshInstance3D).mesh = cut
@@ -467,7 +496,8 @@ func _dress(build: CharacterBuild, arms_only := false, only: Array = []) -> void
 	# 머리카락과 수염
 	var hair_files: Array[String] = []
 	if head_kind == "hair":
-		hair_files.append(HAIR_FILES[clampi(build.hair, 0, HAIR_FILES.size() - 1)])
+		var hf_list: Array = HAIR_FILES_F if body == 1 else HAIR_FILES
+		hair_files.append(hf_list[clampi(build.hair, 0, hf_list.size() - 1)])
 	for hf in hair_files:
 		var o: Node = (load(DIR + hf + ".glb") as PackedScene).instantiate()
 		var osk: Skeleton3D = o.find_children("*", "Skeleton3D", true, false)[0]
@@ -523,7 +553,7 @@ func _outfit_mats(mi: MeshInstance3D, src: String, dye: Color, skin_tint: Color,
 	for s in mi.mesh.get_surface_count():
 		var m := mi.mesh.surface_get_material(s)
 		var mname := str(m.resource_name) if m != null else ""
-		if mname.contains("Male"):   # 옷 조각에 들어 있는 맨살 (손, 목)
+		if mname.to_lower().contains("male"):   # 옷 조각에 들어 있는 맨살 (손, 목). Male, Female 모두
 			mi.set_surface_override_material(s, _skin_mat(m, skin_tint))
 			continue
 		var sm := ShaderMaterial.new()
@@ -541,7 +571,7 @@ func _outfit_mats(mi: MeshInstance3D, src: String, dye: Color, skin_tint: Color,
 ## 기본 몸을 뼈 무게로 부위별로 잘라, bare 부위의 삼각형만 남긴 메시
 func _cut_base(mi: MeshInstance3D, bare: Array) -> Mesh:
 	bare.sort()
-	var key := ",".join(bare)
+	var key := "%d:" % body + ",".join(bare)
 	if _base_cut.has(key):
 		return _base_cut[key]
 	var src := mi.mesh
@@ -577,6 +607,7 @@ func _cut_base(mi: MeshInstance3D, bare: Array) -> Mesh:
 			keep.append(idx[t + 1])
 			keep.append(idx[t + 2])
 	arrays[Mesh.ARRAY_INDEX] = keep
+	_drop_custom(arrays)
 	var out := ArrayMesh.new()
 	var flags := 0
 	if per == 8:
@@ -629,12 +660,19 @@ func _cut(mi: MeshInstance3D, regions: Array, key: String) -> Mesh:
 		if keep.is_empty():
 			continue
 		arrays[Mesh.ARRAY_INDEX] = keep
+		_drop_custom(arrays)
 		out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays, [], {},
 				Mesh.ARRAY_FLAG_USE_8_BONE_WEIGHTS if per == 8 else 0)
 		out.surface_set_material(out.get_surface_count() - 1, src.surface_get_material(s))
 	var res: Mesh = out if out.get_surface_count() > 0 else null
 	_base_cut[key] = res
 	return res
+
+
+## 모델의 덧붙은 UV 칸(여자 몸에 있다)은 쓰지 않으니 뺀다 (그대로 넣으면 형식 표시가 없어 거부된다)
+static func _drop_custom(arrays: Array) -> void:
+	for c in [Mesh.ARRAY_CUSTOM0, Mesh.ARRAY_CUSTOM1, Mesh.ARRAY_CUSTOM2, Mesh.ARRAY_CUSTOM3]:
+		arrays[c] = null
 
 
 func _region(bone: String) -> String:

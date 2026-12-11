@@ -259,6 +259,7 @@ func _looks(p: Player, _ai: Duelist) -> void:
 				b.weapon = w
 				b.color = c
 				b.hair = c % CharacterBuild.HAIRS.size()
+				b.body = (wi + c) % CharacterBuild.BODIES.size()
 				for pi in CharacterBuild.PART_ORDER.size():
 					b.parts[CharacterBuild.PART_ORDER[pi]] = styles[(wi + c * 3 + pi * 2) % styles.size()]
 				var r := BodyRig.new()
