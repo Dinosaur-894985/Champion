@@ -118,6 +118,8 @@ static func build_backdrop(a: Arena) -> void:
 	var sand := LowPoly.mat(Color(0.90, 0.72, 0.52), 0.95)
 	var red := LowPoly.mat(Color(0.74, 0.38, 0.26), 0.95)
 	var red2 := LowPoly.mat(Color(0.62, 0.30, 0.22), 0.95)
+	RenderStyle.surface(red, "rock", 9.0)
+	RenderStyle.surface(red2, "rock", 9.0)
 	var cream := LowPoly.mat(Color(0.95, 0.84, 0.68), 0.95)
 	var sage := LowPoly.mat(Color(0.52, 0.60, 0.36), 0.95)
 	var water := LowPoly.mat(Color(0.30, 0.62, 0.66), 0.15, 0.1)

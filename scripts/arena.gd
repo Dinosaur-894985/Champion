@@ -713,6 +713,8 @@ func _make_materials() -> void:
 	vc.roughness = 0.88
 	vc.cull_mode = BaseMaterial3D.CULL_DISABLED
 	_mats.vcolor = RenderStyle.finish(vc)
+	# 바닥 타일: 옅은 대리석 결 (판 이음매가 타일 줄눈과 맞게 4m)
+	_mats.floor = RenderStyle.surface((_mats.vcolor as StandardMaterial3D).duplicate(), "marble", 4.0)
 	# 구조물 모양(ArenaDeco)이 쓰는 재질. 배치마다 모양이 다르다 (a 고대 유적, b 미래, c 수정 숲)
 	_mats.deco = "a" if layout == "p" else layout   # 연습장은 돌 유적 모양에 협곡 색
 	_mats.theme = theme
@@ -753,6 +755,17 @@ func _make_materials() -> void:
 	_mats.paper = LowPoly.mat(Color(0.96, 0.92, 0.82), 0.9)
 	_mats.rope = LowPoly.mat(Color(0.62, 0.50, 0.34), 0.95)
 	_mats.petal = LowPoly.mat(Color(0.98, 0.70, 0.80) if garden else Color(0.96, 0.62, 0.72), 0.8)
+	# 기둥·벽·바위에 표면 무늬 (돌 블록, 바위 결, 대리석, 나무 판, 금속 판)
+	for k in ["stone", "stone2"]:
+		RenderStyle.surface(_mats[k], "stone")
+	RenderStyle.surface(_mats.carve, "stone", 1.6)
+	for k in ["rock", "rock2"]:
+		RenderStyle.surface(_mats[k], "rock")
+	for k in ["white", "white2"]:
+		RenderStyle.surface(_mats[k], "marble")
+	for k in ["wood", "wood2", "wood_dark"]:
+		RenderStyle.surface(_mats[k], "wood")
+	RenderStyle.surface(_mats.metal, "metal")
 	var warn := StandardMaterial3D.new()
 	warn.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	warn.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
@@ -936,7 +949,7 @@ func _build_floor() -> void:
 	for r in rings.size():
 		var mi := MeshInstance3D.new()
 		mi.mesh = (sts[r] as SurfaceTool).commit()
-		mi.material_override = _mats.vcolor
+		mi.material_override = _mats.floor
 		_rings[r].add_child(mi)
 		# 충돌과 바닥 밑 바위
 		for s in _ring_strips(r):
