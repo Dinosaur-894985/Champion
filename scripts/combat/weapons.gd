@@ -1078,6 +1078,12 @@ static func _use_model(root: Node3D, weapon: String, mats: Dictionary) -> void:
 			mi.set_surface_override_material(i, mats[key])
 	root.add_child(mi)
 	root.move_child(mi, 0)
+	if weapon == "hammer":
+		# 때리는 면이 휘두르는 쪽을 보게 (서 있을 땐 왼쪽)
+		var tw := HammerTwist.new()
+		tw.model = mi
+		tw.root = root
+		root.add_child(tw)
 
 
 ## 1인칭 손 재질: 옷차림(BodyRig.OUTFIT)에 맞춘 장갑, 소매, 그리고 맨몸 발차기 다리의 신발/바지
