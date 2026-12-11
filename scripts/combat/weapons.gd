@@ -710,6 +710,7 @@ static func build_model(parent: Node3D, weapon: String, left_hand := false, opts
 	var blade_len := 0.7
 	var glow_mat := steel
 	var bow_parts := {}
+	var extra := {}   # 무기마다 따로 만드는 재질 (블렌더 모델의 같은 이름 재질에 쓴다)
 	match weapon:
 		"sword":
 			# 감개를 감은 손잡이, 보석 박힌 폼멜, 끝이 휜 코등이, 홈이 파인 날
@@ -849,6 +850,7 @@ static func build_model(parent: Node3D, weapon: String, left_hand := false, opts
 			ring.material_override = dark
 			ring.position = Vector3(0, -0.145, 0)
 			ring.scale = Vector3.ONE * 1.3
+			ring.set_meta("keep", true)
 			root.add_child(ring)
 			for i in 4:
 				var lk := MeshInstance3D.new()
@@ -856,6 +858,7 @@ static func build_model(parent: Node3D, weapon: String, left_hand := false, opts
 				lk.material_override = steel
 				lk.position = Vector3(0, -0.175 - i * 0.026, 0.0)
 				lk.rotation_degrees = Vector3(0, 90 * (i % 2), 0)
+				lk.set_meta("keep", true)
 				root.add_child(lk)
 			tip_y = 0.24
 			blade_len = 0.34
@@ -863,6 +866,8 @@ static func build_model(parent: Node3D, weapon: String, left_hand := false, opts
 			# 활: 가운데를 쥐고 두 활대가 위아래로 휘어 뻗는다. 앞(-Z)으로 불룩하고 시위는 뒤(+Z)
 			var limb := LowPoly.mat(Color(0.32, 0.2, 0.12), 0.6)
 			var horn := LowPoly.mat(Color(0.12, 0.1, 0.09), 0.5, 0.2)
+			extra.limb = limb
+			extra.horn = horn
 			var prof := []
 			for i in 8:
 				var t := float(i) / 7.0
@@ -895,6 +900,8 @@ static func build_model(parent: Node3D, weapon: String, left_hand := false, opts
 			root.add_child(s2)
 			var nock := Node3D.new()
 			root.add_child(nock)
+			for keep in [s1, s2, nock]:
+				keep.set_meta("keep", true)
 			var arrow := build_arrow(nock, accent_c)
 			arrow.position = Vector3(0, 0, -0.03)
 			bow_parts = {"top": top3, "bot": bot3, "s1": s1, "s2": s2, "nock": nock, "arrow": arrow, "rest_z": top3.z}
@@ -981,6 +988,7 @@ static func build_model(parent: Node3D, weapon: String, left_hand := false, opts
 			crystal.emission_enabled = true
 			crystal.emission = accent_c.lightened(0.2)
 			crystal.emission_energy_multiplier = 1.4
+			extra.crystal = crystal
 			LowPoly.part(root, LowPoly.cyl(0.0, 0.07, 0.14, 6), crystal, Vector3(0, cy + 0.07, 0))
 			LowPoly.part(root, LowPoly.cyl(0.07, 0.0, 0.1, 6), crystal, Vector3(0, cy - 0.05, 0))
 			# 수정 둘레를 도는 작은 고리
@@ -1003,6 +1011,9 @@ static func build_model(parent: Node3D, weapon: String, left_hand := false, opts
 			wrap.emission_energy_multiplier = 0.0
 			tip_y = 0.0
 			blade_len = 0.1
+	_use_model(root, weapon, {"steel": steel, "edge": edge, "fuller": fuller, "brass": brass, "leather": leather, "dark": dark,
+			"wood": wood, "wood_dark": wood_dark, "accent": accent, "gem": gem, "crystal": extra.get("crystal", gem),
+			"limb": extra.get("limb", wood), "horn": extra.get("horn", dark)})
 	var grip2: Node3D = null
 	if GRIP2.has(weapon):
 		grip2 = Node3D.new()
@@ -1028,6 +1039,51 @@ static func build_model(parent: Node3D, weapon: String, left_hand := false, opts
 		out.bow = bow_parts
 		set_bow_draw(out, 0.0)
 	return out
+
+
+## 블렌더로 만든 무기 모델 (assets/weapons/<무기>.glb, tools/blender/make_weapons.py). 있으면 기본 도형으로 조립한
+## 모양을 지우고(시위·화살·사슬처럼 움직이는 것은 남긴다) 모델 하나로 바꾼다. 모델의 재질 이름대로 게임 재질을 입혀
+## 캐릭터 포인트 색과 공격 때 달아오르는 빛이 그대로 산다.
+static var _models := {}
+
+static func model_mesh(weapon: String) -> Mesh:
+	if not _models.has(weapon):
+		var path := "res://assets/weapons/%s.glb" % weapon
+		var mesh: Mesh = null
+		if ResourceLoader.exists(path):
+			var inst := (load(path) as PackedScene).instantiate()
+			var found := inst.find_children("*", "MeshInstance3D", true, false)
+			if not found.is_empty():
+				mesh = (found[0] as MeshInstance3D).mesh
+			inst.free()
+		_models[weapon] = mesh
+	return _models[weapon]
+
+
+static func _use_model(root: Node3D, weapon: String, mats: Dictionary) -> void:
+	var mesh := model_mesh(weapon)
+	if mesh == null:
+		return
+	for c in root.get_children():
+		if not c.has_meta("keep"):
+			root.remove_child(c)
+			c.free()
+	var mi := MeshInstance3D.new()
+	mi.name = "Model"
+	mi.mesh = mesh
+	for i in mesh.get_surface_count():
+		var sm := mesh.surface_get_material(i)
+		var key := sm.resource_name if sm else ""
+		if mats.has(key):
+			mi.set_surface_override_material(i, mats[key])
+	root.add_child(mi)
+	root.move_child(mi, 0)
+	if weapon == "hammer":
+		# 때리는 면이 휘두르는 쪽을 보게 (서 있을 땐 왼쪽)
+		var tw := HammerTwist.new()
+		tw.model = mi
+		tw.root = root
+		root.add_child(tw)
 
 
 ## 1인칭 손 재질: 옷차림(BodyRig.OUTFIT)에 맞춘 장갑, 소매, 그리고 맨몸 발차기 다리의 신발/바지
