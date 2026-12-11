@@ -174,6 +174,11 @@ var _fix_dt := 1.0 / 60.0
 var _hand_sm := [Transform3D(), Transform3D()]   # 무기 든 손 자리 (모델 손을 천천히 따라간 값)
 var _hand_sm_ok := [false, false]
 const HAND_FOLLOW := 0.2
+# 아래로 내리치며 허리를 숙이는 공격 자세: 숙인 만큼 팔을 몸 기준으로 들고(LOW_RAISE), 팔은 몸 기준 LOW_MIN_X 도 아래로는 안 내린다.
+# 휘두른 끝을 지나가는 것도 LOW_OVER_MIN 도까지만 (그보다 아래면 팔·무기가 몸을 가로질러 막기가 반대편으로 휙 넘어갔다)
+const LOW_RAISE := 1.0
+const LOW_OVER_MIN := 55.0
+const LOW_MIN_X := 45.0
 const CORR_EASE := 8.0             # 밀어낸 것을 푸는 빠르기 (1초에)
 var _push := [Vector3.ZERO, Vector3.ZERO]   # 이번 프레임 처음 밀어낸 방향 (무기가 몸을 가로지를 때 좌우로 왔다 갔다 하지 않게)
 var _arm_r_eul := Vector3(55, -15, 0)   # 오른팔 움직임 상태 (어깨 오일러, 도) — 관통 막기로 고친 값은 여기 안 들어간다
@@ -254,10 +259,18 @@ func set_pose(pose: Array, speed: float = 12.0, hand: String = "") -> void:
 	if _grip2 != null and _shoulder_target.x < 150.0 and p.size() < 6:
 		# 두 손 무기: 오른손을 몸 가운데로 당겨 왼손이 자루에 닿게 한다
 		_shoulder_target += Vector3(0, 0, -22)
+	var low_end := is_attack and weapon != "fists" and _shoulder_target.x < 70.0 and float(p[3]) > 0.15
+	if low_end:
+		# 아래로 내리치며 허리를 크게 숙이는 끝 자세: 숙인 만큼 팔을 몸 기준으로 들어
+		# (세상 기준 무기 방향은 비슷하게) 가슴·배·허벅지가 팔과 무기를 덮치지 않게
+		_shoulder_target.x = maxf(_shoulder_target.x + rad_to_deg(float(p[3])) * LOW_RAISE, LOW_MIN_X)
 	_strike_over = Vector3.ZERO
 	if is_attack and speed >= 25.0:
 		var sweep := _shoulder_target - prev_shoulder
 		_strike_over = sweep.limit_length(120.0) * float(st.get("follow", 0.2)) * 0.6
+		if low_end:
+			# 지나가는 만큼도 몸 쪽(아래)으로는 조금만
+			_strike_over.x = maxf(_strike_over.x, LOW_OVER_MIN - _shoulder_target.x)
 	_wrist_target = p[1]
 	_twist_target = p[2]
 	_lean_target = p[3]
