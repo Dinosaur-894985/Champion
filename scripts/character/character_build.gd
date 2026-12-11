@@ -149,6 +149,8 @@ const COLORS := [
 	["주황", Color(0.9, 0.42, 0.1)], ["먹색", Color(0.2, 0.21, 0.24)],
 ]
 const SKINS := [Color(0.96, 0.8, 0.66), Color(0.87, 0.67, 0.5), Color(0.66, 0.46, 0.3), Color(0.42, 0.28, 0.18)]
+## 몸 모양 (SkinModel 이 고르는 기본 몸과 옷)
+const BODIES := ["남자", "여자"]
 const HAIRS := ["짧은 머리", "묶은 머리", "뻗친 머리", "민머리"]
 const HAIR_COLORS := [Color(0.1, 0.08, 0.07), Color(0.35, 0.2, 0.1), Color(0.75, 0.6, 0.35), Color(0.55, 0.55, 0.58)]
 
@@ -159,6 +161,7 @@ var skills: Array = ["wall", "double_jump"]
 var color := 0
 var skin := 1
 var hair := 0
+var body := 0
 var parts := {"head": "knight", "torso": "knight", "arms": "knight", "legs": "knight", "feet": "knight", "back": "none"}
 
 
@@ -292,6 +295,7 @@ func duplicate_build() -> CharacterBuild:
 	b.color = color
 	b.skin = skin
 	b.hair = hair
+	b.body = body
 	b.parts = parts.duplicate()
 	return b
 
@@ -401,6 +405,8 @@ static func random_build(rng: RandomNumberGenerator = null) -> CharacterBuild:
 	b.color = rng.randi_range(0, COLORS.size() - 1)
 	b.skin = rng.randi_range(0, SKINS.size() - 1)
 	b.hair = rng.randi_range(0, HAIRS.size() - 1)
+	# 몸은 난수를 더 뽑지 않고 정한다 (뽑는 순서가 바뀌면 AI 점검 결과가 달라진다)
+	b.body = (b.color + b.skin * 3 + b.hair) % BODIES.size()
 	# 옷: 한 벌로 맞추거나, 부위마다 섞어 입는다
 	b.wear_set(STYLE_ORDER[rng.randi_range(0, STYLE_ORDER.size() - 1)])
 	if rng.randf() < 0.5:
@@ -481,6 +487,7 @@ func save_to_slot(slot: int) -> void:
 	cfg.set_value(sec, "color", color)
 	cfg.set_value(sec, "skin", skin)
 	cfg.set_value(sec, "hair", hair)
+	cfg.set_value(sec, "body", body)
 	cfg.set_value(sec, "parts", parts)
 	cfg.set_value("roster", "active", slot)
 	cfg.save(SAVE_PATH)
@@ -534,6 +541,7 @@ static func _read(cfg: ConfigFile, sec: String, look_sec: String) -> CharacterBu
 	cand.color = clampi(int(cfg.get_value(look_sec, "color", 0)), 0, COLORS.size() - 1)
 	cand.skin = clampi(int(cfg.get_value(look_sec, "skin", 1)), 0, SKINS.size() - 1)
 	cand.hair = clampi(int(cfg.get_value(look_sec, "hair", 0)), 0, HAIRS.size() - 1)
+	cand.body = clampi(int(cfg.get_value(look_sec, "body", 0)), 0, BODIES.size() - 1)
 	var pt = cfg.get_value(look_sec, "parts", {})
 	if pt is Dictionary:
 		for p in PART_ORDER:
