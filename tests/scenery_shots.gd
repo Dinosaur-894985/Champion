@@ -5,12 +5,12 @@ extends SceneTree
 const GAME := preload("res://scenes/main.tscn")
 ## [이름, 카메라 위치, 바라볼 곳] (하늘 경기장 기준, 정원은 돌린다)
 const SPOTS := {
-	"a": [["warm", Vector3(0, 16, 34), Vector3(0, -14, 80)], ["close", Vector3(4, 2.2, 13), Vector3(0, 1.2, 0)], ["out", Vector3(0, 16, 34), Vector3(0, -14, 80)], ["out2", Vector3(-34, 14, 4), Vector3(-80, -16, 24)],
+	"a": [["warm", Vector3(0, 16, 34), Vector3(0, -14, 80)], ["far", Vector3(-14, 7, 10), Vector3(-60, 14, -110)], ["far2", Vector3(6, 6, 0), Vector3(120, 16, 30)], ["close", Vector3(4, 2.2, 13), Vector3(0, 1.2, 0)], ["out", Vector3(0, 16, 34), Vector3(0, -14, 80)], ["out2", Vector3(-34, 14, 4), Vector3(-80, -16, 24)],
 		["planter", Vector3(16.8, 2.6, -16.0), Vector3(19.5, 0.9, -19.5)], ["island", Vector3(10, 8, 22), Vector3(32, 2, 40)]],
-	"b": [["warm", Vector3(0, 16, 34), Vector3(0, -14, 80)], ["close", Vector3(4, 2.2, 13), Vector3(0, 1.2, 0)], ["out", Vector3(0, 16, 34), Vector3(0, -14, 80)], ["planter", Vector3(16.8, 2.6, -16.0), Vector3(19.5, 0.9, -19.5)]],
-	"c": [["warm", Vector3(0, 14, 32), Vector3(0, -8, 80)], ["close", Vector3(4, 2.2, 13), Vector3(0, 1.2, 0)], ["out", Vector3(0, 14, 32), Vector3(0, -8, 80)], ["planter", Vector3(-1.2, 2.3, -3.6), Vector3(-3.5, 0.8, -6.5)], ["up", Vector3(8, 4, 16), Vector3(30, 10, 40)]],
-	"p": [["warm", Vector3(0, 14, 30), Vector3(0, 0, 80)], ["out", Vector3(0, 14, 30), Vector3(0, 0, 80)], ["out2", Vector3(-28, 10, 0), Vector3(-80, 4, 10)]],
-	"d": [["warm", Vector3(0, 14, 32), Vector3(0, -2, 80)], ["close", Vector3(4, 2.2, 13), Vector3(0, 1.2, 0)], ["out", Vector3(0, 14, 32), Vector3(0, -2, 80)], ["out2", Vector3(-32, 14, 4), Vector3(-80, 0, 24)]],
+	"b": [["warm", Vector3(0, 16, 34), Vector3(0, -14, 80)], ["far", Vector3(0, 6, -6), Vector3(0, 16, -120)], ["far2", Vector3(6, 6, 0), Vector3(120, 16, 30)], ["close", Vector3(4, 2.2, 13), Vector3(0, 1.2, 0)], ["out", Vector3(0, 16, 34), Vector3(0, -14, 80)], ["planter", Vector3(16.8, 2.6, -16.0), Vector3(19.5, 0.9, -19.5)]],
+	"c": [["warm", Vector3(0, 14, 32), Vector3(0, -8, 80)], ["far", Vector3(0, 6, -6), Vector3(0, 16, -120)], ["far2", Vector3(6, 6, 0), Vector3(120, 16, 30)], ["close", Vector3(4, 2.2, 13), Vector3(0, 1.2, 0)], ["out", Vector3(0, 14, 32), Vector3(0, -8, 80)], ["planter", Vector3(-1.2, 2.3, -3.6), Vector3(-3.5, 0.8, -6.5)], ["up", Vector3(8, 4, 16), Vector3(30, 10, 40)]],
+	"p": [["warm", Vector3(0, 14, 30), Vector3(0, 0, 80)], ["far", Vector3(0, 6, -6), Vector3(0, 16, -120)], ["far2", Vector3(6, 6, 0), Vector3(120, 16, 30)], ["out", Vector3(0, 14, 30), Vector3(0, 0, 80)], ["out2", Vector3(-28, 10, 0), Vector3(-80, 4, 10)]],
+	"d": [["warm", Vector3(0, 14, 32), Vector3(0, -2, 80)], ["far", Vector3(0, 6, -6), Vector3(0, 16, -120)], ["far2", Vector3(6, 6, 0), Vector3(120, 16, 30)], ["close", Vector3(4, 2.2, 13), Vector3(0, 1.2, 0)], ["out", Vector3(0, 14, 32), Vector3(0, -2, 80)], ["out2", Vector3(-32, 14, 4), Vector3(-80, 0, 24)]],
 }
 var _game: Node
 var _frame := 0
@@ -33,7 +33,7 @@ func _initialize() -> void:
 			GameSettings.quality = a.substr(2)
 	if Game.map_choice == "":
 		Game.map_choice = "a"
-	_tag = "scene_%s" % Game.map_choice
+	_tag = "scene_%s" % ("p" if Game.test_practice_map else Game.map_choice)
 	if Game.mix_override > 0:
 		_tag += "_mix%d" % Game.mix_override
 	Game.next_mode = "practice"

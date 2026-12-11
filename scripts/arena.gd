@@ -445,6 +445,7 @@ func _ready() -> void:
 		_obstacles.append(Rect2(c - Vector2.ONE * LaunchPad.RADIUS, Vector2.ONE * LaunchPad.RADIUS * 2.0))
 	_build_ice()
 	_build_backdrop()
+	FarScenery.build(self, theme)   # 아주 먼 산맥·섬·도시 윤곽 (scripts/arena/far_scenery.gd)
 	_build_sky_life()
 	_build_nav()
 	# 고리마다 움직이지 않는 구조물·장식을 겉모습(재질)별로 한 덩어리로 합친다.
