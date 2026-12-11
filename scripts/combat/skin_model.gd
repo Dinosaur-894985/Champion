@@ -405,6 +405,10 @@ func _dress(build: CharacterBuild, arms_only := false, only: Array = []) -> void
 			mat.albedo_color = hair_col.darkened(0.1)
 			mat.roughness = 0.9
 			mi.material_override = mat
+		# Godot 4.7 로 다시 가져온 모델은 기본 몸 조각의 뼈대 경로가 비어 있어 (맨머리·눈·눈썹이
+		# 뼈를 안 따라가고 쉬는 자리에 떠 있었다) 부모 뼈대를 직접 이어 준다
+		if mi.skeleton.is_empty() or mi.get_node_or_null(mi.skeleton) != skeleton:
+			mi.skeleton = mi.get_path_to(skeleton)
 		meshes.append(mi)
 
 	# 옷 조각
