@@ -1,7 +1,7 @@
 extends SceneTree
 ## 손·무기 맞물림 확인 사진 (눈으로 확인용): 무기마다 윗몸을 가까이서 세 방향(앞·옆·뒤옆)으로 찍는다.
 ##   장면: stance(서 있기) / run(달리기) / 공격 자세 몇 개 → 폴더에 grip_장면_무기_방향.png
-## 실행: xvfb-run godot --fixed-fps 60 --resolution 900x900 -s res://tests/grip_shots.gd -- shots=폴더 [only=spear,magic] [scenes=stance,run]
+## 실행: xvfb-run godot --fixed-fps 60 --resolution 900x900 -s res://tests/grip_shots.gd -- shots=폴더 [only=spear,magic] [scenes=stance,run,windup,slash,block,cleave,sweep,overhead]
 
 const GAME := preload("res://scenes/main.tscn")
 const DT := 1.0 / 60.0
@@ -44,6 +44,8 @@ func _pose_for(scene: String, w: String) -> Array:
 			return Weapons.move(w, "thrust").body.strike if Weapons.move(w, "thrust").has("body") else MoveSet.BODY_POSES.guard
 		"block":
 			return Weapons.body_pose(w, "block")
+		"cleave", "sweep", "overhead":
+			return Weapons.move(w, scene).body.strike
 	return MoveSet.BODY_POSES.guard
 
 

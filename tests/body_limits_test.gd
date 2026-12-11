@@ -5,14 +5,16 @@ extends SceneTree
 ##   off: 막기를 끄고 잰다 (전후 비교, 끄면 이어지는 파고듦 12~16cm).
 ## 통과 기준 → "LIMITS => OK"
 ##   서기·걷기·막기·준비 자세: 3프레임 넘게 이어지는 파고듦 3cm 미만, 다 잡힌 뒤 무기 끝 떨림 8cm 미만 (끈 상태도 5~7cm)
-##   휘두르기: 이어지는 파고듦 7cm 미만, 30cm 넘게 튀는 프레임 전체 8개 이하 (빠르게 지나가는 동작)
-##   한두 프레임 순간 파고듦 16cm 미만, 손목 넘침 2도 미만
+##   휘두르기: 이어지는 파고듦 3cm 미만
+##   다 잡힌 자세에서 10cm 넘게 튀는 프레임 전체 3개 이하, 30cm 넘게는 0
+##   한두 프레임 순간 파고듦 10cm 미만, 손목 넘침 2도 미만
 
 const DT := 1.0 / 60.0
 const MAX_PEN := 0.03         # 3프레임 넘게 이어지는 파고듦 (서기·걷기·막기·준비)
-const MAX_PEN_STRIKE := 0.07  # 휘두르기
-const MAX_SPIKE := 0.16       # 자세가 막 바뀐 한두 프레임 순간 (1/60초라 눈에 거의 안 띈다)
-const MAX_BIG_POPS := 8
+const MAX_PEN_STRIKE := 0.03  # 휘두르기
+const MAX_SPIKE := 0.10       # 자세가 막 바뀐 한두 프레임 순간 (1/60초라 눈에 거의 안 띈다)
+const MAX_BIG_POPS := 0
+const MAX_POPS := 3
 const MAX_OVER := 2.0
 
 var _rigs: Array[BodyRig] = []
@@ -165,6 +167,6 @@ func _report() -> void:
 		ok = ok and not bad
 		print("%-10s 파고듦 %4.1fcm (%s)  휘두르기 %4.1fcm (%s)  순간 %.1fcm  손목 넘침 %4.1f도 (%s)  떨림 %.1fcm (%s)%s" % [w, float(v[0]) * 100.0, v[1], float(v[5]) * 100.0, v[6], float(v[4]) * 100.0, float(v[2]), v[3], float(sv[0]) * 100.0, sv[1], "  <-- 넘침" if bad else ""])
 	print("다 잡힌 자세에서 10cm 넘게 튄 프레임 %d개 (휘두르기 %d), 30cm 넘게 %d개" % [_pops, _pops_strike, _big_pops])
-	ok = ok and _big_pops <= MAX_BIG_POPS
+	ok = ok and _big_pops <= MAX_BIG_POPS and _pops <= MAX_POPS
 	print("몸 한 명 한 프레임 평균 %.0f µs (막기 %s)" % [float(_us) / maxf(_n, 1), "켬" if BodyRig.limits_on else "끔"])
 	print("LIMITS => OK" if ok else "LIMITS => FAIL")
