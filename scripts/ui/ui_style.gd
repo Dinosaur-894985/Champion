@@ -73,9 +73,10 @@ static func button_box(bg: Color, accent: Color, accent_w := 4, skew := SKEW) ->
 	sb.border_color = accent
 	sb.border_width_left = accent_w
 	sb.border_width_bottom = 1 if accent_w > 0 else 0
-	sb.shadow_color = Color(0, 0, 0, 0.28)
-	sb.shadow_size = 4
-	sb.shadow_offset = Vector2(2, 3)
+	# 셀 그림체: 흐린 그림자 대신 먹색 판이 오른쪽 아래로 또렷하게 한 겹
+	sb.shadow_color = Color(INK_LINE, 0.6)
+	sb.shadow_size = 1
+	sb.shadow_offset = Vector2(3, 4)
 	sb.anti_aliasing = true
 	return sb
 
