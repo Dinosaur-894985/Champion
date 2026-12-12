@@ -2085,7 +2085,12 @@ func _after_skill_hit(result: String) -> void:
 		skills.break_cloak()
 
 
+## 마지막으로 맞은 쪽 (월드 방향, 나 → 때린 쪽). HUD 가 조준점 둘레에 방향 표시를 그린다
+var last_hit_dir := Vector3.ZERO
+
+
 func _take_damage(amount: int, from_dir: Vector3) -> void:
+	last_hit_dir = from_dir
 	hp = max(hp - amount, 0)
 	add_gauge(amount * Weapons.GAUGE.taken)
 	hp_changed.emit(hp, max_hp)
