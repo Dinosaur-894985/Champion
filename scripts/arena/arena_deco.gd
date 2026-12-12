@@ -126,30 +126,47 @@ static func pillar(p: Node3D, center: Vector3, size: Vector3, M: Dictionary) -> 
 	holds(p, center, size, bottom + 0.8, maxi(1, int(size.y) - 1), M)
 
 
-## A 하늘: 흰 돌 기둥, 세로 홈, 놋쇠 띠, 머리 돌, 꼭대기 청록 원판
+## 모서리를 크게 둥글린 상자 (기둥·건물이 사각 상자처럼 보이지 않게). r: 모서리 반지름
+static func _soft(p: Node3D, size: Vector3, r: float, m: Material, pos: Vector3) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	mi.mesh = LowPoly.rounded_box(size, r, 2 if r >= 0.15 else 1)   # 작은 홈은 비스듬히 깎기만 (삼각형 아끼기)
+	mi.material_override = m
+	mi.position = pos
+	p.add_child(mi)
+	return mi
+
+
+## A 하늘: 흰 돌 기둥. 모서리를 둥글게 깎은 기둥몸, 면마다 세로 홈,
+## 아래는 층층이 넓어지는 받침(주춧돌), 위는 바깥으로 벌어지는 기둥머리, 놋쇠 띠, 꼭대기 청록 원판.
+## 충돌은 네모 상자 그대로라 벽 타기·밟기는 같다 (둥근 모서리는 0.15m 안쪽).
 static func _pillar_stone(p: Node3D, center: Vector3, size: Vector3, M: Dictionary) -> void:
 	var bottom := center.y - size.y * 0.5
 	var top := center.y + size.y * 0.5
 	var c0 := Vector3(center.x, 0, center.z)
-	_box(p, Vector3(size.x - 0.12, size.y, size.z - 0.12), M.stone, center)
-	_box(p, Vector3(size.x + 0.3, 0.35, size.z + 0.3), M.stone2, c0 + Vector3.UP * (bottom + 0.175))
-	_box(p, Vector3(size.x + 0.12, 0.3, size.z + 0.12), M.stone, c0 + Vector3.UP * (bottom + 0.5))
-	# 세로 홈
+	var w := minf(size.x, size.z)
+	var r := w * 0.24
+	_soft(p, Vector3(size.x - 0.08, size.y - 1.4, size.z - 0.08), r, M.stone, center + Vector3.UP * 0.1)
+	# 주춧돌: 세 층 (아래가 가장 넓고 둥글다)
+	_soft(p, Vector3(size.x + 0.42, 0.3, size.z + 0.42), r + 0.2, M.stone2, c0 + Vector3.UP * (bottom + 0.15))
+	_soft(p, Vector3(size.x + 0.24, 0.26, size.z + 0.24), r + 0.12, M.stone, c0 + Vector3.UP * (bottom + 0.42))
+	_soft(p, Vector3(size.x + 0.08, 0.16, size.z + 0.08), r + 0.04, M.brass, c0 + Vector3.UP * (bottom + 0.62))
+	# 세로 홈: 둥근 모서리를 피해 평평한 면 안에만
 	for fc in _faces(size):
 		var d: Vector3 = fc[0]
 		var along: Vector3 = fc[1]
 		var half: float = fc[2]
-		var span: float = fc[3]
+		var flat: float = maxf(fc[3] - r - 0.05, 0.2)
 		for k in 3:
-			var off := (k - 1) * span * 0.55
-			_box(p, Vector3(0.1, size.y - 1.8, 0.1), M.carve,
-					c0 + d * (half - 0.07) + along * off + Vector3.UP * (bottom + 0.75 + (size.y - 1.8) * 0.5))
-	for y in [size.y * 0.4]:
-		_box(p, Vector3(size.x - 0.02, 0.18, size.z - 0.02), M.brass, c0 + Vector3.UP * (bottom + y))
-	# 머리 돌 (두 겹) + 놋쇠 줄
-	_box(p, Vector3(size.x + 0.1, 0.25, size.z + 0.1), M.stone2, c0 + Vector3.UP * (top - 0.6))
-	_box(p, Vector3(size.x + 0.3, 0.35, size.z + 0.3), M.stone, c0 + Vector3.UP * (top - 0.175 + LIFT))
-	_box(p, Vector3(size.x + 0.32, 0.06, size.z + 0.32), M.brass, c0 + Vector3.UP * (top - 0.3 + LIFT))
+			var off := (k - 1) * flat * 0.62
+			_soft(p, Vector3(0.12, size.y - 2.2, 0.12), 0.05, M.carve,
+					c0 + d * (half - 0.06) + along * off + Vector3.UP * (bottom + 0.8 + (size.y - 2.2) * 0.5))
+	_soft(p, Vector3(size.x - 0.02, 0.18, size.z - 0.02), r + 0.03, M.brass, c0 + Vector3.UP * (bottom + size.y * 0.4))
+	# 기둥머리: 목 띠 → 바깥으로 벌어지는 두 층 → 넓적한 머리 돌 (밟는 윗면)
+	_soft(p, Vector3(size.x + 0.02, 0.14, size.z + 0.02), r + 0.02, M.brass, c0 + Vector3.UP * (top - 0.95))
+	_soft(p, Vector3(size.x + 0.12, 0.26, size.z + 0.12), r + 0.07, M.stone2, c0 + Vector3.UP * (top - 0.75))
+	_soft(p, Vector3(size.x + 0.26, 0.24, size.z + 0.26), r + 0.13, M.stone, c0 + Vector3.UP * (top - 0.52))
+	_soft(p, Vector3(size.x + 0.36, 0.34, size.z + 0.36), r + 0.18, M.stone, c0 + Vector3.UP * (top - 0.17 + LIFT))
+	_soft(p, Vector3(size.x + 0.38, 0.06, size.z + 0.38), r + 0.19, M.brass, c0 + Vector3.UP * (top - 0.36 + LIFT))
 	_p(p, LowPoly.cyl(0.6, 0.6, 0.03, 24), M.teal, c0 + Vector3.UP * (top + LIFT * 2.0))
 	_p(p, LowPoly.cyl(0.66, 0.66, 0.02, 24), M.brass, c0 + Vector3.UP * (top + LIFT * 1.4))
 

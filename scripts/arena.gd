@@ -444,6 +444,7 @@ func _ready() -> void:
 		# 발판은 지나가는 바닥이 아니다: AI 는 탈 때만 밟는다
 		_obstacles.append(Rect2(c - Vector2.ONE * LaunchPad.RADIUS, Vector2.ONE * LaunchPad.RADIUS * 2.0))
 	_build_ice()
+	ArenaDressing.dress(self)   # 벽 밑 소품 무리·가장자리 화로·깃발 줄 (scripts/arena/set_dressing.gd)
 	_build_backdrop()
 	FarScenery.build(self, theme)   # 아주 먼 산맥·섬·도시 윤곽 (scripts/arena/far_scenery.gd)
 	_build_sky_life()
@@ -1201,11 +1202,11 @@ func _holds(center: Vector3, size: Vector3, from_y: float, rows: int) -> void:
 
 
 func _style_house(center: Vector3, size: Vector3, b: Dictionary) -> void:
-	_part(LowPoly.box(size), _mats.stone, center)
+	ArenaDeco._soft(_cur, size, 0.32, _mats.stone, center)   # 모서리를 둥글게 (사각 상자처럼 안 보이게)
 	var bottom := center.y - size.y * 0.5
 	var top := center.y + size.y * 0.5
-	_part(LowPoly.box(Vector3(size.x + 0.12, 0.6, size.z + 0.12)), _mats.stone2, Vector3(center.x, bottom + 0.3, center.z))
-	_part(LowPoly.box(Vector3(size.x + 0.1, 0.35, size.z + 0.1)), _mats.teal, Vector3(center.x, top - 0.175 + LIFT_TOP, center.z))
+	ArenaDeco._soft(_cur, Vector3(size.x + 0.12, 0.6, size.z + 0.12), 0.38, _mats.stone2, Vector3(center.x, bottom + 0.3, center.z))
+	ArenaDeco._soft(_cur, Vector3(size.x + 0.1, 0.35, size.z + 0.1), 0.37, _mats.teal, Vector3(center.x, top - 0.175 + LIFT_TOP, center.z))
 	_part(LowPoly.box(Vector3(size.x - 1.2, 0.02, size.z - 1.2)), _mats.stone2, Vector3(center.x, top + 0.01 + LIFT_TOP * 2.0, center.z))
 	# 지붕 모서리 장식 (낮아서 걸리지 않는다)
 	for sx in [-1.0, 1.0]:
@@ -1232,17 +1233,17 @@ func _style_house(center: Vector3, size: Vector3, b: Dictionary) -> void:
 
 
 func _style_tower(center: Vector3, size: Vector3) -> void:
-	_part(LowPoly.box(size), _mats.stone2, center)
+	ArenaDeco._soft(_cur, size, 0.32, _mats.stone2, center)   # 모서리를 둥글게 (사각 상자처럼 안 보이게)
 	var top := center.y + size.y * 0.5
-	_part(LowPoly.box(Vector3(size.x + 0.1, 0.3, size.z + 0.1)), _mats.coral, Vector3(center.x, top - 0.15 + LIFT_TOP, center.z))
+	ArenaDeco._soft(_cur, Vector3(size.x + 0.1, 0.3, size.z + 0.1), 0.37, _mats.coral, Vector3(center.x, top - 0.15 + LIFT_TOP, center.z))
 	_part(LowPoly.cyl(0.5, 0.55, 0.06, 8), _mats.gold, Vector3(center.x, top + 0.03 + LIFT_TOP * 2.0, center.z))
 	_holds(center, size, center.y - size.y * 0.5 + 0.4, 3)
 
 
 func _style_gallery(center: Vector3, size: Vector3) -> void:
-	_part(LowPoly.box(size), _mats.stone, center)
+	ArenaDeco._soft(_cur, size, 0.32, _mats.stone, center)   # 모서리를 둥글게 (사각 상자처럼 안 보이게)
 	var top := center.y + size.y * 0.5
-	_part(LowPoly.box(Vector3(size.x + 0.08, 0.3, size.z + 0.08)), _mats.navy, Vector3(center.x, top - 0.15 + LIFT_TOP, center.z))
+	ArenaDeco._soft(_cur, Vector3(size.x + 0.08, 0.3, size.z + 0.08), 0.36, _mats.navy, Vector3(center.x, top - 0.15 + LIFT_TOP, center.z))
 	# 경기장 가운데를 보는 면에 아치 문
 	var f := _face_in(Vector2(center.x, center.z), size)
 	var face: Vector3 = f.dir
@@ -1257,9 +1258,9 @@ func _style_gallery(center: Vector3, size: Vector3) -> void:
 
 
 func _style_terrace(center: Vector3, size: Vector3) -> void:
-	_part(LowPoly.box(size), _mats.stone, center)
+	ArenaDeco._soft(_cur, size, 0.32, _mats.stone, center)   # 모서리를 둥글게 (사각 상자처럼 안 보이게)
 	var top := center.y + size.y * 0.5
-	_part(LowPoly.box(Vector3(size.x + 0.1, 0.3, size.z + 0.1)), _mats.coral, Vector3(center.x, top - 0.15 + LIFT_TOP, center.z))
+	ArenaDeco._soft(_cur, Vector3(size.x + 0.1, 0.3, size.z + 0.1), 0.37, _mats.coral, Vector3(center.x, top - 0.15 + LIFT_TOP, center.z))
 	_part(LowPoly.box(Vector3(size.x - 1.0, 0.02, size.z - 1.0)), _mats.sand, Vector3(center.x, top + 0.01 + LIFT_TOP * 2.0, center.z))
 	var f := _face_in(Vector2(center.x, center.z), size)
 	var face: Vector3 = f.dir
@@ -1271,7 +1272,7 @@ func _style_terrace(center: Vector3, size: Vector3) -> void:
 
 
 func _style_bridge(center: Vector3, size: Vector3) -> void:
-	_part(LowPoly.box(size), _mats.stone, center)
+	ArenaDeco._soft(_cur, size, 0.22, _mats.stone, center)   # 모서리를 둥글게 (사각 상자처럼 안 보이게)
 	var top := center.y + size.y * 0.5
 	var bottom := center.y - size.y * 0.5
 	var lx := size.x >= size.z      # 다리가 x 를 따라 길다
