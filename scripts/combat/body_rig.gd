@@ -1360,6 +1360,7 @@ func _calibrate_hands() -> void:
 	for i in 2:
 		var wr: Node3D = _wrist if i == 0 else _wrist_l
 		var b := sk.global_transform * sk.get_bone_global_pose(_hand_bone[i])
+		b.basis = b.basis.orthonormalized()   # 손을 키워도(영웅 비율) 무기는 원래 크기
 		_hand_cal.append((wr.global_transform.affine_inverse() * b).affine_inverse())
 	_hips.transform = keep[0]
 	_torso.transform = keep[1]
@@ -1708,6 +1709,7 @@ func _fix_hands() -> void:
 		var wr: Node3D = _wrist if i == 0 else _wrist_l
 		var an: Node3D = _hand_r if i == 0 else _hand_l
 		var b := sk.global_transform * sk.get_bone_global_pose(_hand_bone[i])
+		b.basis = b.basis.orthonormalized()
 		var base: Transform3D = _hand_base[i]
 		an.transform = wr.global_transform.affine_inverse() * b * (_hand_cal[i] as Transform3D) * base
 		if i == 1:

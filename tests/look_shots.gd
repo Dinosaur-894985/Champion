@@ -22,6 +22,8 @@ func _initialize() -> void:
 			_body = int(a.substr(5))
 		if a.begins_with("wear="):
 			_wear = a.substr(5).split(",")
+		if a == "hero=0":   # 영웅 비율 끄기 (비교용)
+			SkinModel.hero = false
 		if a.begins_with("q="):   # 화질 (클라우드 CPU 그림은 저절로 '낮음'이 된다)
 			GameSettings.ensure_loaded()
 			GameSettings.quality = a.substr(2)

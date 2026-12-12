@@ -219,6 +219,35 @@ func _load_base(build: CharacterBuild) -> void:
 	var base: Node3D = (load(BASE_FILES[body]) as PackedScene).instantiate()
 	add_child(base)
 	skeleton = base.find_children("*", "Skeleton3D", true, false)[0]
+	_hero_proportions()
+
+
+## 영웅 비율: 평범한 사람 비율의 무료 몸을 히어로 게임처럼 다듬는다.
+## 손을 키우고 다리를 조금 길게 한다. (어깨 뼈를 넓히면 창·봉 자세가 몸을 뚫어서, 넓은 어깨는 옷의 어깨 장식으로 낸다)
+## 뼈의 쉬는 자리를 바꾸면 rig 관절 자리·팔다리 길이도 이 값으로 다시 재서(setup) 판정·자세가 그대로 맞는다.
+## 옷 조각도 같은 뼈를 따라가서 함께 바뀐다. 무기는 손 크기와 상관없이 원래 크기 (BodyRig._fix_hands).
+const HERO := {"hand": 1.15, "leg": 1.05}
+static var hero := true
+var _first_person := false
+func _hero_proportions() -> void:
+	if not hero or _first_person:
+		return
+	var grow := func(bone: String, k: float) -> void:
+		var i := skeleton.find_bone(bone)
+		if i < 0:
+			return
+		var r := skeleton.get_bone_rest(i)
+		r.origin *= k
+		skeleton.set_bone_rest(i, r)
+	for side in ["l", "r"]:
+		grow.call("calf_" + side, HERO.leg)
+		grow.call("foot_" + side, HERO.leg)
+		var h := skeleton.find_bone("hand_" + side)
+		if h >= 0:
+			var r := skeleton.get_bone_rest(h)
+			r.basis = r.basis.scaled_local(Vector3.ONE * HERO.hand)
+			skeleton.set_bone_rest(h, r)
+	skeleton.reset_bone_poses()
 
 
 static var _male_rest := {}
@@ -338,6 +367,7 @@ func _cached(cache: Dictionary, node: Node3D) -> Basis:
 ## 어깨·몸통·머리는 그리지 않는다. 손가락은 쥔 모양으로 둔다.
 func setup_arms(build: CharacterBuild) -> void:
 	name = "FpArmsModel"
+	_first_person = true   # 1인칭 팔은 화면 자리를 맞춰 둔 원래 비율 그대로
 	_load_base(build)
 	_dress(build, true)
 	for mi in meshes:
