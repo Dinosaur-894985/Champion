@@ -815,6 +815,8 @@ func _grip_left(grip: Node3D) -> void:
 		_wrist_l.transform.basis = lb[2]
 		return
 	var g := 0.04 + (SkinModel.PALM if _skin != null else 0.0)
+	# 자루가 주먹 가운데(손가락 속)를 지나게: 오른손 holder 와 같은 FIST_IN (왼손이라 좌우 뒤집음)
+	var fist_l := FIST_IN * Vector3(-1, 1, 1) if _skin != null else Vector3.ZERO
 	var best: Array = []
 	# 자루가 조금만 움직였으면 지난번 쥔 방향과 팔꿈치 자리 근처만 찾는다 (빠르게)
 	var near := not _grip_last.is_empty() and tgt.distance_to(_grip_last[0]) < 0.05 and axis.dot(_grip_last[1]) > 0.97
@@ -827,7 +829,7 @@ func _grip_left(grip: Node3D) -> void:
 		for it in 2:
 			sol = _solve_arm(_arm_l, _elbow_l, _wrist_l, {"hand": hand, "dir": axis * sgn, "free_side": true, "pole": pole} if near else {"hand": hand, "dir": axis * sgn, "free_side": true}, pole, 24.0 if near else 72.0, 5 if near else 9)
 			var wb := Basis.from_euler(sol[0] * (PI / 180.0)) * Basis(Vector3.RIGHT, sol[2]) * Basis.from_euler(sol[1] * (PI / 180.0))
-			hand = tgt + wb.y.normalized() * g
+			hand = tgt + wb.y.normalized() * g - wb.orthonormalized() * fist_l
 		# 지난 프레임에 쥔 방향을 웬만하면 그대로 (손이 프레임마다 뒤집혀 비틀려 보이지 않게)
 		var c := float(sol[3]) + (0.0 if sgn == _lgrip_sgn else 12.0)
 		if best.is_empty() or c < float(best[3]):
