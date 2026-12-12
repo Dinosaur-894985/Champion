@@ -158,6 +158,7 @@ var _face := Vector3.ZERO       # 길을 따라갈 때 바라볼 방향 (ZERO �
 var _climb_top := 0.0
 var _climb_dir := Vector3.ZERO
 var _stuck_t := 0.0
+var _stuck_n := 0                # 같은 자리에서 연달아 걸린 횟수
 var _flying := false           # 바람 발판에 날려 가는 중 (궤적을 그대로 따른다)
 var _fly_grace := 0.0
 var _stuck_pos := Vector3.ZERO
@@ -1363,6 +1364,16 @@ func _check_stuck(delta: float) -> void:
 		velocity.y = 5.5
 		_repath_t = 0.0
 		stats["unstuck"] = stats.get("unstuck", 0) + 1
+		_stuck_n += 1
+		if _stuck_n >= 2:
+			# 뛰어도 그대로면 (낮은 천장 밑 모서리 등에 끼임): 뒤로 비스듬히 물러났다가 다시 간다. 좌우는 번갈아.
+			var side := Vector3(-_face.z, 0, _face.x) * (1.0 if _stuck_n % 2 == 0 else -1.0)
+			_push = (-_face + side).normalized() * 6.0
+		if _stuck_n >= 3:
+			# 그래도 꼼짝 않으면 몸이 바닥 이음매에 박힌 것: 살짝 들어 올려 빼낸다
+			global_position += Vector3.UP * 0.15 + (-_face) * 0.2
+	else:
+		_stuck_n = 0
 	_stuck_t = 0.0
 	_stuck_pos = global_position
 
