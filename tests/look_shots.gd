@@ -22,6 +22,9 @@ func _initialize() -> void:
 			_body = int(a.substr(5))
 		if a.begins_with("wear="):
 			_wear = a.substr(5).split(",")
+		if a.begins_with("q="):   # 화질 (클라우드 CPU 그림은 저절로 '낮음'이 된다)
+			GameSettings.ensure_loaded()
+			GameSettings.quality = a.substr(2)
 	Game.next_mode = "duel"
 	Game.test_player_build = CharacterBuild.new()
 	_game = GAME.instantiate()
