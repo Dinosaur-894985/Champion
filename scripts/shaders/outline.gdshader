@@ -9,13 +9,15 @@ uniform sampler2D depth_tex : hint_depth_texture, filter_nearest;
 uniform sampler2D normal_tex : hint_normal_roughness_texture, filter_nearest;
 uniform sampler2D screen_tex : hint_screen_texture, filter_nearest;
 
-uniform float strength = 0.65;        // 선 진하기 (0 = 없음)
+uniform float strength = 0.78;        // 선 진하기 (0 = 없음)
 uniform float darken = 0.42;          // 선 색 = 그 자리 색 × 이 값
+uniform vec3 ink = vec3(0.07, 0.08, 0.18);   // 모든 맵 공통 '먹' 색 (짙은 남색): 선 색에 조금 섞어 한 그림체로 보이게
+uniform float ink_mix = 0.4;
 uniform float width_px = 1.0;         // 1080 줄 화면 기준 선 굵기
 uniform float depth_edge = 0.06;      // 깊이가 이 비율 넘게 바뀌면 가장자리
 uniform float normal_edge = 0.55;     // 면 방향 차이가 이만큼 크면 모서리
-uniform float fade_near = 22.0;       // 이 거리부터 흐려지기 시작
-uniform float fade_far = 55.0;        // 이 거리면 선 없음
+uniform float fade_near = 26.0;       // 이 거리부터 흐려지기 시작
+uniform float fade_far = 65.0;        // 이 거리면 선 없음
 
 void vertex() {
 	// 카메라와 상관없이 화면 전체를 덮는다
@@ -53,6 +55,6 @@ void fragment() {
 	float edge = max(e_depth, e_norm * 0.8);
 	edge *= 1.0 - smoothstep(fade_near, fade_far, near_d);
 	vec3 scene = texture(screen_tex, uv).rgb;
-	ALBEDO = scene * darken;
+	ALBEDO = mix(scene * darken, ink, ink_mix);
 	ALPHA = clamp(edge * strength, 0.0, 1.0);
 }

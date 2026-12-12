@@ -19,6 +19,11 @@ func _initialize() -> void:
 			_dir = a.substr(6)
 		if a.begins_with("tag="):
 			_tag = a.substr(4)
+		if a.begins_with("q="):   # 화질 (클라우드 CPU 그림은 저절로 '낮음'이 된다)
+			GameSettings.ensure_loaded()
+			GameSettings.quality = a.substr(2)
+		if a.begins_with("maps="):
+			_themes = a.substr(5).split(",")
 	var me := CharacterBuild.preset("검객")
 	Game.test_player_build = me
 	Game.record_results = false
