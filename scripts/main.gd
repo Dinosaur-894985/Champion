@@ -687,20 +687,23 @@ func _countdown() -> void:
 	player.controls_enabled = false
 	if _revealing:
 		await revealed
+	while hud.is_loading() or hud.is_covered():
+		await get_tree().process_frame   # 불러오는 화면·가림막이 다 걷힌 뒤에 "나 VS 상대"
 	Audio.music("arena", 0.6)
 	var need := wins_needed()
+	# 라운드 소개: "나 VS 상대" 판이 양쪽에서 부딪히고, 밑에 "2 라운드  1 : 0" (둘 다 한 번만 더 이기면 "결승 라운드")
+	var sub := ""
 	if need > 1:
-		# 라운드 소개: "2 라운드" / 둘 다 한 번만 더 이기면 끝날 때 "결승 라운드"
 		var final: bool = match_wins[0] == need - 1 and match_wins[1] == need - 1
-		hud.show_big("결승 라운드" if final else "%d 라운드" % match_round, Color(1.0, 0.85, 0.4) if final else Color(1, 1, 1), 0.7)
-		hud.show_big_sub("%d : %d" % [match_wins[0], match_wins[1]], Color(1, 1, 1, 0.9), 0.9)
-		Audio.ui("countdown")
-		await get_tree().create_timer(1.3, false).timeout
+		sub = ("결승 라운드" if final else "%d 라운드" % match_round) + "   %d : %d" % [match_wins[0], match_wins[1]]
+	hud.versus(sub)
+	Audio.ui("countdown")
+	await get_tree().create_timer(1.35, false).timeout
 	for t in ["3", "2", "1"]:
-		hud.show_big(t, Color(1, 1, 1))
+		hud.count(t)
 		Audio.ui("countdown")
 		await get_tree().create_timer(0.7, false).timeout
-	hud.show_big("싸워라!", Color(1.0, 0.8, 0.35))
+	hud.fight()
 	Audio.ui("fight")
 	player.controls_enabled = true
 	for d in (duelists if not duelists.is_empty() else [duelist]):
@@ -769,6 +772,7 @@ func _on_round_end(player_won: bool) -> void:
 	Engine.time_scale = 0.22 if player_won else 0.3
 	hud.cinematic(true)
 	hud.flash(Color(1, 1, 1, 0.5) if player_won else Color(0.55, 0.0, 0.0, 0.45), 0.25)
+	hud.finisher(player_won)   # 번쩍 + 충격 고리 + 속도선 (scripts/ui/match_fx.gd)
 	if player_won:
 		_start_kill_cam()
 	else:
@@ -777,6 +781,86 @@ func _on_round_end(player_won: bool) -> void:
 				d.rig.celebrate()   # 상대가 이기면 승리 동작 (세 가지 중 하나). 여럿이면 다 같이
 	_cine_t = 0.0
 	_cine_step = 0
+
+
+## 경기가 끝났을 때 승리 포즈를 보여 주는 시간 (실제 초, 느린 화면 뒤)
+const POSE_TIME := 3.0
+var _pose_rig: BodyRig          # 내가 이겼을 때: 내 캐릭터 몸을 잠깐 세운다 (1인칭이라 평소엔 몸이 없음)
+var _pose_target: Node3D        # 승리 포즈를 하는 쪽 (내 몸 또는 이긴 상대)
+var _pose_holder: Node3D
+var _pose_cam_t := 0.0
+
+
+## 이긴 쪽 앞으로 카메라를 옮기고 승리 동작(세 가지 중 하나)을 시킨다
+func _start_pose() -> void:
+	var at := player.global_position
+	var face_from := player.camera.global_position
+	if _cine_won:
+		# 몸은 자기 위치를 매 화면 스스로 움직이므로(흔들림·발 디딤) 자리 잡는 받침 노드 밑에 둔다
+		_pose_holder = Node3D.new()
+		add_child(_pose_holder)
+		_pose_holder.global_position = at
+		_pose_rig = BodyRig.new()
+		_pose_rig.build = player.build.duplicate_build()
+		_pose_rig.weapon = player.weapon
+		_pose_holder.add_child(_pose_rig)
+		_pose_target = _pose_rig
+		if is_instance_valid(duelist):
+			face_from = duelist.global_position
+	else:
+		var winner: Duelist = duelist
+		for d in (duelists if not duelists.is_empty() else [duelist]):
+			if is_instance_valid(d) and not d.dead:
+				winner = d
+				break
+		if not is_instance_valid(winner):
+			return
+		_pose_target = winner.rig
+		at = winner.global_position
+	# 카메라는 포즈하는 쪽 앞 비스듬히 (벽에 막히면 막힌 곳 조금 앞)
+	var fwd := face_from - at
+	fwd.y = 0.0
+	fwd = fwd.normalized() if fwd.length() > 0.01 else Vector3.FORWARD
+	if _pose_rig:
+		_pose_holder.look_at(at + fwd, Vector3.UP)   # 몸 앞(-Z)이 카메라 쪽을 보게
+		_pose_rig.set_pose(MoveSet.BODY_POSES.guard, 30.0)
+		_pose_rig.celebrate()
+	if _cine_cam == null:
+		_cine_cam = Camera3D.new()
+		_cine_cam.fov = player.camera.fov
+		add_child(_cine_cam)
+	_cine_cam.current = true
+	player._weapon_root.visible = false
+	for c in player.camera.get_children():
+		if c is Node3D:
+			c.visible = false   # 1인칭 팔·손도 숨긴다 (눈앞에만 붙어 있는 것이라 새 카메라에 비치면 어색함)
+	var side := Vector3(-fwd.z, 0.0, fwd.x)
+	var chest := at + Vector3.UP * 1.1
+	var space := get_world_3d().direct_space_state
+	var want := chest + fwd * 3.3 + side * 0.9 + Vector3.UP * 0.1
+	var hit := space.intersect_ray(PhysicsRayQueryParameters3D.create(chest, want, 1))
+	_cine_from = want if hit.is_empty() else chest.lerp(hit.position, 0.85)
+	# 몸 조금 위·옆을 보아 몸이 화면 오른쪽 아래에 서고, 가운데 위 글자("승리!")와 안 겹치게
+	_cine_to = chest + Vector3.UP * 0.3 + side * 0.75
+	_pose_cam_t = 0.0
+	_cine_cam.global_position = _cine_from
+	_cine_cam.look_at(chest)
+
+
+## 승리 포즈 중: 내 몸을 움직이고, 카메라는 아주 천천히 다가가며 돈다
+func _pose_update() -> void:
+	var dt := get_process_delta_time() / maxf(Engine.time_scale, 0.01)
+	_pose_cam_t += dt
+	if _pose_rig and is_instance_valid(_pose_rig):
+		_pose_rig.animate(get_process_delta_time(), Vector3.ZERO)
+	if _cine_cam == null or not is_instance_valid(_pose_target):
+		return
+	var k := 1.0 - pow(1.0 - clampf(_pose_cam_t / POSE_TIME, 0.0, 1.0), 2.0)
+	var pivot := _cine_to
+	var off := _cine_from - pivot
+	off = off.rotated(Vector3.UP, -0.35 * k) * lerpf(1.0, 0.82, k)
+	_cine_cam.global_position = pivot + off
+	_cine_cam.look_at(pivot + Vector3.UP * 0.05)
 
 
 ## 이겼을 때: 1인칭 눈에서 빠져나와, 쓰러지는 상대를 옆에서 느리게 비춘다
@@ -812,12 +896,19 @@ func _start_kill_cam() -> void:
 func _cine_update() -> void:
 	const SLOW := 1.7    # 이만큼 (실제 초) 느린 화면
 	const BACK := 0.45   # 그 뒤 이만큼 동안 제 빠르기로 돌아온다
+	const HIT := 0.14    # 맨 처음 이만큼은 거의 멈춤 (마지막 한 방이 '탁' 박히는 느낌)
 	var slow := 0.22 if _cine_won else 0.3
-	if _cine_t < SLOW:
+	if _cine_t < HIT:
+		Engine.time_scale = 0.03
+	elif _cine_t < SLOW:
 		Engine.time_scale = slow
 	else:
 		Engine.time_scale = lerpf(slow, 1.0, clampf((_cine_t - SLOW) / BACK, 0.0, 1.0))
-	if _cine_cam and is_instance_valid(duelist):
+	if _cine_t >= SLOW:
+		hud.calm()
+	if _pose_rig != null or _pose_target != null:
+		_pose_update()
+	elif _cine_cam and is_instance_valid(duelist):
 		var k := clampf(_cine_t / (SLOW + BACK), 0.0, 1.0)
 		k = 1.0 - pow(1.0 - k, 3.0)   # 처음엔 빠르게, 끝엔 천천히 멈춘다
 		var look := duelist.rig.global_position + Vector3.UP * lerpf(1.1, 0.6, k)
@@ -828,7 +919,8 @@ func _cine_update() -> void:
 		_cine_step = 1
 		var col := Color(1.0, 0.85, 0.3) if _cine_won else Color(1.0, 0.35, 0.3)
 		if _match_over:
-			hud.show_big("승리!" if _cine_won else "패배", col, 1.0)
+			_start_pose()   # 경기 끝: 이긴 쪽을 앞에서 비추며 승리 포즈
+			hud.show_big("승리!" if _cine_won else "패배", col, 2.2)
 			Audio.stinger("victory" if _cine_won else "defeat", "menu")
 		else:
 			hud.show_big("라운드 승리" if _cine_won else "라운드 패배", col, 1.0)
@@ -844,7 +936,7 @@ func _cine_update() -> void:
 		_continue_match = true
 		restart("duel")
 		return
-	if _cine_step == 1 and _cine_t >= SLOW + 1.9:
+	if _cine_step == 1 and _cine_t >= SLOW + (POSE_TIME if _match_over else 1.9):
 		_cine_step = 2
 		_cine_t = -1.0
 		Engine.time_scale = 1.0
