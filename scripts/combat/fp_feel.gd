@@ -111,6 +111,35 @@ const FEEL := {
 	},
 }
 
+## 3인칭 몸 (상대·결과 화면): 같은 성격을 몸 전체로. 시간·판정은 그대로, 다가가는 빠르기와 모양만 바꾼다
+##   wind    : 준비 자세로 가는 빠르기 배율 (단검은 휙, 망치는 천천히 크게)
+##   raise   : 준비 때 허리를 더 비트는 양 (힘 모으기, 팔 모양은 그대로라 공격 방향은 똑같이 읽힌다)
+##   tremble : 준비 끝 무렵 몸 떨림
+##   snap    : 휘두르는 빠르기 배율
+##   over    : 휘두른 끝을 더 지나가는 양 배율 (채찍처럼 / 무겁게 멈춤)
+##   stomp   : 휘두를 때 내딛으며 낮아지는 무게 배율
+##   settle  : 휘두른 뒤 몸이 원래대로 돌아오는 빠르기 (낮으면 무게가 오래 남는다)
+##   back    : 기본 자세로 돌아가는 빠르기 배율
+const BODY := {
+	"sword": {"wind": 1.1, "raise": 0.1, "tremble": 0.0, "snap": 1.15, "over": 1.0, "stomp": 1.0, "settle": 2.5, "back": 1.1},
+	"greatsword": {"wind": 1.0, "raise": 0.3, "tremble": 0.22, "snap": 0.8, "over": 0.6, "stomp": 1.6, "settle": 1.8, "back": 0.7},
+	"hammer": {"wind": 1.0, "raise": 0.35, "tremble": 0.28, "snap": 0.75, "over": 0.5, "stomp": 1.9, "settle": 1.6, "back": 0.6},
+	"daggers": {"wind": 1.5, "raise": 0.0, "tremble": 0.0, "snap": 1.5, "over": 1.5, "stomp": 0.6, "settle": 4.0, "back": 1.6},
+	"spear": {"wind": 1.0, "raise": 0.15, "tremble": 0.0, "snap": 1.3, "over": 0.5, "stomp": 1.3, "settle": 2.5, "back": 0.9},
+	"staff": {"wind": 1.1, "raise": 0.15, "tremble": 0.0, "snap": 1.2, "over": 1.4, "stomp": 0.9, "settle": 2.2, "back": 1.1},
+	"shuriken": {"wind": 1.3, "raise": 0.2, "tremble": 0.0, "snap": 1.4, "over": 1.2, "stomp": 0.7, "settle": 3.5, "back": 1.4},
+	"fists": {"wind": 1.3, "raise": 0.1, "tremble": 0.0, "snap": 1.3, "over": 1.0, "stomp": 1.1, "settle": 3.0, "back": 1.4},
+	"kusarigama": {"wind": 1.0, "raise": 0.25, "tremble": 0.0, "snap": 1.1, "over": 1.7, "stomp": 0.9, "settle": 2.0, "back": 1.0},
+	"bow": {"wind": 1.0, "raise": 0.0, "tremble": 0.0, "snap": 1.0, "over": 0.5, "stomp": 0.6, "settle": 2.5, "back": 1.0},
+	"pistol": {"wind": 1.0, "raise": 0.0, "tremble": 0.0, "snap": 1.2, "over": 0.3, "stomp": 0.5, "settle": 3.5, "back": 1.2},
+	"magic": {"wind": 1.0, "raise": 0.2, "tremble": 0.12, "snap": 0.9, "over": 0.6, "stomp": 0.8, "settle": 1.8, "back": 0.8},
+}
+
+
+static func body(weapon: String) -> Dictionary:
+	return BODY.get(weapon, BODY.sword)
+
+
 ## 쏘는 무기가 아닌데 던지기를 하는 경우 (예: 강공격 던지기) 쓰는 기본 반동
 const SHOT_DEFAULT := {"kick": 0.4, "yaw": 0.0, "rot": Vector3(-8, 0, 0), "pos": Vector3(0, 0, -0.03), "shake": 0.05, "fov": 0.0, "roll": 0.0}
 
