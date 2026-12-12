@@ -135,6 +135,12 @@ var _coil_target := 0.0
 var _strike_amt := 0.0           # 휘두르는 순간 1 → 0.4초 동안 줄어든다
 var _strike_over := Vector3.ZERO # 휘두른 끝에서 더 지나가는 어깨 각도
 var _twist_cur := 0.0
+# 무기마다 다른 휘두르기 무게 (FpFeel.BODY)
+var _swf := {}                    # 지금 무기의 값
+var _wind_t := -1.0               # 준비 자세를 시작한 뒤 지난 시간 (음수면 준비 중 아님)
+var _wind_len := 0.0              # 준비 시간 (지시한 빠르기에서 거꾸로 셈)
+var _strike_decay := 2.5
+var _was_attack := false
 var _lean_cur := 0.0
 var _roll_cur := 0.0
 # 착지: 무릎으로 받아 내려앉았다 일어선다
@@ -235,12 +241,22 @@ func set_pose(pose: Array, speed: float = 12.0, hand: String = "") -> void:
 	var prev_shoulder := _shoulder_target
 	_neutral = pose == MoveSet.BODY_POSES.guard
 	var is_attack := not _neutral and not MoveSet.BODY_POSES.values().has(pose)
+	_swf = FpFeel.body(weapon)
 	_coil_target = 0.0
+	_wind_t = -1.0
 	if is_attack and speed >= 25.0:
 		# 휘두르기: 앞발을 내딛고 허리부터 돈다. 팔은 끝 자세를 조금 지나갔다가 돌아온다
 		_strike_amt = 1.0
+		_strike_decay = float(_swf.settle)
+		_pose_speed = speed * float(_swf.snap)   # 단검은 휙, 망치는 묵직하게
 	elif is_attack:
 		_coil_target = 1.0   # 준비: 무릎을 굽혀 움츠린다
+		_wind_t = 0.0
+		_wind_len = 2.5 / maxf(speed, 0.1)
+		_pose_speed = speed * float(_swf.wind)
+	elif _was_attack and _neutral:
+		_pose_speed = speed * float(_swf.back)   # 기본 자세로 돌아가는 빠르기도 무게에 따라
+	_was_attack = is_attack
 	if _neutral and st.has("hold"):
 		p = hold_pose(st.hold)   # 손 위치와 무기 방향으로 정한 자세 (오른팔 IK)
 	elif _neutral and not (st.guard as Array).is_empty():
@@ -250,6 +266,8 @@ func set_pose(pose: Array, speed: float = 12.0, hand: String = "") -> void:
 		p = pose.duplicate()
 		var amp := float(st.amp)
 		p[2] = float(p[2]) * amp
+		if _wind_t >= 0.0:
+			p[2] = float(p[2]) * (1.0 + float(_swf.raise))   # 준비: 허리를 더 비틀어 힘을 모은다
 		p[3] = float(p[3]) * lerpf(1.0, amp, 0.6)
 	if weapon == "fists" and p.size() < 5:
 		p = _fist_stance(p)
@@ -267,7 +285,7 @@ func set_pose(pose: Array, speed: float = 12.0, hand: String = "") -> void:
 	_strike_over = Vector3.ZERO
 	if is_attack and speed >= 25.0:
 		var sweep := _shoulder_target - prev_shoulder
-		_strike_over = sweep.limit_length(120.0) * float(st.get("follow", 0.2)) * 0.6
+		_strike_over = sweep.limit_length(120.0) * float(st.get("follow", 0.2)) * 0.6 * float(_swf.over)
 		if low_end:
 			# 지나가는 만큼도 몸 쪽(아래)으로는 조금만
 			_strike_over.x = maxf(_strike_over.x, LOW_OVER_MIN - _shoulder_target.x)
@@ -368,8 +386,10 @@ func animate(delta: float, local_vel: Vector3) -> void:
 	var land_k := _land * _land * (3.0 - 2.0 * _land)
 	# 공격: 준비 때 움츠리고, 휘두를 때 앞발을 내딛으며 낮아진다
 	_coil = lerpf(_coil, _coil_target, clampf(delta * 8.0, 0, 1))
-	_strike_amt = maxf(_strike_amt - delta * 2.5, 0.0)
-	var stk := _strike_amt * _strike_amt
+	_strike_amt = maxf(_strike_amt - delta * _strike_decay, 0.0)
+	var stk := _strike_amt * _strike_amt * float(_swf.get("stomp", 1.0))
+	if _wind_t >= 0.0:
+		_wind_t += delta
 	# 서 있을 때: 다리를 벌리고 앞뒤로 엇갈려 무릎을 굽힌 자세 (걸을수록 걷기 동작으로 바뀐다)
 	_stance_amt = lerpf(_stance_amt, 1.0 - amt, clampf(delta * 8.0, 0, 1))
 	var sta: Dictionary = st.stance
@@ -492,9 +512,13 @@ func animate(delta: float, local_vel: Vector3) -> void:
 	_kick_vel += (-_kick * 140.0 - _kick_vel * 14.0) * delta
 	_kick += _kick_vel * delta
 	var shake := Vector3.ZERO
-	if tremble > 0.0:
+	var trem := tremble
+	if _wind_t >= 0.0 and _wind_len > 0.0:
+		# 무거운 무기: 힘을 모으는 끝 무렵 몸이 부르르 떨린다
+		trem = maxf(trem, float(_swf.get("tremble", 0.0)) * smoothstep(0.5, 1.0, _wind_t / _wind_len))
+	if trem > 0.0:
 		var tt := Time.get_ticks_msec() * 0.07
-		shake = Vector3(sin(tt * 1.3), sin(tt * 1.7), sin(tt * 2.1)) * tremble * 0.035
+		shake = Vector3(sin(tt * 1.3), sin(tt * 1.7), sin(tt * 2.1)) * trem * 0.035
 	var breathe := sin(_t * 2.2) * 0.012 * (1.0 - amt)
 
 	_lean_cur = lerpf(_lean_cur, lean, tk)
