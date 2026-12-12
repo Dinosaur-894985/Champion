@@ -203,6 +203,14 @@ var _flourish_t := -1.0        # 0~1 동안 무기 돌리기 (이중 점프, 바
 var _flourish_len := 0.5       # 무기 돌리기 한 번 걸리는 시간 (가만히 있을 때 보여 주는 것은 천천히)
 var _still_t := 0.0            # 가만히 서 있은 시간: 조금 지나면 무기를 한 번 돌려 보인다 (전투 대기 동작)
 const STILL_SHOW_AFTER := 5.0
+# 무기마다 다른 손맛 (FpFeel 표): 손 반동 용수철, 준비 때 화면 기울기
+var _feel_rot := Vector3.ZERO      # 손(무기) 반동 회전 (라디안)
+var _feel_rot_v := Vector3.ZERO
+var _feel_pos := Vector3.ZERO      # 손(무기) 반동 위치
+var _feel_pos_v := Vector3.ZERO
+var _wind_lean := Vector2.ZERO     # 준비하는 동안 화면이 휘두를 반대쪽으로 기우는 정도 (x 끄덕임, y 기울기)
+var _shot_n := 0                   # 쏜 횟수 (권총 좌우 흔들림을 난수 없이 번갈아)
+var _wind_goal := Vector2.ZERO
 
 var head: Node3D
 var camera: Camera3D
@@ -643,12 +651,11 @@ func _throw_shuriken(count: int, spread_deg: float, speed: float, homing: float,
 		info.accent = build.accent()
 		_bow_nock_t = 0.22   # 새 화살을 거는 시간
 	if shot == "bullet":
-		# 총구 불꽃과 반동
+		# 총구 불꽃 (반동은 _shot_feel)
 		Fx.sparks(get_parent(), _blade_tip.global_position, fwd, 10, Color(1.0, 0.8, 0.35))
-		_kick.x += deg_to_rad(2.2)
-		_shake = maxf(_shake, 0.12)
 	elif shot == "orb":
 		Fx.sparks(get_parent(), _blade_tip.global_position, fwd, 12, build.accent().lightened(0.3))
+	_shot_feel(shot)
 	if shot in ["bullet", "orb"]:
 		from = _blade_tip.global_position.lerp(from, 0.5)
 	for i in count:
@@ -1466,9 +1473,21 @@ func _attack_enter(d: Dictionary) -> void:
 	_kill_weapon_tween()
 	_weapon_tween = create_tween()
 	# 애니풍: 준비 자세를 무기마다 조금 더 크게 당긴다 (시간은 그대로)
-	var wind := AnimStyle.anticipate(weapon, data.fp.windup, Weapons.fp_pose(weapon, "rest"))
-	_tween_pose(_weapon_tween, wind, _windup_total,
-			Tween.TRANS_BACK if _move in ["heavy", "cleave", "spin"] else Tween.TRANS_SINE)
+	var rest := Weapons.fp_pose(weapon, "rest")
+	var wind := AnimStyle.anticipate(weapon, data.fp.windup, rest)
+	# 손맛: 무기마다 당기는 빠르기가 다르다. 가벼운 무기는 거의 다 당긴 채 바로, 무거운 무기는
+	# 먼저 크게 당긴 뒤 남은 시간 동안 조금 더 끌어당기며 힘을 모은다 (전체 준비 시간은 그대로)
+	var load_k := clampf(float(FpFeel.val(weapon, "load", 1.0)), 0.3, 1.0)
+	var creep := float(FpFeel.val(weapon, "creep", 0.0))
+	var first_trans := Tween.TRANS_BACK if _move in ["heavy", "cleave", "spin"] else Tween.TRANS_SINE
+	if load_k < 0.99 and creep > 0.0:
+		var coil: Array = [(wind[0] + (wind[0] - rest[0]) * creep).clamp(Vector3.ONE * -178.0, Vector3.ONE * 178.0),
+				wind[1] + (wind[1] - rest[1]) * creep * 0.6]
+		_tween_pose(_weapon_tween, wind, _windup_total * load_k, first_trans if first_trans == Tween.TRANS_BACK else Tween.TRANS_CUBIC)
+		_tween_pose(_weapon_tween, coil, _windup_total * (1.0 - load_k), Tween.TRANS_SINE, Tween.EASE_IN_OUT)
+	else:
+		_tween_pose(_weapon_tween, wind, _windup_total, first_trans)
+	_set_wind_lean(data)
 	attack_started.emit(_move)
 
 
@@ -1561,6 +1580,7 @@ func _enter_active(data: Dictionary) -> void:
 	else:
 		_tween_pose(_weapon_tween, data.fp.strike, data.active, snap if ease_type == Tween.EASE_OUT else Tween.TRANS_CUBIC, ease_type)
 	_swing_feel(data)
+	_strike_whip(data)
 	if data.get("slam", false):
 		_slam_fx(1.0 + 0.5 * float(mini(_chain_landed, 2)))
 		if _chain_landed >= 2:
@@ -1584,33 +1604,88 @@ func _slam_fx(power: float) -> void:
 
 
 ## 휘두를 때 화면도 같이 움직인다: 옆 베기는 기울고, 내려베기는 숙이고, 찌르기는 앞으로 당겨진다
+## 무기마다 크기가 다르다 (FpFeel cam: 대검·망치는 크게, 단검·총은 작게). 화면 흔들림 끄기면 작게만
 func _swing_feel(data: Dictionary) -> void:
 	var big := str(data.get("warn", "")) == "heavy" or data.has("finisher")
+	var cam: Dictionary = FpFeel.val(weapon, "cam", {})
+	var m := _cam_amt()
 	match str(data.get("dir", "")):
 		AttackDir.SIDE:
 			var side := signf(float(data.fp.strike[0].y))
-			_roll = deg_to_rad(6.5 if big else 3.5) * side
-			_kick.y += deg_to_rad(-1.6 if big else -0.8) * side
+			_roll = deg_to_rad(6.5 if big else 3.5) * side * float(cam.get("roll", 1.0)) * m
+			_kick.y += deg_to_rad(-1.6 if big else -0.8) * side * float(cam.get("roll", 1.0)) * m
 		AttackDir.HIGH:
-			_kick.x += deg_to_rad(-4.0 if big else -2.2)
+			_kick.x += deg_to_rad(-4.0 if big else -2.2) * float(cam.get("pitch", 1.0)) * m
 		AttackDir.MID:
-			_kick.x += deg_to_rad(-0.8)
-			camera.fov -= 5.0 if big else 3.0
+			_kick.x += deg_to_rad(-0.8) * m
+			camera.fov -= (5.0 if big else 3.0) * float(cam.get("fov", 1.0)) * m
 	if _move == "sweep":
-		_roll = deg_to_rad(-8.0)
+		_roll = deg_to_rad(-8.0) * m
 	elif _move == "spin":
-		_roll = deg_to_rad(10.0) * signf(float(data.fp.strike[0].y))
+		_roll = deg_to_rad(10.0) * signf(float(data.fp.strike[0].y)) * m
+	_wind_lean = Vector2.ZERO
+
+
+## 화면이 움직이는 크기: 설정에서 화면 흔들림을 끄면 1/3 만
+func _cam_amt() -> float:
+	return 1.0 if GameSettings.view_motion else 0.35
+
+
+## 준비하는 동안 화면이 휘두를 반대쪽으로 살짝 기운다 (옆 베기는 반대로 기울고, 내려베기는 살짝 올려다본다)
+func _set_wind_lean(data: Dictionary) -> void:
+	var lean := deg_to_rad(float(FpFeel.val(weapon, "cam", {}).get("lean", 1.0))) * _cam_amt()
+	if data.has("projectile"):
+		lean *= 0.4
+	var goal := Vector2.ZERO
+	match str(data.get("dir", "")):
+		AttackDir.SIDE:
+			goal.y = -signf(float(data.fp.strike[0].y)) * lean
+		AttackDir.HIGH:
+			goal.x = lean * 0.6
+		_:
+			goal.x = lean * 0.2
+	_wind_goal = goal
+
+
+## 손 반동 용수철을 툭 친다. rot 은 도, pos 는 m 단위의 '가장 크게 밀리는 양'
+func _feel_push(rot_deg: Vector3, pos: Vector3) -> void:
+	var w := float(FpFeel.val(weapon, "spring", [20.0, 0.5])[0])
+	_feel_rot_v += rot_deg * (PI / 180.0) * w
+	_feel_pos_v += pos * w
+
+
+## 휘두르는 순간: 가벼운 무기는 끝이 채찍처럼 더 나가고(+), 무거운 무기는 늦게 따라온다(-)
+func _strike_whip(data: Dictionary) -> void:
+	if data.has("projectile") or not data.has("fp"):
+		return
+	var whip := float(FpFeel.val(weapon, "whip", 0.0))
+	var d := FpFeel.swing_dir(data.fp)
+	if absf(whip) > 0.0 and d != Vector3.ZERO:
+		_feel_push(d * whip, Vector3.ZERO)
+	if str(data.get("dir", "")) == AttackDir.MID:
+		_feel_push(Vector3.ZERO, Vector3(0, 0, -0.04 if weapon == "spear" else -0.02))   # 찌르기는 손이 앞으로 쭉
 
 
 func _tween_back(time: float, data := {}) -> void:
 	_kill_weapon_tween()
 	_weapon_tween = create_tween()
 	var rest := Weapons.fp_pose(weapon, "rest")
+	# 손맛: 다 휘두른 뒤 잠깐 멈추는 시간과 돌아오는 모양이 무기마다 다르다 (회복 시간 전체는 그대로)
+	var hang := clampf(float(FpFeel.val(weapon, "hang", 0.0)), 0.0, 0.3) if data.has("fp") else 0.0
+	var back := FpFeel.back_trans(weapon)
 	if data.has("fp") and not data.has("projectile") and not str(data.get("limb", "")).begins_with("kick"):
 		# 애니풍: 휘두른 뒤 그 방향으로 조금 더 흘러갔다가 자세를 되찾는다
 		var fp: Dictionary = data.fp
-		_tween_pose(_weapon_tween, AnimStyle.follow_through(weapon, fp.windup, fp.strike), time * 0.26, Tween.TRANS_SINE, Tween.EASE_OUT)
-		_tween_pose(_weapon_tween, rest, time * 0.74, Tween.TRANS_BACK, Tween.EASE_OUT)
+		var follow := clampf(float(FpFeel.val(weapon, "follow", 0.26)), 0.1, 0.4)
+		if hang > 0.0:
+			_weapon_tween.tween_interval(time * hang)
+		_tween_pose(_weapon_tween, AnimStyle.follow_through(weapon, fp.windup, fp.strike), time * follow, Tween.TRANS_SINE, Tween.EASE_OUT)
+		_tween_pose(_weapon_tween, rest, time * (1.0 - follow - hang), back[0], back[1])
+		return
+	if data.has("projectile") and hang > 0.0:
+		# 쏜 뒤 겨눈 채 잠깐 버텼다가 내린다 (권총·활·마법)
+		_weapon_tween.tween_interval(time * hang)
+		_tween_pose(_weapon_tween, rest, time * (1.0 - hang), back[0], back[1])
 		return
 	_tween_pose(_weapon_tween, rest, time, Tween.TRANS_SINE, Tween.EASE_IN_OUT)
 
@@ -2051,6 +2126,51 @@ func _slow_motion(ts: float, real_seconds: float) -> void:
 
 # ---------------- 맞히기 ----------------
 
+## 쏘는 순간의 반동: 권총은 총구가 확 튀고, 활은 활대가 앞으로 튀며 떨리고, 마법은 앞으로 밀어낸다
+func _shot_feel(shot: String) -> void:
+	var f := FpFeel.shot(weapon)
+	var m := _cam_amt()
+	_shot_n += 1
+	var yaw := float(f.get("yaw", 0.0)) * (1.0 if _shot_n % 2 == 0 else -0.6)
+	_kick.x += deg_to_rad(float(f.kick)) * m
+	_kick.y += deg_to_rad(yaw) * m
+	_roll += deg_to_rad(float(f.get("roll", 0.0))) * m
+	camera.fov += float(f.get("fov", 0.0)) * m
+	_shake = maxf(_shake, float(f.get("shake", 0.0)))
+	_feel_push(f.rot, f.pos)
+	if f.get("flash", false) and _blade_tip != null:
+		var c := Color(1.0, 0.75, 0.35) if shot == "bullet" else build.accent().lightened(0.3)
+		SkillFx.flash_light(get_parent(), _blade_tip.global_position, c, 2.2 if shot == "bullet" else 1.6, 4.0, 0.09 if shot == "bullet" else 0.2)
+
+
+## 맞힌 순간의 손맛: 무기마다 화면 반응, 손이 튕겨 나오는 정도, 맞은 자리 연출이 다르다
+func _hit_feel(body: Node3D, hit_dir: Vector3, big: bool) -> void:
+	var h: Dictionary = FpFeel.val(weapon, "hit", {})
+	var m := _cam_amt()
+	var k := 1.3 if big else 1.0
+	_shake = maxf(_shake, float(h.get("shake", 0.3)) * k)
+	_kick.x += deg_to_rad(float(h.get("kick", 0.0))) * k * m
+	camera.fov += float(h.get("fov", 0.0)) * k * m
+	var data := _mv(_move) if _move != "" else {}
+	var d := FpFeel.swing_dir(data.get("fp", {}))
+	# 손은 휘두른 반대쪽으로 튕기고 몸 쪽으로 밀린다
+	_feel_push(-d * float(h.get("rot", 5.0)) * k + Vector3(float(h.get("rot", 5.0)) * 0.3 * k, 0, 0), Vector3(0, 0, float(h.get("pos", 0.03)) * k))
+	if body == null or not is_instance_valid(body):
+		return
+	# 휘두른 방향을 세상 방향으로: 옆 베기는 좌우, 내려베기는 위아래, 찌르기는 앞으로
+	var cb := camera.global_transform.basis
+	var axis := Vector3.ZERO
+	match str(data.get("dir", "")):
+		AttackDir.SIDE:
+			axis = cb.x * signf(float(data.fp.strike[0].y)) * -1.0 + cb.y * 0.15
+		AttackDir.HIGH:
+			axis = -cb.y + cb.x * 0.2
+		_:
+			axis = cb.x
+	var pos := body.global_position + Vector3.UP * 1.25 - hit_dir * 0.35
+	FpFeel.impact(get_parent(), pos, hit_dir, axis, weapon, big, build.accent())
+
+
 func _check_hits(data: Dictionary) -> void:
 	var fwd := -camera.global_transform.basis.z
 	# 판정 상자 길이 = 닿는 거리 (무기마다 다르다)
@@ -2076,6 +2196,8 @@ func _check_hits(data: Dictionary) -> void:
 		info.damage = int(round(float(info.damage) * build.damage_mult() * vkit.damage_mult())) + randi_range(-2, 2)
 		info.power = vkit.powered()
 		var result = body.take_hit(info, hit_dir, self)
+		if str(result) not in ["blocked", "parried", "dodged", "none", "decoy", "reflected", "pending"]:
+			_hit_feel(body as Node3D, hit_dir, info.react == "stagger")
 		if _hit_result(str(result), info, hit_dir, _blade_tip.global_position):
 			return
 
@@ -2214,7 +2336,9 @@ func _update_camera(delta: float, on_floor: bool, sprinting: bool) -> void:
 	elif sm.state == "grapple" and _swing:
 		roll_target = _swing_roll
 	_roll = lerpf(_roll, roll_target, clampf(delta * 10.0, 0, 1))
-	camera.rotation = _kick + Vector3(0, 0, _roll + _tilt)
+	var winding := sm.state == "attack" and _attack_phase == "windup"
+	_wind_lean = _wind_lean.lerp(_wind_goal if winding else Vector2.ZERO, clampf(delta * (5.0 if winding else 12.0), 0, 1))
+	camera.rotation = _kick + Vector3(_wind_lean.x, 0, _roll + _tilt + _wind_lean.y)
 	# 달리거나 대시할 때 시야가 넓어짐
 	var target_fov := 78.0
 	if sm.state == "special" and float(_ult.get("zoom", 0.0)) > 0.0:
@@ -2245,15 +2369,35 @@ func _update_camera(delta: float, on_floor: bool, sprinting: bool) -> void:
 	camera.fov = lerpf(camera.fov, target_fov, clampf(delta * 8.0, 0, 1))
 	# 칼도 걸음에 맞춰 살짝 흔들림
 	var tr := Vector3.ZERO
-	if _tremble > 0.0:
+	var trem := _tremble
+	if winding and _windup_total > 0.0:
+		# 무거운 무기: 힘을 모으는 끝 무렵 손이 부르르 떨린다
+		var k := 1.0 - clampf(_attack_timer / _windup_total, 0.0, 1.0)
+		trem = maxf(trem, float(FpFeel.val(weapon, "tremble", 0.0)) * smoothstep(0.45, 1.0, k))
+	if trem > 0.0:
 		var t := Time.get_ticks_msec() * 0.06
-		tr = Vector3(sin(t * 1.3), sin(t * 1.9), 0) * _tremble * 0.006
+		tr = Vector3(sin(t * 1.3), sin(t * 1.9), 0) * trem * 0.006
+	_feel_step(delta)
 	var sw := _sway * motion
 	var st := AnimStyle.get_style(weapon)
 	_sway_off = Vector3(-sw.x * 0.35, sw.y * 0.3, 0) + Vector3(0, _land * motion * 0.35 * float(st.land), 0)
 	var style := _style_layer(delta, on_floor, sprinting, horiz, st)
-	_weapon_root.position = _rest_pos() + Vector3(bob.x * 0.5, -bob.y * 0.6, 0) + tr + _sway_off + style[1]
-	_weapon_root.rotation = Vector3(sw.y * 0.8, sw.x * 1.0, -_tilt * 1.5) + style[0]
+	_weapon_root.position = _rest_pos() + Vector3(bob.x * 0.5, -bob.y * 0.6, 0) + tr + _sway_off + style[1] + _feel_pos
+	_weapon_root.rotation = Vector3(sw.y * 0.8, sw.x * 1.0, -_tilt * 1.5) + style[0] + _feel_rot
+
+
+## 손 반동 용수철을 한 걸음 움직인다 (무기마다 빠르기·멈춤이 다르다: 망치는 묵직하게 출렁, 봉·사슬낫은 오래 떨림)
+func _feel_step(delta: float) -> void:
+	var sp: Array = FpFeel.val(weapon, "spring", [20.0, 0.5])
+	var w := float(sp[0])
+	var z := float(sp[1])
+	var dt := minf(delta, 1.0 / 30.0)
+	_feel_rot_v += (-_feel_rot * w * w - _feel_rot_v * 2.0 * z * w) * dt
+	_feel_rot += _feel_rot_v * dt
+	_feel_pos_v += (-_feel_pos * w * w - _feel_pos_v * 2.0 * z * w) * dt
+	_feel_pos += _feel_pos_v * dt
+	_feel_rot = _feel_rot.clamp(Vector3.ONE * -0.6, Vector3.ONE * 0.6)
+	_feel_pos = _feel_pos.clamp(Vector3.ONE * -0.15, Vector3.ONE * 0.15)
 
 
 ## 애니풍 몸놀림 (무기마다 AnimStyle 표): 서 있을 때 숨쉬기, 달릴 때 무기를 젖히고 손 흔들기,
