@@ -74,7 +74,7 @@ static func _plain_copy(mesh: PrimitiveMesh) -> ArrayMesh:
 	return res
 
 
-## 모서리가 둥근 상자. r: 둥근 모서리 반지름. bands: 모서리 띠 칸 수 (1 = 비스듬히 깎은 모서리, 2 = 둥근 모서리)
+## 모서리가 둥근 상자. r: 둥근 모서리 반지름. bands: 모서리 띠 칸 수 (1 = 비스듬히 깎은 모서리, 2 이상 = 둥근 모서리)
 static func rounded_box(size: Vector3, r: float, bands := 2) -> ArrayMesh:
 	var h := size / 2.0
 	r = minf(r, minf(h.x, minf(h.y, h.z)) * 0.95)
@@ -83,7 +83,15 @@ static func rounded_box(size: Vector3, r: float, bands := 2) -> ArrayMesh:
 	for a in 3:
 		var e: float = h[a]
 		var k: float = inner[a]
-		coords.append([-e, -(k + r * 0.71), -k, k, k + r * 0.71, e] if bands >= 2 else [-e, -k, k, e])
+		# 모서리 띠 칸: 1 = 비스듬히 깎기, 2 이상 = 둥글게 (칸이 많을수록 매끈)
+		var row := [-e]
+		for i in range(bands - 1, 0, -1):
+			row.append(-(k + r * sin(i * PI / (2.0 * bands))))
+		row.append_array([-k, k])
+		for i in range(1, bands):
+			row.append(k + r * sin(i * PI / (2.0 * bands)))
+		row.append(e)
+		coords.append(row)
 	var ov := PackedVector3Array()
 	var on := PackedVector3Array()
 	for axis in 3:
