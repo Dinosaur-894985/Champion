@@ -8,6 +8,9 @@ extends RefCounted
 
 const OUTLINE_SHADER := preload("res://scripts/shaders/outline.gdshader")
 const LUT_SIZE := 17
+## 모든 맵 공통 색감 (그림체 통일): 중간색 진하게, 그늘 바닥 살짝 들기
+const STYLE_MID_SAT := 0.12
+const STYLE_LIFT := 0.025
 
 
 ## 색보정 표. lo: 그늘에 더할 빛깔, hi: 밝은 곳에 더할 빛깔 (각 성분 -0.1~0.1 정도)
@@ -23,8 +26,13 @@ static func grade_lut(lo: Color, hi: Color) -> ImageTexture3D:
 				var w_lo := pow(1.0 - lum, 2.0)
 				var w_hi := pow(lum, 2.0)
 				var o := c + Vector3(lo.r, lo.g, lo.b) * w_lo + Vector3(hi.r, hi.g, hi.b) * w_hi
+				# 우리 그림체 (모든 맵 공통): 중간 밝기 색을 조금 더 진하게 → 물감으로 칠한 듯 맑은 색
+				var sat := 1.0 + STYLE_MID_SAT * 4.0 * lum * (1.0 - lum)
+				o = Vector3.ONE * lum + (o - Vector3.ONE * lum) * sat
 				# 밝기는 그대로 두고 빛깔만 바꾼다
 				o += Vector3.ONE * (lum - o.dot(Vector3(0.2126, 0.7152, 0.0722)))
+				# 아주 어두운 그늘을 살짝 들어 올린다 (새까맣게 뭉개지지 않고 그늘 속 모양이 보이게)
+				o = Vector3.ONE * STYLE_LIFT + o * (1.0 - STYLE_LIFT)
 				img.set_pixel(r, g, Color(clampf(o.x, 0.0, 1.0), clampf(o.y, 0.0, 1.0), clampf(o.z, 0.0, 1.0)))
 		images.append(img)
 	var tex := ImageTexture3D.new()

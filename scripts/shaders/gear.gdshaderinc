@@ -1,6 +1,7 @@
 // 우리만의 옷(OutfitGear) 공통 재질. 무늬는 옷을 만든 기준 자세(T 자세)의 자리로 그려서 움직여도 미끄러지지 않는다.
 // UV = 기준 자리 (x, y), UV2 = (기준 자리 z, 가장자리까지 거리 m). 색은 스크립트가 선형 색으로 넣는다.
-render_mode diffuse_burley, specular_schlick_ggx;
+render_mode diffuse_toon, specular_schlick_ggx;
+#include "res://scripts/shaders/cel.gdshaderinc"
 
 uniform vec4 base_col = vec4(0.5);
 uniform vec4 trim_col = vec4(0.8, 0.6, 0.2, 1.0);
@@ -101,10 +102,10 @@ void fragment() {
 		col *= 0.55;
 	}
 	ALBEDO = gamma_space ? lin2srgb(col) : col;
-	EMISSION = gamma_space ? lin2srgb(emit) : emit;
+	EMISSION = (gamma_space ? lin2srgb(emit) : emit) + cel_edge(NORMAL, VIEW, ALBEDO);
 	METALLIC = m;
-	ROUGHNESS = r;
-	SPECULAR = 0.45;
+	ROUGHNESS = cel_rough(r, m);
+	SPECULAR = mix(0.12, 0.45, m);
 	RIM = rim_amt;
 	RIM_TINT = 0.6;
 }
