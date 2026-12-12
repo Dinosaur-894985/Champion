@@ -35,6 +35,11 @@ var _ammo_name := "수리검"
 var _enemy_gauge: HudBar
 var _hp_bar: HudBar
 var _hp_num: Label
+var _hp_max: Label
+var _enemy_dmg: Label
+var _enemy_dmg_sum := 0
+var _enemy_dmg_t := 0.0
+var _damage_dir: Control
 var _my_name: Label
 var _hp_box: Control
 var _enemy_box: Control
@@ -143,10 +148,17 @@ class UltMeter extends Control:
 		var t := Time.get_ticks_msec() / 1000.0
 		var gold := UiStyle.GOLD
 		if not charged:
-			draw_circle(c, r, Color(0.02, 0.03, 0.08, 0.6))
-			draw_arc(c, r - 5.0, 0.0, TAU, 48, Color(1, 1, 1, 0.12), 6.0, true)
+			# 먹선 테두리 + 남색 원 + 아래 절반 짙은 셀 명암, 금빛 고리가 차오른다
+			draw_circle(c, r + 2.5, UiStyle.INK_LINE)
+			draw_circle(c, r, Color(UiStyle.NAVY_DEEP, 0.92))
+			draw_arc(c, r * 0.5, 0.15, PI - 0.15, 24, Color(0, 0, 0, 0.18), r * 0.9, true)
+			draw_arc(c, r - 6.0, 0.0, TAU, 48, Color(1, 1, 1, 0.1), 8.0, true)
 			if ratio > 0.0:
-				draw_arc(c, r - 5.0, -PI / 2.0, -PI / 2.0 + TAU * ratio, 48, gold, 6.0, true)
+				var end := -PI / 2.0 + TAU * ratio
+				draw_arc(c, r - 6.0, -PI / 2.0, end, 48, gold, 8.0, true)
+				draw_arc(c, r - 3.5, -PI / 2.0, end, 48, gold.lightened(0.45), 2.0, true)
+				draw_circle(c + Vector2.from_angle(end) * (r - 6.0), 5.0, Color(1, 0.97, 0.85))
+			draw_arc(c, r - 11.0, 0.0, TAU, 40, Color(UiStyle.INK_LINE, 0.8), 1.5, true)
 			var f2 := UiStyle.display()
 			var txt := "%d%%" % int(floor(ratio * 100.0))
 			var fs2 := 24
@@ -250,9 +262,15 @@ class ScoreBoard extends Control:
 	func _init() -> void:
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
 
-	func _plate(x0: float, x1: float, col: Color, k: float) -> void:
+	func _plate(x0: float, x1: float, col: Color, k: float, ink := false) -> void:
 		var h := size.y
-		draw_colored_polygon(PackedVector2Array([Vector2(x0 + k, 0), Vector2(x1 + k, 0), Vector2(x1 - k, h), Vector2(x0 - k, h)]), col)
+		var pts := PackedVector2Array([Vector2(x0 + k, 0), Vector2(x1 + k, 0), Vector2(x1 - k, h), Vector2(x0 - k, h)])
+		if ink:
+			draw_colored_polygon(HudParts.grow_poly(pts, 2.5), UiStyle.INK_LINE)
+		draw_colored_polygon(pts, col)
+		if ink:
+			# 셀 명암: 아래쪽 짙은 띠
+			draw_colored_polygon(PackedVector2Array([Vector2(x0 + k * 0.3, h * 0.65), Vector2(x1 + k * 0.3, h * 0.65), Vector2(x1 - k, h), Vector2(x0 - k, h)]), Color(0, 0, 0, 0.14))
 
 	func _text(t: String, x: float, align: int, fs: int, col: Color, f: Font = null) -> void:
 		if f == null:
@@ -270,19 +288,20 @@ class ScoreBoard extends Control:
 			draw_colored_polygon(pts, col)
 			draw_circle(c, 2.0, Color(1, 1, 1, 0.8))
 		else:
+			draw_colored_polygon(pts, Color(0, 0, 0, 0.35))
 			pts.append(pts[0])
-			draw_polyline(pts, Color(1, 1, 1, 0.45), 2.0, true)
+			draw_polyline(pts, Color(1, 1, 1, 0.5), 2.0, true)
 
 	func _draw() -> void:
 		var w := size.x
 		var mid := w / 2.0
 		var k := 8.0
 		var cw := 130.0
-		_plate(30, mid - cw / 2.0 - 6, Color(UiStyle.NAVY_DEEP, 0.7), k)
-		_plate(mid + cw / 2.0 + 6, w - 30, Color(UiStyle.NAVY_DEEP, 0.7), k)
+		_plate(30, mid - cw / 2.0 - 6, Color(UiStyle.NAVY_DEEP, 0.88), k, true)
+		_plate(mid + cw / 2.0 + 6, w - 30, Color(UiStyle.NAVY_DEEP, 0.88), k, true)
 		_plate(30, 38, UiStyle.ME, k)
 		_plate(w - 38, w - 30, UiStyle.FOE, k)
-		_plate(mid - cw / 2.0, mid + cw / 2.0, Color(UiStyle.GOLD, 0.95), k)
+		_plate(mid - cw / 2.0, mid + cw / 2.0, UiStyle.GOLD, k, true)
 		var center := "단판 승부" if need <= 1 else ("결승 라운드" if wins[0] == need - 1 and wins[1] == need - 1 else "%d 라운드" % round_no)
 		_text(center, mid, 1, 19, UiStyle.INK)
 		# 이긴 라운드 표시: 가운데 쪽부터 채운다
@@ -347,6 +366,10 @@ func _ready() -> void:
 	_fight.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_fight.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_root.add_child(_fight)
+	# 맞은 방향 (조준점 둘레 붉은 초승달)
+	_damage_dir = HudParts.DamageDir.new()
+	_damage_dir.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_fight.add_child(_damage_dir)
 
 	# 스킬 테두리 빛: 시간 감속(파랑), 질주 모드(금빛), 표식 당함(붉은 보라), 투명(옅은 하늘)
 	var sgrad := Gradient.new()
@@ -383,14 +406,23 @@ func _ready() -> void:
 	_hp_box.position = Vector2(40, -112)
 	_hp_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_fight.add_child(_hp_box)
+	var plate := HudParts.Plate.new()
+	plate.position = Vector2(4, -6)
+	plate.size = Vector2(368, 36)
+	_hp_box.add_child(plate)
 	_my_name = _label("", 21, UiStyle.display())
-	_my_name.position = Vector2(14, 0)
+	_my_name.position = Vector2(22, 0)
 	_hp_box.add_child(_my_name)
 	_hp_num = _label("", 30, UiStyle.display())
-	_hp_num.position = Vector2(200, -8)
-	_hp_num.size = Vector2(160, 40)
+	_hp_num.position = Vector2(150, -9)
+	_hp_num.size = Vector2(150, 40)
 	_hp_num.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_hp_box.add_child(_hp_num)
+	_hp_max = _label("", 16, UiStyle.display())
+	_hp_max.position = Vector2(302, 3)
+	_hp_max.size = Vector2(60, 24)
+	_hp_max.modulate = Color(1, 1, 1, 0.6)
+	_hp_box.add_child(_hp_max)
 	_hp_bar = HudBar.new()
 	_hp_bar.color = UiStyle.ME
 	_hp_bar.segment = 25.0
@@ -403,9 +435,8 @@ func _ready() -> void:
 	_stamina_bar.size = Vector2(300, 9)
 	_stamina_bar.skew = 1.0
 	_hp_box.add_child(_stamina_bar)
-	var st_label := _small_label("기력")
+	var st_label := _chip_label("기력", 12)
 	st_label.position = Vector2(306, 58)
-	st_label.modulate = Color(1, 1, 1, 0.7)
 	_hp_box.add_child(st_label)
 	_stamina_box = _hp_box
 
@@ -415,12 +446,11 @@ func _ready() -> void:
 	_ult.position = Vector2(-48, -128)
 	_ult.size = Vector2(96, 96)
 	_fight.add_child(_ult)
-	_gauge_label = _small_label("")
+	_gauge_label = _chip_label("", 14)
 	_gauge_label.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
-	_gauge_label.position = Vector2(-160, -30)
-	_gauge_label.size = Vector2(320, 20)
+	_gauge_label.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_gauge_label.position = Vector2(0, -32)
 	_gauge_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_gauge_label.add_theme_font_override("font", UiStyle.body(800))
 	_fight.add_child(_gauge_label)
 	# 수리검 수 (던지는 무기일 때만, 필살기 위)
 	_ammo_label = _small_label("")
@@ -463,13 +493,20 @@ func _ready() -> void:
 	_enemy_gauge.size = Vector2(250, 6)
 	_enemy_gauge.set_value_now(0, 100)
 	_enemy_box.add_child(_enemy_gauge)
-	_enemy_name = _small_label("")
-	_enemy_name.position = Vector2(0, 80)
-	_enemy_name.size = Vector2(600, 20)
-	_enemy_name.add_theme_font_size_override("font_size", 15)
+	_enemy_name = _chip_label("", 14)
+	_enemy_name.position = Vector2(300, 84)
+	_enemy_name.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	_enemy_name.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_enemy_name.modulate = Color(1, 1, 1, 0.8)
 	_enemy_box.add_child(_enemy_name)
+	# 상대에게 넣은 피해: 막대 끝에 "-45" 가 떴다가 사라진다 (이어 때리면 더해짐)
+	_enemy_dmg = _label("", 26, UiStyle.display())
+	_enemy_dmg.add_theme_color_override("font_color", Color(1.0, 0.93, 0.8))
+	_enemy_dmg.add_theme_color_override("font_outline_color", UiStyle.INK_LINE)
+	_enemy_dmg.add_theme_constant_override("outline_size", 7)
+	_enemy_dmg.size = Vector2(90, 30)
+	_enemy_dmg.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_enemy_dmg.modulate.a = 0.0
+	_enemy_box.add_child(_enemy_dmg)
 
 	# 특수 스킬 칸 (오른쪽 아래)
 	for i in 2:
@@ -598,6 +635,20 @@ func _make_theme() -> Theme:
 
 func _small_label(text: String) -> Label:
 	return _label(text, 14)
+
+
+## 작은 남색 판 위의 글자 (밝은 경기장 위에서도 또렷하게)
+func _chip_label(text: String, font_size: int) -> Label:
+	var l := _label(text, font_size)
+	l.add_theme_font_override("font", UiStyle.body(750))
+	var sb := UiStyle.panel_box(Color(UiStyle.NAVY_DEEP, 0.78), Color(UiStyle.INK_LINE, 0.9), 1, 4, 0)
+	sb.content_margin_left = 9
+	sb.content_margin_right = 9
+	sb.content_margin_top = 1
+	sb.content_margin_bottom = 2
+	l.add_theme_stylebox_override("normal", sb)
+	l.add_theme_constant_override("outline_size", 0)
+	return l
 
 
 func _label(text: String, font_size: int, font: Font = null) -> Label:
@@ -1571,11 +1622,25 @@ func set_stamina(value: float, max_value: float) -> void:
 func set_player_hp(value: int, max_value: int) -> void:
 	_hp_bar.set_value(value, max_value)
 	_hp_num.text = str(maxi(value, 0))
+	_hp_max.text = "/%d" % max_value
 	_low_hp = value > 0 and value <= max_value * 0.3
 
 
 func set_enemy_hp(value: int, max_value: int) -> void:
+	var prev := int(roundf(_enemy_bar.value))
 	_enemy_bar.set_value(value, max_value)
+	if value < prev:
+		_enemy_dmg_sum = (_enemy_dmg_sum if _enemy_dmg_t > 0.0 else 0) + (prev - value)
+		_enemy_dmg_t = 1.3
+		_enemy_dmg.text = "-%d" % _enemy_dmg_sum
+		var bar := _enemy_bar
+		var r := clampf(float(value) / maxf(max_value, 1.0), 0.0, 1.0)
+		# 거울 막대: 비율 r 인 곳 (오른쪽에서 왼쪽으로 줄어듦)
+		var x := bar.position.x + lerpf(bar.size.x - bar.size.y * bar.skew, 0.0, r)
+		_enemy_dmg.position = Vector2(x - 45.0, bar.position.y - 6.0)
+		_enemy_dmg.scale = Vector2(1.3, 1.3)
+		_enemy_dmg.pivot_offset = _enemy_dmg.size / 2.0
+		_enemy_dmg.modulate.a = 1.0
 
 
 func set_enemy_stamina(value: float, max_value: float) -> void:
@@ -1612,6 +1677,7 @@ func set_enemy(b: CharacterBuild, nick := "") -> void:
 func set_opponent(d: Duelist) -> void:
 	_dir_ind.opponent = d
 	_enemy_gauge.set_value_now(0, 100)
+	_enemy_bar.set_value_now(d.hp, d.max_hp)
 	focus = d
 	d.gauge_changed.connect(_on_focus_gauge.bind(d))
 
@@ -1650,6 +1716,8 @@ func set_focus(d: Duelist) -> void:
 	focus = d
 	set_enemy(d.build)
 	_enemy_bar.set_value_now(d.hp, d.max_hp)
+	_enemy_dmg_t = 0.0
+	_enemy_dmg.modulate.a = 0.0
 	_enemy_stamina.set_value_now(d.stamina, d.max_stamina)
 	_enemy_gauge.set_value_now(d.gauge, Weapons.GAUGE_MAX)
 	if _squad_strip:
@@ -1685,82 +1753,46 @@ func set_player(p: Player) -> void:
 func set_player_slots() -> void:
 	var p := _player
 	for i in _slots.size():
-		var slot: Dictionary = _slots[i]
+		var slot: HudParts.SkillSlot = _slots[i]
 		if i >= p.build.skills.size():
-			slot.panel.visible = false
+			slot.visible = false
 			continue
 		var s: String = p.build.skills[i]
 		var d: Dictionary = CharacterBuild.SKILLS[s]
 		slot.skill = s
-		slot.panel.visible = true
-		slot.name.text = d.name
+		slot.visible = true
+		slot.title = d.name
+		slot.active = d.active
 		var k := p.build.key_slot(s)
-		slot.key.text = GameSettings.key_label("skill%d" % (k + 1)) if k >= 0 else "자동"
+		slot.key = GameSettings.key_label("skill%d" % (k + 1)) if k >= 0 else "자동"
+		slot.queue_redraw()
 
 
-func _make_slot(i: int) -> Dictionary:
-	var panel := Panel.new()
-	var sb := UiStyle.panel_box(Color(UiStyle.NAVY_DEEP, 0.68), Color(1, 1, 1, 0.25), 2, 8, 0)
-	sb.border_width_bottom = 4
-	panel.add_theme_stylebox_override("panel", sb)
-	panel.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
-	panel.size = Vector2(104, 74)
-	panel.position = Vector2(-256 + i * 116, -104)
-	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	panel.visible = false
-	_fight.add_child(panel)
-	# 쿨타임: 아래에서부터 어둡게 덮였다가 줄어든다
-	var fill := ColorRect.new()
-	fill.color = Color(0, 0, 0, 0.55)
-	fill.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	fill.position = Vector2(2, 2)
-	fill.size = Vector2(100, 0)
-	panel.add_child(fill)
-	# 누를 키: 금색 작은 판 (칸 위쪽 가운데에 걸쳐 있음)
-	var key_plate := Panel.new()
-	key_plate.add_theme_stylebox_override("panel", UiStyle.panel_box(UiStyle.GOLD, Color(0, 0, 0, 0), 0, 4, 0))
-	key_plate.position = Vector2(32, -12)
-	key_plate.size = Vector2(40, 22)
-	key_plate.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	panel.add_child(key_plate)
-	var key := Label.new()
-	key.size = Vector2(40, 22)
-	key.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	key.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	key.add_theme_font_override("font", UiStyle.body(850))
-	key.add_theme_font_size_override("font_size", 14)
-	key.add_theme_color_override("font_color", UiStyle.INK)
-	key.add_theme_constant_override("outline_size", 0)
-	key_plate.add_child(key)
-	var nm := Label.new()
-	nm.position = Vector2(0, 26)
-	nm.size = Vector2(104, 24)
-	nm.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	nm.add_theme_font_override("font", UiStyle.body(800))
-	nm.add_theme_font_size_override("font_size", 18)
-	panel.add_child(nm)
-	var t := Label.new()
-	t.position = Vector2(0, 48)
-	t.size = Vector2(104, 20)
-	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	t.add_theme_font_size_override("font_size", 14)
-	panel.add_child(t)
-	return {"skill": "", "panel": panel, "fill": fill, "name": nm, "key": key, "time": t, "style": sb}
+func _make_slot(i: int) -> HudParts.SkillSlot:
+	var slot := HudParts.SkillSlot.new()
+	slot.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	slot.size = Vector2(104, 92)
+	slot.position = Vector2(-252 + i * 112, -118)
+	slot.visible = false
+	_fight.add_child(slot)
+	return slot
 
 
 func _update_slots() -> void:
 	if _player == null or not is_instance_valid(_player):
 		return
 	var kit := _player.skills
-	for slot in _slots:
-		if slot.skill == "" or not slot.panel.visible:
+	for slot: HudParts.SkillSlot in _slots:
+		if slot.skill == "" or not slot.visible:
 			continue
 		var s: String = slot.skill
 		var d: Dictionary = CharacterBuild.SKILLS[s]
 		var ratio := 0.0
 		var text := ""
 		var ok := true
+		var left := 0.0
 		if d.active:
+			left = kit.cooldown_left(s)
 			ratio = kit.cooldown_ratio(s)
 			if kit.cooldown_left(s) > 0.0:
 				text = "%.0f초" % ceilf(kit.cooldown_left(s))
@@ -1774,11 +1806,12 @@ func _update_slots() -> void:
 			ratio = 0.0
 			text = "켜짐"
 			ok = true
-		slot.fill.size.y = 70.0 * ratio
-		slot.fill.position.y = 2.0 + 70.0 * (1.0 - ratio)
-		slot.time.text = text
-		slot.panel.modulate.a = 1.0 if ok else 0.7
-		(slot.style as StyleBoxFlat).border_color = Color(UiStyle.GOLD, 0.9) if ok and d.active else Color(1, 1, 1, 0.22)
+		var is_on: bool = s == "sprint" and kit.sprint_on
+		if is_on:
+			left = 0.0
+		elif left > 0.0:
+			text = ""   # 남은 초는 칸 가운데 큰 숫자로
+		slot.set_state(ratio, left, ok, text, is_on)
 	# 지금 걸린 스킬 효과 (내 것, 상대가 건 것)
 	var lines: Array = []
 	if kit.haste_active():
@@ -1821,8 +1854,14 @@ func _update_slots() -> void:
 	_skill_vignette.modulate = _skill_vignette.modulate.lerp(c, clampf(get_process_delta_time() * 8.0, 0.0, 1.0))
 
 
-func on_player_damaged(_amount: int) -> void:
-	_damage_flash = 1.0
+func on_player_damaged(amount: int) -> void:
+	if amount <= 0:
+		return
+	var big := 0.25
+	if _player and is_instance_valid(_player):
+		big = float(amount) / maxf(float(_player.max_hp), 1.0)
+		(_damage_dir as HudParts.DamageDir).add(_player.last_hit_dir, 0.4 + big * 5.0)
+	_damage_flash = clampf(0.55 + big * 4.0, 0.55, 1.0)
 
 
 func set_stats(hits: int, knockdowns: int) -> void:
@@ -1894,7 +1933,7 @@ func _process(delta: float) -> void:
 	_ult.charged = _gauge_ready
 	_ult.queue_redraw()
 	_gauge_label.modulate = Color(1.0, 0.85, 0.4) if _gauge_ready else Color(1, 1, 1, 0.75)
-	_hp_bar.warn = (0.5 + 0.5 * sin(Time.get_ticks_msec() / 1000.0 * 6.0)) * 0.6 if _low_hp else 0.0
+	_hp_bar.warn = 0.35 + 0.55 * _heartbeat() if _low_hp else 0.0
 	_hp_num.modulate = Color(1.0, 0.5, 0.45) if _low_hp else Color.WHITE
 	_pulse = maxf(_pulse - delta * 5.0, 0.0)
 	var ch := _crosshair as Crosshair
@@ -1904,12 +1943,24 @@ func _process(delta: float) -> void:
 	_damage_flash = maxf(_damage_flash - delta * 2.2, 0.0)
 	var low := 0.0
 	if _low_hp:
-		low = 0.35 + sin(Time.get_ticks_msec() / 1000.0 * 6.0) * 0.15
+		low = 0.3 + 0.32 * _heartbeat()
 	_vignette.modulate.a = maxf(_damage_flash, low)
+	# 상대에게 넣은 피해 숫자: 잠깐 떠 있다가 사라진다
+	if _enemy_dmg_t > 0.0:
+		var real := delta / maxf(Engine.time_scale, 0.05)
+		_enemy_dmg_t -= real
+		_enemy_dmg.scale = _enemy_dmg.scale.move_toward(Vector2.ONE, real * 3.0)
+		_enemy_dmg.modulate.a = clampf(_enemy_dmg_t / 0.35, 0.0, 1.0)
 	var target_a := 0.0
 	if _counter > 0.0:
 		target_a = 0.75 + sin(Time.get_ticks_msec() / 1000.0 * 18.0) * 0.25
 	_counter_vignette.modulate.a = move_toward(_counter_vignette.modulate.a, target_a, delta * 6.0)
+
+
+## 체력이 낮을 때 심장 박동: 쿵-쿵 두 번 뛰고 쉰다 (0~1)
+func _heartbeat() -> float:
+	var t := fposmod(Time.get_ticks_msec() / 1000.0, 0.95)
+	return maxf(exp(-pow((t - 0.08) / 0.06, 2.0)), 0.7 * exp(-pow((t - 0.3) / 0.07, 2.0)))
 
 
 ## 온라인 대결 중: 핑과 연결 상태. 느리거나 끊길 듯하면 색으로 알려 준다
@@ -1948,15 +1999,13 @@ var _help2: Label
 ## 위 가운데 (상대 체력 아래): "다음 붕괴 12초"
 func set_arena_status(text: String) -> void:
 	if _arena_status == null:
-		_arena_status = Label.new()
+		_arena_status = _chip_label("", 15)
 		_arena_status.set_anchors_preset(Control.PRESET_CENTER_TOP)
-		_arena_status.position = Vector2(-150, 122)
-		_arena_status.size = Vector2(300, 24)
+		_arena_status.grow_horizontal = Control.GROW_DIRECTION_BOTH
+		_arena_status.position = Vector2(0, 130)
 		_arena_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		_arena_status.add_theme_font_size_override("font_size", 17)
-		_arena_status.add_theme_constant_override("outline_size", 6)
 		_fight.add_child(_arena_status)
-	_arena_status.visible = _mode == "duel"
+	_arena_status.visible = _mode == "duel" and text != ""
 	_arena_status.text = text
 	var urgent := text.begins_with("붕괴")
 	_arena_status.modulate = Color(1.0, 0.45, 0.3) if urgent else Color(1, 1, 1, 0.85)

@@ -24,6 +24,8 @@ const TEXT_DIM := Color(0.80, 0.84, 0.94, 0.72)
 ## 체력 색: 나(청록), 상대(산호)
 const ME := Color(0.30, 0.86, 0.80)
 const FOE := Color(0.96, 0.36, 0.30)
+## 먹선 색: 캐릭터·맵 외곽선(outline.gdshader 의 ink)과 같은 짙은 남색 → HUD 테두리도 같은 그림체
+const INK_LINE := Color(0.07, 0.08, 0.18)
 
 ## 버튼이 기울어진 정도 (오른쪽 위로 비스듬한 판)
 const SKEW := 0.16

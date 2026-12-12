@@ -69,10 +69,14 @@ func _process(_delta: float) -> bool:
 			# 몇 대 주고받은 상태: 흰 조각(잃은 체력)이 보이게
 			var p: Player = _game.player
 			p._take_damage(38, Vector3.BACK)
-			_game.duelist.take_hit({"damage": 45, "react": "flinch", "guard": "normal", "dir": "side"}, Vector3.FORWARD, p)
 			p.gauge = Weapons.GAUGE_MAX * 0.64
 			p.gauge_changed.emit(p.gauge, Weapons.GAUGE_MAX)
-			p.skills._cd["blink"] = 3.4
+			p.skills._cd["haste"] = 7.4
+		1239:
+			# 사진 바로 전에 맞고 때리기: 맞은 방향 표시·붉은 테두리·상대 피해 숫자가 보이게
+			var p: Player = _game.player
+			p._take_damage(12, p.camera.global_transform.basis.x)   # 오른쪽에서 한 대
+			_game.duelist.take_hit({"damage": 45, "react": "flinch", "guard": "normal", "dir": "side"}, Vector3.FORWARD, p)
 		1240:
 			_shot("h5_duel_hud")
 		1245:
