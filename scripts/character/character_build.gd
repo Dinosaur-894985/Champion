@@ -111,13 +111,24 @@ const PRESETS := {
 	"마법사": {"weapon": "magic", "stats": {"str": 4, "vit": 5, "agi": 5, "tec": 6, "end": 5}, "skills": ["reflect", "time_slow"]},
 }
 const PRESET_ORDER := ["검객", "탱커", "암살자", "사냥꾼", "광전사", "봉술가", "수리검사", "격투가", "사슬꾼", "궁수", "망치꾼", "총잡이", "마법사"]
-## 정해진 상대의 겉모습 [색, 피부, 머리, 옷 한 벌]
+## 정해진 상대의 겉모습 [색, 피부, 머리, 옷 한 벌, (부위 바꾸기)]
+## 모두 우리만의 옷(하늘 근위대·질풍·노을 순례자·수정 기갑)을 바탕으로, 캐릭터마다 부위·장신구·가면을 섞어 다르게 한다.
+## 가면은 예전 모습 그대로 둬서 누구인지 알아보기 쉽게 한다.
 const PRESET_LOOKS := {
-	"검객": [0, 1, 0, "knight"], "탱커": [3, 2, 3, "heavy"], "암살자": [4, 0, 1, "rogue"], "사냥꾼": [5, 3, 2, "lancer"],
-	"광전사": [1, 2, 2, "heavy"], "봉술가": [6, 1, 1, "monk"], "수리검사": [2, 0, 0, "shadow"], "격투가": [7, 3, 3, "brawler"],
-	"사슬꾼": [4, 2, 0, "shadow"], "궁수": [5, 1, 1, "lancer"],
+	"검객": [0, 1, 0, "guard", {"head": "iron"}],
+	"탱커": [3, 2, 3, "mech", {"head": "helm", "back": "cape"}],
+	"암살자": [4, 0, 1, "gale", {"head": "hood"}],
+	"사냥꾼": [5, 3, 2, "pilgrim", {"head": "visor", "torso": "gale", "back": "scarf"}],
+	"광전사": [1, 2, 2, "mech", {"head": "helm", "arms": "guard", "back": "tails"}],
+	"봉술가": [6, 1, 1, "pilgrim", {"head": "wood"}],
+	"수리검사": [2, 0, 0, "gale", {"head": "goggle", "back": "tails"}],
+	"격투가": [7, 3, 3, "gale", {"head": "fox", "torso": "brawler", "arms": "brawler", "back": "none"}],
+	"사슬꾼": [4, 2, 0, "gale", {"head": "goggle", "arms": "mech"}],
+	"궁수": [5, 1, 1, "pilgrim", {"head": "visor", "torso": "guard", "back": "cape"}],
 	"망치꾼": [1, 3, 3, "mech"], "총잡이": [2, 1, 2, "gale"], "마법사": [6, 0, 1, "pilgrim"],
 }
+## 랜덤 상대가 한 벌로 맞춰 입는 옷 (우리만의 옷). 섞어 입는 부위는 모든 옷에서 고른다.
+const RANDOM_SETS := ["guard", "gale", "pilgrim", "mech"]
 
 ## 옷과 장비: 부위마다 따로 고른다 (무기와 상관없다). 모양 이름은 BodyRig 가 그린다.
 ## back = 장신구(등): 망토·목도리·허리 천 (OutfitGear.BACK_ORDER)
@@ -162,7 +173,7 @@ var color := 0
 var skin := 1
 var hair := 0
 var body := 0
-var parts := {"head": "knight", "torso": "knight", "arms": "knight", "legs": "knight", "feet": "knight", "back": "none"}
+var parts := {"head": "helm", "torso": "guard", "arms": "guard", "legs": "guard", "feet": "guard", "back": "cape"}   # 새 캐릭터: 하늘 근위대
 
 
 ## 부위가 고른 모양 (없거나 틀리면 기사)
@@ -407,8 +418,8 @@ static func random_build(rng: RandomNumberGenerator = null) -> CharacterBuild:
 	b.hair = rng.randi_range(0, HAIRS.size() - 1)
 	# 몸은 난수를 더 뽑지 않고 정한다 (뽑는 순서가 바뀌면 AI 점검 결과가 달라진다)
 	b.body = (b.color + b.skin * 3 + b.hair) % BODIES.size()
-	# 옷: 한 벌로 맞추거나, 부위마다 섞어 입는다
-	b.wear_set(STYLE_ORDER[rng.randi_range(0, STYLE_ORDER.size() - 1)])
+	# 옷: 우리 옷 한 벌로 맞추거나, 부위마다 섞어 입는다 (뽑는 횟수는 예전과 같다)
+	b.wear_set(RANDOM_SETS[rng.randi_range(0, STYLE_ORDER.size() - 1) % RANDOM_SETS.size()])
 	if rng.randf() < 0.5:
 		for p in PART_ORDER:
 			if p != "back" and rng.randf() < 0.5:
@@ -449,11 +460,14 @@ static func preset(preset_name: String) -> CharacterBuild:
 	b.weapon = p.get("weapon", "sword")
 	b.stats = p.stats.duplicate()
 	b.skills = p.skills.duplicate()
-	var look: Array = PRESET_LOOKS.get(preset_name, [0, 1, 0, "knight"])
+	var look: Array = PRESET_LOOKS.get(preset_name, [0, 1, 0, "guard"])
 	b.color = look[0]
 	b.skin = look[1]
 	b.hair = look[2]
 	b.wear_set(look[3])
+	if look.size() > 4:
+		for k in look[4]:
+			b.parts[k] = look[4][k]
 	return b
 
 
