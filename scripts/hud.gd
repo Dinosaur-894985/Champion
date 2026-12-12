@@ -40,6 +40,7 @@ var _enemy_dmg: Label
 var _enemy_dmg_sum := 0
 var _enemy_dmg_t := 0.0
 var _damage_dir: Control
+var _match_fx: MatchFx
 var _my_name: Label
 var _hp_box: Control
 var _enemy_box: Control
@@ -618,6 +619,10 @@ func _ready() -> void:
 	_net_label.visible = false
 	_root.add_child(_net_label)
 
+	# 경기 순간 연출 (나 VS 상대, 3·2·1, 싸워라!, 마지막 한 방) — scripts/ui/match_fx.gd
+	_match_fx = MatchFx.new()
+	_root.add_child(_match_fx)
+
 	_overlay = _make_overlay()
 	_root.add_child(_overlay)
 	_start = START_SCREEN.new()
@@ -926,6 +931,7 @@ func show_menu(kind: String) -> void:
 		if _big_tween and _big_tween.is_valid():
 			_big_tween.kill()
 		_big_label.modulate.a = 0.0
+		_match_fx.clear()
 		if _sub_tween and _sub_tween.is_valid():
 			_sub_tween.kill()
 		_big_sub.modulate.a = 0.0
@@ -1417,7 +1423,7 @@ func cinematic(on: bool) -> void:
 			_root.move_child(b, _big_label.get_index())
 			_bars.append(b)
 	for c in _root.get_children():
-		if c == _big_label or c == _big_sub or c == _overlay or (c is ColorRect and c in _bars) or c == _vignette or c == _flash_rect:
+		if c == _big_label or c == _big_sub or c == _overlay or (c is ColorRect and c in _bars) or c == _vignette or c == _flash_rect or c == _match_fx:
 			continue
 		if c is CanvasItem:
 			c.visible = not on
@@ -1449,12 +1455,21 @@ func flash(color: Color, seconds: float) -> void:
 
 
 ## 잠깐 화면을 검게 가린다 (그 사이 효과를 미리 그려 둠).
+## 짧은 가림막(cover)이 아직 화면을 덮고 있나
+func is_covered() -> bool:
+	return is_instance_valid(_cover_rect) and _cover_rect.modulate.a > 0.05
+
+
+var _cover_rect: ColorRect
+
+
 func cover(seconds: float) -> void:
 	var rect := ColorRect.new()
 	rect.color = Color(0.03, 0.04, 0.06)
 	rect.set_anchors_preset(Control.PRESET_FULL_RECT)
 	rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_root.add_child(rect)
+	_cover_rect = rect
 	var tw := rect.create_tween()
 	tw.tween_interval(seconds)
 	tw.tween_property(rect, "modulate:a", 0.0, 0.2)
@@ -1970,6 +1985,28 @@ func show_big_sub(text: String, color: Color, hold := 1.0) -> void:
 	tw.tween_property(_big_sub, "modulate:a", 0.0, 0.25)
 
 
+## 라운드 시작: 나 VS 상대 (sub: "2 라운드  1 : 0" 같은 밑줄)
+func versus(sub := "") -> void:
+	_match_fx.versus(_my_name.text if _my_name.text != "" else "나", _enemy_title, sub)
+
+
+func count(text: String) -> void:
+	_match_fx.count(text)
+
+
+func fight() -> void:
+	_match_fx.fight()
+
+
+## 마지막 한 방 (번쩍 + 충격 고리 + 속도선). calm() 으로 속도선을 거둔다
+func finisher(won: bool) -> void:
+	_match_fx.finisher(won)
+
+
+func calm() -> void:
+	_match_fx.calm()
+
+
 func show_big(text: String, color: Color, hold := 0.35) -> void:
 	_big_label.text = text
 	_big_label.modulate = color
@@ -2180,11 +2217,13 @@ func begin_warm_texts() -> void:
 	_big_label.modulate = Color(1, 1, 1, 1)
 	_big_sub.text = "0123456789 : "
 	_big_sub.modulate = Color(1, 1, 1, 1)
+	_match_fx.warm([_my_name.text, _enemy_title])
 
 
 func end_warm_texts() -> void:
 	if not _warm_texts:
 		return
 	_warm_texts = false
+	_match_fx.warm([])
 	_big_label.modulate.a = 0.0
 	_big_sub.modulate.a = 0.0

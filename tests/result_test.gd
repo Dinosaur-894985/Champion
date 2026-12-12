@@ -83,8 +83,8 @@ func _process(_delta: float) -> bool:
 	_f += 1
 	var p := _game.player
 	var d := _game.duelist
-	if _f == 200:
-		# 숫자 세기가 끝나고 몇 대 주고받은 셈 치기
+	if _f == 300:
+		# 숫자 세기(나 VS 상대 + 3·2·1)가 끝나고 몇 대 주고받은 셈 치기
 		# 어려움 상대는 받는 피해가 줄어든다 (Duelist.DIFFICULTY.hard.taken) → 30 을 때려도 21 쯤
 		d.take_hit({"damage": 30, "react": "flinch", "guard": "normal", "dir": "side"}, Vector3.FORWARD, p)
 		p._take_damage(12, Vector3.BACK)
@@ -93,13 +93,13 @@ func _process(_delta: float) -> bool:
 			d.take_hit({"damage": 40, "react": "stagger", "guard": "normal", "dir": "side"}, Vector3.FORWARD, p)
 		else:
 			p._take_damage(500, Vector3.BACK)
-	if _f == 215:
+	if _f == 315:
 		_v.slow = Engine.time_scale
 		_v.cam = _game._cine_cam != null and _game._cine_cam.current
 		_v.bars = _game.hud._bars.size() == 2 and not _game.hud._crosshair.visible
-	if _f == 240:
+	if _f == 340:
 		_shot("result%d_cine" % _part)
-	if _f == 500:
+	if _f == 660:
 		var won := _part == 1
 		var h := _game.hud
 		_check("%s: 느린 화면" % ("승리" if won else "패배"), float(_v.slow) < 0.5, "time_scale=%.2f" % _v.slow)
@@ -119,9 +119,9 @@ func _process(_delta: float) -> bool:
 			h.show_menu("records")
 			_check("전적 화면", h._menu_kind == "records" and h._menu_title.text == "전적")
 		_shot("result%d_menu" % _part)
-	if _f == 505 and _part == 2:
+	if _f == 665 and _part == 2:
 		_shot("result3_records")
-	if _f == 510:
+	if _f == 670:
 		_next()
 	return false
 

@@ -254,7 +254,7 @@ func _finish_part() -> void:
 			d._apply_damage(9999, Vector3.FORWARD, true)
 	if t == 55:
 		_check("모두 쓰러뜨리면 라운드 승리", g.round_over and Game.match_wins == [1, 0], str(Game.match_wins))
-	if t == 330:
+	if t == 400:   # 느린 화면 + 승리 포즈 (약 4.8초) 뒤
 		_check("결과 화면", g.hud.menu_kind() == "win", g.hud.menu_kind())
 		_shot("s4_result")
 		var r := Records.load_all()
