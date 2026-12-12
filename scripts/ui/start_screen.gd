@@ -15,6 +15,8 @@ const C_STONE2 := Color(0.74, 0.69, 0.62)
 const C_ROCK := Color(0.52, 0.46, 0.42)
 const C_LEAF := Color(0.36, 0.60, 0.38)
 
+const LOGO := "res://assets/ui/logo.png"
+
 ## 캐릭터가 서는 자리 (화면 오른쪽에 오도록 카메라를 왼쪽으로 비켜 둔다)
 const CAM_POS := Vector3(-1.05, 1.25, 4.7)
 const CAM_LOOK := Vector3(-1.05, 0.98, 0.0)
@@ -37,6 +39,9 @@ var _summary: Label
 var _clouds: Array[Node3D] = []
 var _isles: Array = []      # [노드, 처음 높이, 위상]
 var _t := 0.0
+var _rise := 0.0           # 처음 화면이 막 열렸을 때 1 → 0 (단상이 아래에서 떠오름)
+var _logo: Control
+var _motes: Control
 
 
 func _ready() -> void:
@@ -60,7 +65,7 @@ func _ready() -> void:
 	# 왼쪽을 살짝 하얗게 덮어 버튼 글자가 잘 읽히게
 	var grad := Gradient.new()
 	grad.offsets = PackedFloat32Array([0.0, 0.32, 0.55])
-	grad.colors = PackedColorArray([Color(1, 1, 1, 0.55), Color(1, 1, 1, 0.28), Color(1, 1, 1, 0.0)])
+	grad.colors = PackedColorArray([Color(1, 1, 1, 0.38), Color(1, 1, 1, 0.16), Color(1, 1, 1, 0.0)])
 	var tex := GradientTexture2D.new()
 	tex.gradient = grad
 	tex.width = 256
@@ -71,6 +76,10 @@ func _ready() -> void:
 	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(shade)
+	# 햇빛에 반짝이며 천천히 떠오르는 빛 알갱이 (배경과 버튼 사이)
+	_motes = Motes.new()
+	_motes.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	add_child(_motes)
 
 	# 왼쪽: 제목 + 버튼 줄
 	var left := VBoxContainer.new()
@@ -82,11 +91,8 @@ func _ready() -> void:
 	left.alignment = BoxContainer.ALIGNMENT_CENTER
 	left.add_theme_constant_override("separation", 6)
 	add_child(left)
-	var title := _label("챔피언", 96, Color.WHITE)
-	title.add_theme_font_override("font", UiStyle.display())
-	title.add_theme_color_override("font_outline_color", C_NAVY)
-	title.add_theme_constant_override("outline_size", 14)
-	left.add_child(title)
+	_logo = _make_logo()
+	left.add_child(_logo)
 	var gap := Control.new()
 	gap.custom_minimum_size = Vector2(0, 22)
 	left.add_child(gap)
@@ -248,9 +254,9 @@ static func style_button(b: Button, kind: String, skew := 0.22) -> void:
 		elif kind != "ghost":
 			sb.border_color = C_GOLD if kind == "primary" else C_TEAL.lightened(0.2)
 			sb.border_width_left = 6
-			sb.shadow_color = Color(0.1, 0.12, 0.2, 0.28)
-			sb.shadow_size = 6
-			sb.shadow_offset = Vector2(3, 4)
+			sb.shadow_color = Color(UiStyle.INK_LINE, 0.55)
+			sb.shadow_size = 1
+			sb.shadow_offset = Vector2(4, 5)
 		b.add_theme_stylebox_override(s[0], sb)
 	b.add_theme_color_override("font_color", text)
 	b.add_theme_color_override("font_hover_color", C_NAVY if kind != "primary" else Color.WHITE)
@@ -267,7 +273,9 @@ func _process(delta: float) -> void:
 		_rig.animate(delta, Vector3.ZERO)
 	# 캐릭터는 버튼 쪽을 보며 천천히 몸을 틀고, 카메라는 아주 조금 떠다닌다
 	_turn.rotation.y = FACE + sin(_t * 0.5) * 0.22
-	_cam.position = CAM_POS + Vector3(sin(_t * 0.23) * 0.12, sin(_t * 0.31) * 0.05, 0)
+	_rise = maxf(_rise - delta * 2.4, 0.0)
+	var r := _rise * _rise * (3.0 - 2.0 * _rise)
+	_cam.position = CAM_POS + Vector3(sin(_t * 0.23) * 0.12, sin(_t * 0.31) * 0.05 + r * 0.9, r * 1.2)
 	_cam.look_at(CAM_LOOK)
 	for c in _clouds:
 		c.position.x += delta * float(c.get_meta("speed"))
@@ -280,38 +288,53 @@ func _process(delta: float) -> void:
 # ---------------- 배경 3D ----------------
 
 func _build_world() -> void:
-	# 경기장과 같은 하늘 (구름 포함, scripts/render_style.gd)
-	var sky := RenderStyle.make_sky({"top": Color(0.26, 0.55, 0.90), "horizon": Color(0.98, 0.90, 0.80),
-			"ground_h": Color(0.98, 0.90, 0.80), "ground_b": Color(0.70, 0.80, 0.90)}, 0.42)
+	# 경기장 A(하늘 유적)와 같은 하늘·색 처리 (scripts/main.gd 의 경기장 환경을 줄인 것)
+	var e: Dictionary = Arena.ENV.sky
 	var env := Environment.new()
 	env.background_mode = Environment.BG_SKY
-	env.sky = sky
+	env.sky = RenderStyle.make_sky(e, float(e.get("clouds", 0.45)))
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-	env.ambient_light_sky_contribution = 0.45
-	env.ambient_light_color = Color(0.92, 0.88, 0.82)
-	env.ambient_light_energy = 0.75
-	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
-	env.tonemap_exposure = 0.9
+	env.ambient_light_sky_contribution = 0.6
+	env.ambient_light_color = e.ambient
+	env.ambient_light_energy = 0.5
+	env.tonemap_mode = Environment.TONE_MAPPER_ACES
+	env.tonemap_exposure = float(e.get("exposure", 0.84))
+	env.tonemap_white = 6.0
+	env.glow_enabled = true
+	env.glow_normalized = true
+	env.glow_intensity = 0.6
+	env.glow_hdr_threshold = 1.15
+	env.glow_blend_mode = Environment.GLOW_BLEND_MODE_SOFTLIGHT
 	env.fog_enabled = true
-	env.fog_light_color = Color(0.94, 0.90, 0.88)
-	env.fog_density = 0.003
-	env.fog_aerial_perspective = 0.5
+	env.fog_light_color = e.fog
+	env.fog_density = 0.004
+	env.fog_aerial_perspective = 0.55
+	env.fog_sky_affect = 0.0
 	env.adjustment_enabled = true
-	env.adjustment_saturation = 1.1
+	env.adjustment_saturation = e.saturation
+	env.adjustment_contrast = float(e.get("contrast", 1.06))
+	env.adjustment_color_correction = RenderStyle.grade("sky", e)
 	var compat: bool = RenderingServer.get_rendering_device() == null
-	if compat:
-		env.tonemap_exposure = 0.68
-		env.ambient_light_energy = 0.55
-		env.adjustment_saturation = 1.2
-		env.adjustment_contrast = 1.06
+	if not compat:
+		env.tonemap_mode = Environment.TONE_MAPPER_AGX
+		env.tonemap_exposure = float(e.get("exposure", 0.84)) * 1.45
+		env.tonemap_agx_white = 12.0
+		env.tonemap_agx_contrast = 1.45
+		env.adjustment_saturation = float(e.saturation) * 1.3
+	else:
+		env.tonemap_exposure = float(e.get("exposure_web", 0.6))
+		env.ambient_light_energy = 0.4
+		env.glow_intensity = 0.35
+		env.adjustment_saturation = float(e.saturation) * 1.08
+		env.adjustment_contrast = 1.1
 	var we := WorldEnvironment.new()
 	we.environment = env
 	_world.add_child(we)
 
 	var sun := DirectionalLight3D.new()
 	sun.rotation_degrees = Vector3(-38, -35, 0)
-	sun.light_color = Color(1.0, 0.94, 0.84)
-	sun.light_energy = 0.85 if compat else 1.1
+	sun.light_color = e.sun
+	sun.light_energy = (0.85 if compat else 1.45) * float(e.sun_energy)
 	sun.shadow_enabled = true
 	sun.shadow_blur = 1.5
 	sun.directional_shadow_max_distance = 14.0
@@ -331,17 +354,21 @@ func _build_world() -> void:
 	# 캐릭터가 서는 떠 있는 단상: 돌판 + 내 색 고리 + 풀 섬 + 아래 바위
 	var stage := Node3D.new()
 	_world.add_child(stage)
-	LowPoly.part(stage, LowPoly.cyl(1.25, 1.32, 0.22, 10), LowPoly.mat(C_STONE), Vector3(0, -0.11, 0))
+	LowPoly.part(stage, LowPoly.cyl(1.25, 1.32, 0.22, 24), RenderStyle.surface(LowPoly.mat(C_STONE), "marble"), Vector3(0, -0.11, 0))
 	_ring_mat = LowPoly.mat(C_CORAL, 0.6)
 	_ring_mat.emission_enabled = true
 	_ring_mat.emission = C_CORAL
 	_ring_mat.emission_energy_multiplier = 0.35
-	LowPoly.part(stage, LowPoly.cyl(1.36, 1.36, 0.06, 10), _ring_mat, Vector3(0, -0.2, 0))
+	LowPoly.part(stage, LowPoly.cyl(1.36, 1.36, 0.06, 24), _ring_mat, Vector3(0, -0.2, 0))
 	LowPoly.part(stage, LowPoly.cyl(1.9, 2.0, 0.3, 9), LowPoly.mat(C_LEAF), Vector3(0, -0.38, 0), Vector3.ZERO, 0.05, 3)
-	LowPoly.part(stage, LowPoly.cyl(1.95, 0.35, 2.4, 9, 3), LowPoly.mat(C_ROCK), Vector3(0, -1.73, 0), Vector3.ZERO, 0.18, 7)
+	LowPoly.part(stage, LowPoly.cyl(1.95, 0.35, 2.4, 9, 3), _rock_mat(), Vector3(0, -1.73, 0), Vector3.ZERO, 0.18, 7)
 	_tree(stage, Vector3(1.25, -0.23, -0.9), 0.85)
-	for p in [Vector3(-1.55, -0.2, 0.3), Vector3(1.5, -0.2, 0.5), Vector3(-0.9, -0.2, -1.4)]:
-		LowPoly.part(stage, LowPoly.sphere(0.2, 6, 3), LowPoly.mat(C_STONE2), p, Vector3.ZERO, 0.04, int(p.x * 10))
+	# 단상 둘레 바위·덤불·꽃 (경기장과 같은 진짜 모델)
+	var rocks := [["rock_2", Vector3(-1.55, -0.24, 0.3), 0.32], ["rock_4", Vector3(1.55, -0.24, 0.5), 0.26], ["rock_1", Vector3(-0.9, -0.24, -1.4), 0.4]]
+	for r in rocks:
+		Nature.place(stage, r[0], {"rock": C_STONE2}, r[1], r[1].x, Nature.scale_to(r[0], r[2]))
+	Nature.place(stage, "bush_flowers_1", {"leaves": C_LEAF}, Vector3(-1.45, -0.24, -0.7), 0.6, Nature.scale_to("bush_flowers_1", 0.45))
+	Nature.place(stage, "bush_2", {"leaves": C_LEAF.darkened(0.05)}, Vector3(1.7, -0.24, -0.3), 1.9, Nature.scale_to("bush_2", 0.4))
 	_turn = Node3D.new()
 	_turn.rotation.y = FACE
 	_world.add_child(_turn)
@@ -357,17 +384,20 @@ func _build_world() -> void:
 		_world.add_child(n)
 		var r: float = isles[i][1]
 		LowPoly.part(n, LowPoly.cyl(r, r * 1.05, r * 0.25, 8), LowPoly.mat(C_LEAF), Vector3.ZERO, Vector3.ZERO, 0.05 * r, i)
-		LowPoly.part(n, LowPoly.cyl(r * 1.02, r * 0.2, r * 1.6, 8, 3), LowPoly.mat(C_ROCK), Vector3(0, -r * 0.92, 0),
+		LowPoly.part(n, LowPoly.cyl(r * 1.02, r * 0.2, r * 1.6, 8, 3), _rock_mat(), Vector3(0, -r * 0.92, 0),
 				Vector3.ZERO, 0.15 * r, 20 + i)
 		if i % 2 == 0:
 			_tree(n, Vector3(r * 0.3, r * 0.12, -r * 0.2), r * 0.7)
 		if i == 1 or i == 3:
 			# 경기장처럼 흰 돌기둥 한두 개
-			LowPoly.part(n, LowPoly.cyl(0.22 * r, 0.26 * r, 1.4 * r, 6), LowPoly.mat(C_STONE),
+			LowPoly.part(n, LowPoly.cyl(0.22 * r, 0.26 * r, 1.4 * r, 16), RenderStyle.surface(LowPoly.mat(C_STONE), "marble"),
 					Vector3(-r * 0.4, r * 0.82, r * 0.1))
 			LowPoly.part(n, LowPoly.box(Vector3(0.7 * r, 0.12 * r, 0.7 * r)), LowPoly.mat(C_TEAL),
 					Vector3(-r * 0.4, r * 1.56, r * 0.1))
 		_isles.append([n, n.position.y, i * 1.3])
+
+	# 아주 먼 풍경 띠 (경기장 A 하늘 유적과 같은 떠 있는 섬·언덕 윤곽)
+	FarScenery.build(_world, "sky")
 
 	# 구름: 납작한 공 몇 개를 뭉친 것이 천천히 흘러간다
 	var cloud_mat := LowPoly.mat(Color(1, 1, 1), 1.0)
@@ -387,13 +417,59 @@ func _build_world() -> void:
 		_clouds.append(c)
 
 
-## 로우폴리 나무 한 그루 (줄기 + 각진 잎 두 덩이)
+## 나무 한 그루 (경기장과 같은 둥근 나무 모델, 맵 색으로 칠함)
 func _tree(parent: Node3D, pos: Vector3, s: float) -> void:
-	LowPoly.part(parent, LowPoly.cyl(0.07 * s, 0.1 * s, 0.8 * s, 5), LowPoly.mat(Color(0.45, 0.33, 0.24)), pos + Vector3(0, 0.4 * s, 0))
-	LowPoly.part(parent, LowPoly.sphere(0.5 * s, 6, 4), LowPoly.mat(C_LEAF.lightened(0.08)),
-			pos + Vector3(0, 1.0 * s, 0), Vector3.ZERO, 0.06 * s, int(pos.x * 7))
-	LowPoly.part(parent, LowPoly.sphere(0.36 * s, 6, 3), LowPoly.mat(C_LEAF.darkened(0.05)),
-			pos + Vector3(0.18 * s, 1.35 * s, 0.05 * s), Vector3.ZERO, 0.05 * s, int(pos.z * 7))
+	var model := "tree_round_1" if int(absf(pos.x * 10.0)) % 2 == 0 else "tree_round_2"
+	Nature.place(parent, model, {"leaves": C_LEAF.lightened(0.05), "bark": Color(0.45, 0.33, 0.24)}, pos, pos.x * 1.7,
+			Nature.scale_to(model, 1.7 * s))
+
+
+var _rock_m: StandardMaterial3D
+
+
+## 섬 아래 바위: 바위 무늬(assets/surfaces)를 입힌 한 가지 재질
+func _rock_mat() -> StandardMaterial3D:
+	if _rock_m == null:
+		_rock_m = RenderStyle.surface(LowPoly.mat(C_ROCK), "rock")
+	return _rock_m
+
+
+## 게임 이름 로고: 이름이 Bound Duelist 면 스팀 그림과 같은 로고 그림 + 한국어 이름,
+## 아니면 큰 글자. 둘 다 먹선 테두리로 캐릭터 그림체와 맞춘다.
+func _make_logo() -> Control:
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 0)
+	var game_name := str(ProjectSettings.get_setting("application/config/name", ""))
+	if game_name == "Bound Duelist" and ResourceLoader.exists(LOGO):
+		var img := TextureRect.new()
+		img.texture = load(LOGO)
+		img.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		img.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		img.custom_minimum_size = Vector2(480, 133)
+		box.add_child(img)
+		var ko := _label("바운드 듀얼리스트", 26, Color.WHITE)
+		ko.add_theme_font_override("font", UiStyle.display())
+		ko.add_theme_color_override("font_outline_color", UiStyle.INK_LINE)
+		ko.add_theme_constant_override("outline_size", 9)
+		box.add_child(ko)
+	else:
+		var title := _label("챔피언", 96, Color.WHITE)
+		title.add_theme_font_override("font", UiStyle.display())
+		title.add_theme_color_override("font_outline_color", UiStyle.INK_LINE)
+		title.add_theme_constant_override("outline_size", 16)
+		# 셀 명암처럼 오른쪽 아래로 짙은 그림자 한 겹
+		title.add_theme_color_override("font_shadow_color", Color(UiStyle.GOLD, 0.95))
+		title.add_theme_constant_override("shadow_offset_x", 5)
+		title.add_theme_constant_override("shadow_offset_y", 6)
+		title.add_theme_constant_override("shadow_outline_size", 16)
+		box.add_child(title)
+	return box
+
+
+## 처음 화면이 열릴 때: 로고가 '퐁', 캐릭터 단상이 아래에서 떠오름
+func intro() -> void:
+	MenuMotion.pop_in(self, _logo, 1.18)
+	_rise = 1.0
 
 
 func _label(text: String, size_px: int, color: Color) -> Label:
@@ -416,3 +492,29 @@ class Gear extends Control:
 			pts.append(c + Vector2(cos(a), sin(a)) * r)
 		draw_colored_polygon(pts, Color.WHITE)
 		draw_circle(c, 5.0, Color(0.19, 0.23, 0.36))
+
+
+## 떠오르는 빛 알갱이: 정해진 번호로 자리를 정해(난수 안 씀) 매 화면 조금씩 올라간다
+class Motes extends Control:
+	const N := 26
+
+	func _init() -> void:
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	func _process(_d: float) -> void:
+		if is_visible_in_tree():
+			queue_redraw()
+
+	func _draw() -> void:
+		var t := Time.get_ticks_msec() / 1000.0
+		for i in N:
+			var sd := float(i) * 0.6180339
+			var speed := 0.035 + fposmod(sd * 3.1, 1.0) * 0.05
+			var ph := fposmod(t * speed + sd, 1.0)
+			var x := fposmod(sd * 7.3, 1.0) * size.x + sin(t * 0.7 + i) * 18.0
+			var y := (1.08 - ph * 1.16) * size.y
+			var r := 1.6 + fposmod(sd * 5.7, 1.0) * 3.2
+			var a := sin(ph * PI) * (0.35 + 0.35 * fposmod(sd * 2.3, 1.0))
+			var c := Color(1.0, 0.93, 0.72, a) if i % 3 else Color(0.75, 0.95, 1.0, a)
+			draw_circle(Vector2(x, y), r * 2.4, Color(c, a * 0.18))
+			draw_circle(Vector2(x, y), r, c)

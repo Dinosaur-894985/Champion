@@ -91,7 +91,13 @@ func _process(_delta: float) -> bool:
 			hud.show_big_sub("2 : 0", Color(1, 1, 1, 0.95), 30.0)
 		1272:
 			_shot("h7_round_win")
-		1280:
+		1276:
+			# 결과 화면 (가짜 숫자)
+			hud.result = {"time": 74.0, "stats": {"dealt": 312, "taken": 148, "combo": 5, "perfect": 3, "dodged": 4}}
+			hud.show_menu("win")
+		1290:
+			_shot("h8_result")
+		1292:
 			quit(0)
 	return false
 
