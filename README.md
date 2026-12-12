@@ -1,4 +1,6 @@
-# 챔피언 (Champion)
+# 바운드 듀얼리스트 (Bound Duelist)
+
+> 저장소 주소와 웹 주소(…/Champion/)는 링크가 깨지지 않게 예전 이름 그대로 둡니다.
 
 오프라인에서 AI와 1대1로 싸우는 1인칭 3D 근접 전투 게임입니다. (Godot 4.7)
 
@@ -61,9 +63,9 @@ main 에 합쳐질 때마다 웹 버전이 자동으로 올라갑니다: https:/
 
 ## 게임 받아서 실행하기 (Windows)
 
-1. 이 저장소의 **Releases** 에서 `최신 빌드` 를 열고 `Champion-Windows.zip` 을 받습니다.
-   (아직 Releases 에 없으면 **Actions** 탭 → 가장 위의 `게임 빌드` → 아래쪽 **Artifacts** 의 `Champion-Windows` 를 받으세요. GitHub 로그인이 필요합니다.)
-2. 압축을 풀고 `Champion.exe` 를 더블클릭합니다.
+1. 이 저장소의 **Releases** 에서 `최신 빌드` 를 열고 `BoundDuelist-Windows.zip` 을 받습니다.
+   (아직 Releases 에 없으면 **Actions** 탭 → 가장 위의 `게임 빌드` → 아래쪽 **Artifacts** 의 `BoundDuelist-Windows` 를 받으세요. GitHub 로그인이 필요합니다.)
+2. 압축을 풀고 `BoundDuelist.exe` 를 더블클릭합니다.
 3. Windows 가 "PC 보호" 창을 띄우면 **추가 정보 → 실행** 을 누르세요. (서명이 없는 개인 게임이라 처음에만 뜹니다.)
 
 ## 조작법

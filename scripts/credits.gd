@@ -6,7 +6,7 @@ class_name Credits
 ## 새 자원(모델, 글꼴, 소리, 플러그인)을 넣으면 아래 ENTRIES 와 LICENSE_FILES 에 꼭 적을 것.
 ## 그 파일이 게임 안에 실리도록 export_presets.cfg 의 include_filter 에도 경로를 넣는다.
 
-const GAME := "챔피언 (Champion)"
+const GAME := "바운드 듀얼리스트 (Bound Duelist)"
 
 ## 만든 사람 이름(가명·팀 이름). 실명은 넣지 않는다: 이 저장소와 게임은 누구나 볼 수 있다.
 const MAKER := "오이지 스튜디오 (Oiji Studio)"

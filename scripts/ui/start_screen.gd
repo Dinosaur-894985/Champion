@@ -446,11 +446,15 @@ func _make_logo() -> Control:
 		img.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		img.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 		img.custom_minimum_size = Vector2(480, 133)
+		img.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 		box.add_child(img)
 		var ko := _label("바운드 듀얼리스트", 26, Color.WHITE)
 		ko.add_theme_font_override("font", UiStyle.display())
 		ko.add_theme_color_override("font_outline_color", UiStyle.INK_LINE)
 		ko.add_theme_constant_override("outline_size", 9)
+		ko.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+		ko.custom_minimum_size = Vector2(480, 0)
+		ko.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		box.add_child(ko)
 	else:
 		var title := _label("챔피언", 96, Color.WHITE)
