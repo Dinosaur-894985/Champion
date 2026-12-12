@@ -918,6 +918,25 @@ func show_menu(kind: String) -> void:
 		_add_button("게임 종료", "quit")
 	if kind == "start":
 		_start.stagger(_menu_buttons)
+	# 새 메뉴가 열릴 때만 움직인다 (같은 메뉴에서 칸을 바꿔 다시 그릴 땐 그대로)
+	if kind != _anim_kind:
+		_anim_kind = kind
+		_animate_menu(kind)
+		# 큰 글자("라운드 승리" 등)가 남아 있으면 메뉴 뒤에 겹치지 않게 지운다
+		if _big_tween and _big_tween.is_valid():
+			_big_tween.kill()
+		_big_label.modulate.a = 0.0
+		if _sub_tween and _sub_tween.is_valid():
+			_sub_tween.kill()
+		_big_sub.modulate.a = 0.0
+	# 제목 색: 승리는 금빛, 패배는 산호빛 (먹선 테두리)
+	var tc := UiStyle.TEXT
+	if _menu_title.text.begins_with("승리"):
+		tc = Color(1.0, 0.86, 0.42)
+	elif _menu_title.text == "패배":
+		tc = Color(1.0, 0.55, 0.48)
+	_menu_title.add_theme_color_override("font_color", tc)
+	_menu_title.add_theme_color_override("font_outline_color", UiStyle.INK_LINE)
 	_overlay.visible = kind != "start"
 	_home_button.visible = kind != "start"
 	_fight.visible = false
@@ -1213,28 +1232,19 @@ func _add_result_panel(won: bool) -> void:
 	if result.is_empty():
 		return
 	var st: Dictionary = result.stats
+	# 이번 판 숫자: 먹선 테두리 카드 여섯 장 (큰 숫자 + 작은 이름)
 	var grid := GridContainer.new()
-	grid.columns = 4
-	grid.add_theme_constant_override("h_separation", 18)
-	grid.add_theme_constant_override("v_separation", 6)
+	grid.columns = 6
+	grid.add_theme_constant_override("h_separation", 10)
+	grid.add_theme_constant_override("v_separation", 10)
+	var accent := UiStyle.GOLD if won else UiStyle.FOE
 	var rows := [
 		["걸린 시간", Records.clock(float(result.time))], ["준 피해", str(st.dealt)],
 		["받은 피해", str(st.taken)], ["최고 연속기", "%d연속" % st.combo],
 		["완벽 막기", "%d번" % st.perfect], ["피하기", "%d번" % st.dodged],
 	]
 	for r in rows:
-		var k := Label.new()
-		k.text = r[0]
-		k.add_theme_font_size_override("font_size", 16)
-		k.add_theme_color_override("font_color", Color(1, 1, 1, 0.6))
-		k.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-		k.custom_minimum_size = Vector2(110, 0)
-		grid.add_child(k)
-		var v := Label.new()
-		v.text = r[1]
-		v.add_theme_font_size_override("font_size", 20)
-		v.custom_minimum_size = Vector2(90, 0)
-		grid.add_child(v)
+		grid.add_child(_stat_tile(r[0], r[1], accent))
 	var center := CenterContainer.new()
 	center.add_child(grid)
 	_menu_buttons.add_child(center)
@@ -1258,6 +1268,39 @@ func _add_result_panel(won: bool) -> void:
 	var gap := Control.new()
 	gap.custom_minimum_size = Vector2(0, 4)
 	_menu_buttons.add_child(gap)
+
+
+## 결과 카드 한 장: 남색 판 + 먹색 그림자 + 위쪽 색 띠
+func _stat_tile(title: String, value: String, accent: Color) -> Control:
+	var card := PanelContainer.new()
+	var sb := UiStyle.panel_box(Color(UiStyle.NAVY_DEEP, 0.9), accent, 0, 6, 10)
+	sb.border_width_top = 4
+	sb.shadow_color = Color(UiStyle.INK_LINE, 0.7)
+	sb.shadow_size = 1
+	sb.shadow_offset = Vector2(3, 4)
+	sb.content_margin_top = 8
+	sb.content_margin_bottom = 8
+	card.add_theme_stylebox_override("panel", sb)
+	card.custom_minimum_size = Vector2(118, 0)
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", 0)
+	card.add_child(col)
+	var v := Label.new()
+	v.text = value
+	v.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_theme_font_override("font", UiStyle.display())
+	v.add_theme_font_size_override("font_size", 28)
+	v.add_theme_color_override("font_outline_color", UiStyle.INK_LINE)
+	v.add_theme_constant_override("outline_size", 6)
+	col.add_child(v)
+	var k := Label.new()
+	k.text = title
+	k.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	k.add_theme_font_size_override("font_size", 14)
+	k.add_theme_color_override("font_color", Color(1, 1, 1, 0.65))
+	k.add_theme_constant_override("outline_size", 0)
+	col.add_child(k)
+	return card
 
 
 func _add_note(text: String) -> void:
@@ -1420,6 +1463,21 @@ func cover(seconds: float) -> void:
 
 ## 처음 화면을 켜고 끈다. 켜면 버튼 줄을 처음 화면 왼쪽으로 옮기고,
 ## 잠시 뒤(경기장 준비가 끝난 뒤) 뒤에 가려진 경기장은 그리지 않는다 (컴퓨터 힘 아끼기)
+var _anim_kind := ""
+
+
+func _animate_menu(kind: String) -> void:
+	var rows := _menu_buttons.get_children()
+	if kind == "start":
+		MenuMotion.buttons_in(self, rows, 70.0)
+		_start.intro()
+		return
+	if not _overlay.visible:
+		MenuMotion.fade_in(self, _overlay)
+	MenuMotion.pop_in(self, _menu_title, 1.2)
+	MenuMotion.buttons_in(self, [_menu_sub] + rows, 0.0)
+
+
 func _use_start(on: bool) -> void:
 	var holder: Node = _start.button_holder if on else _menu_box
 	if _menu_buttons.get_parent() != holder:
@@ -1450,6 +1508,7 @@ func menu_kind() -> String:
 
 ## 캐릭터 만들기 화면을 연다. slot: 고칠 저장 칸 (-1 이면 지금 쓰는 칸)
 func open_build_editor(b: CharacterBuild, slot := -1) -> void:
+	_anim_kind = ""
 	editor_from = _menu_kind if _menu_kind != "" else menu_return
 	_overlay.visible = false
 	_fight.visible = false
@@ -1533,6 +1592,7 @@ func _on_editor_finished(saved: bool) -> void:
 
 
 func hide_menu() -> void:
+	_anim_kind = ""
 	_overlay.visible = false
 	_fight.visible = true
 	_use_start(false)

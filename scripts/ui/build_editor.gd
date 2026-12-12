@@ -65,6 +65,7 @@ func _ready() -> void:
 	var split := HBoxContainer.new()
 	split.add_theme_constant_override("separation", 24)
 	center.add_child(split)
+	_split = split
 	var box := VBoxContainer.new()
 	box.custom_minimum_size = Vector2(860, 0)
 	box.add_theme_constant_override("separation", 10)
@@ -569,7 +570,23 @@ func _refresh_look() -> void:
 	_rig.set_pose(MoveSet.BODY_POSES.guard, 30.0)
 
 
+## 화면이 작으면(예: 1600x900) 내용이 위아래로 잘리지 않게 통째로 줄여 맞춘다
+var _split: Control
+
+
+func _fit() -> void:
+	if _split == null:
+		return
+	var need := _split.get_combined_minimum_size()
+	var room := size - Vector2(32, 24)
+	var k := minf(1.0, minf(room.x / maxf(need.x, 1.0), room.y / maxf(need.y, 1.0)))
+	_split.pivot_offset = _split.size / 2.0
+	if not is_equal_approx(_split.scale.x, k):
+		_split.scale = Vector2(k, k)
+
+
 func _process(delta: float) -> void:
+	_fit()
 	if _turntable and is_visible_in_tree():
 		_turntable.rotation.y += delta * 0.6
 		if _rig and is_instance_valid(_rig):
