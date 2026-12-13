@@ -22,7 +22,7 @@ const CLEAR := 1.7              # 계단·승강기·발판 둘레 비우는 거
 
 ## 테마마다 소품 묶음: foot = 발치 소품 종류, post = 등 기둥 모양, flags = 깃발 색 재질 이름
 const KIT := {
-	"sky": {"foot": ["urn", "crate", "amphora", "bench", "urn"], "post": "brazier", "flags": ["teal", "coral", "gold"]},
+	"sky": {"foot": ["urn", "crate", "amphora", "bench", "urn"], "post": "brazier", "flags": ["paper", "teal"]},
 	"train": {"foot": ["crate", "urn", "bench"], "post": "brazier", "flags": ["coral", "gold", "teal"]},
 	"city": {"foot": ["cargo", "barrel", "bollard", "cargo"], "post": "lightpole", "flags": []},
 	"garden": {"foot": ["stone_lantern", "pot", "bamboo", "pot"], "post": "paper_lantern", "flags": ["coral", "paper", "gold"]},

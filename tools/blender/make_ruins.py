@@ -347,13 +347,13 @@ def base_mold():
 def quoin():
     """모서리 귀돌 1m 조각: 모서리가 원점, 건물 안쪽은 -X, -Z. 0.5m 돌 두 개가 엇갈린다."""
     p = Piece("quoin")
-    out = 0.06
+    out = 0.035
     p.box(-0.72, out, 0.02, 0.48, -0.36, out, "stone2", bevel=0.035)
     p.box(-0.36, out, 0.52, 0.98, -0.72, out, "stone2", bevel=0.035)
     return p.finish()
 
 
-def arch_frame(p, w, jamb, depth, key_m="coral"):
+def arch_frame(p, w, jamb, depth, key_m="stone"):
     """아치 틀: 양 기둥(jamb), 반원 쐐기돌, 이맛돌. 구멍 아래 y=0, 벽면 z=0"""
     r0 = w / 2
     r1 = r0 + 0.16
@@ -429,13 +429,138 @@ def door():
     return p.finish()
 
 
+# ================================================================ 깃발
+
+def emblem(p, cx, cy, z, s, m):
+    """우리 문장: 육각 '결속' 고리 + 가운데 세로 칼날 (무기 결속 프레임과 같은 모양). 앞면 z, 크기 s"""
+    ro, ri = 0.22 * s, 0.16 * s
+    for k in range(6):
+        a0 = TAU * k / 6 + math.pi / 6
+        a1 = TAU * (k + 1) / 6 + math.pi / 6
+        pts = [(cx + math.cos(a0) * ri, cy + math.sin(a0) * ri), (cx + math.cos(a1) * ri, cy + math.sin(a1) * ri),
+               (cx + math.cos(a1) * ro, cy + math.sin(a1) * ro), (cx + math.cos(a0) * ro, cy + math.sin(a0) * ro)]
+        flat(p, pts, z, 0.012, m)
+    blade = [(cx, cy - 0.3 * s), (cx + 0.05 * s, cy - 0.05 * s), (cx + 0.035 * s, cy + 0.26 * s), (cx, cy + 0.32 * s),
+             (cx - 0.035 * s, cy + 0.26 * s), (cx - 0.05 * s, cy - 0.05 * s)]
+    flat(p, blade, z, 0.014, m)
+
+
+def flat(p, pts, z, t, m):
+    """xy 평면 다각형을 z 에서 앞(+z)으로 t 만큼 두께. pts 반시계"""
+    a = [p.bm.verts.new(G((x, y, z))) for (x, y) in pts]
+    b = [p.bm.verts.new(G((x, y, z + t))) for (x, y) in pts]
+    n = len(pts)
+    for i in range(n):
+        j = (i + 1) % n
+        p.face([a[i], a[j], b[j], b[i]], m, False)
+    p.face(list(reversed(a)), m, False)
+    p.face(b, m, False)
+
+
+def cloth_panel(p, w, length, tail, m, wave=0.03, z0=0.0, cols=6, rows=8):
+    """세로로 늘어진 천 (위 가운데 y=0). 아래는 제비꼬리. 살짝 물결. 앞뒤 두께 0.02"""
+    def outline_y(x):
+        # 제비꼬리: 가운데가 tail 만큼 올라간 V
+        return -length + tail * (1 - abs(x) / (w / 2))
+    grid = []
+    for i in range(cols + 1):
+        x = -w / 2 + w * i / cols
+        col = []
+        yb = outline_y(x)
+        for j in range(rows + 1):
+            y = yb * j / rows
+            zz = z0 + math.sin(x * 4.0 + y * 1.3) * wave * (j / rows)
+            col.append((x, y, zz))
+        grid.append(col)
+    for side, dz in ((1, 0.01), (-1, -0.01)):
+        vs = [[p.bm.verts.new(G((x, y, z + dz))) for (x, y, z) in col] for col in grid]
+        for i in range(cols):
+            for j in range(rows):
+                q = [vs[i][j], vs[i + 1][j], vs[i + 1][j + 1], vs[i][j + 1]]
+                p.face(q if side < 0 else list(reversed(q)), m)
+
+
+def banner_on(p, w=1.1, length=1.9, rod=True):
+    """막대에 매단 깃발 하나 (막대 가운데가 원점, 천은 -y 로 늘어짐, 앞 +z)"""
+    tail = 0.32
+    cloth_panel(p, w, length, tail, "paper", wave=0.0)
+    # 양옆 녹청 띠 + 아래 띠 (천 앞뒤로 살짝 도톰하게)
+    for s in (-1, 1):
+        x0 = s * (w / 2 - 0.13)
+        x1 = s * (w / 2 - 0.05)
+        for z, t in ((0.012, 0.006), (-0.018, 0.006)):
+            flat(p, [(min(x0, x1), -length + tail * 0.18 + 0.02), (max(x0, x1), -length + tail * 0.18 + 0.02),
+                     (max(x0, x1), -0.06), (min(x0, x1), -0.06)], z, t, "teal")
+    for z, t in ((0.012, 0.006), (-0.018, 0.006)):
+        flat(p, [(-w / 2 + 0.05, -length + tail + 0.12), (w / 2 - 0.05, -length + tail + 0.12),
+                 (w / 2 - 0.05, -length + tail + 0.2), (-w / 2 + 0.05, -length + tail + 0.2)], z, t, "teal")
+    # 문장 (앞뒤)
+    emblem(p, 0.0, -length * 0.45, 0.012, 1.25, "brass")
+    for k in range(6):
+        pass
+    p2 = Piece("_tmp")
+    emblem(p2, 0.0, -length * 0.45, 0.0, 1.25, "brass")
+    for v in p2.bm.verts:
+        v.co.y = -v.co.y + 0.0    # 블렌더 y = -게임 z → 뒤집어 뒷면으로
+    for f in p2.bm.faces:
+        f.normal_flip()
+    bmesh.ops.translate(p2.bm, verts=p2.bm.verts, vec=Vector((0, 0.018, 0)))
+    for f in p2.bm.faces:
+        vs = [p.bm.verts.new(v.co) for v in f.verts]
+        p.face(vs, "brass", False)
+    p2.bm.free()
+    # 술: 꼬리 두 끝
+    for s in (-1, 1):
+        x = s * (w / 2 - 0.02)
+        p.tube([Vector((x, -length - 0.0, 0)), Vector((x, -length - 0.16, 0))], [0.025, 0.012], "brass", seg=5)
+    if rod:
+        p.tube([Vector((-w / 2 - 0.12, 0.03, 0)), Vector((w / 2 + 0.12, 0.03, 0))], 0.025, "brass", seg=8)
+        for s in (-1, 1):
+            c = Vector((s * (w / 2 + 0.17), 0.03, 0))
+            ring = [c + Vector((0, math.cos(TAU * i / 10) * 0.05, math.sin(TAU * i / 10) * 0.05)) for i in range(10)]
+            p.loft_pts = None
+            p.tube([c - Vector((s * 0.05, 0, 0)), c, c + Vector((s * 0.05, 0, 0))], [0.02, 0.05, 0.015], "brass", seg=8)
+
+
+def banner():
+    p = Piece("banner")
+    banner_on(p)
+    return p.finish()
+
+
+def standard():
+    """경기장 가장자리 깃대: 둥근 돌 받침 + 녹청 띠 + 가는 청동 기둥 + 가로대에 매단 깃발 + 꼭지"""
+    p = Piece("standard")
+    p.rbox(0.32, 0.32, 0.0, 0.32, 0.18, 0.05, "stone2", steps=2)
+    p.rbox(0.24, 0.24, 0.32, 0.1, 0.12, 0.02, "stone", steps=1)
+    loops = [(0.42, [(math.cos(TAU * k / 12) * r, math.sin(TAU * k / 12) * r) for k in range(12)]) for r in (0.08,)]
+    pole = [(y, [(math.cos(TAU * k / 12) * r, math.sin(TAU * k / 12) * r) for k in range(12)]) for (y, r) in ((0.42, 0.075), (3.9, 0.055))]
+    p.loft(pole, "brass")
+    for y in (0.5, 1.6):
+        p.rbox(0.1, 0.1, y, 0.06, 0.1, 0.0, "teal", n=3)
+    # 가로대 + 깃발 (기둥 앞으로 조금 나와서)
+    import copy
+    p2 = Piece("_b")
+    banner_on(p2, w=0.95, length=1.75)
+    bmesh.ops.translate(p2.bm, verts=p2.bm.verts, vec=G((0, 3.7, 0.0)))
+    for f in p2.bm.faces:
+        vs = [p.bm.verts.new(v.co) for v in f.verts]
+        p.face(vs, p2.mats[f.material_index], f.smooth)
+    p2.bm.free()
+    # 꼭지: 작은 육각 문장 고리
+    p.tube([Vector((0, 3.9, 0)), Vector((0, 4.02, 0))], [0.05, 0.03], "brass", seg=8)
+    ring = [Vector((math.cos(TAU * i / 6 + math.pi / 6) * 0.12, 4.16 + math.sin(TAU * i / 6 + math.pi / 6) * 0.12, 0)) for i in range(7)]
+    p.tube(ring, 0.018, "brass", seg=5)
+    return p.finish()
+
+
 def main():
     argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
     root = argv[0] if argv else os.getcwd()
     out_dir = os.path.join(root, "assets", "arena")
     os.makedirs(out_dir, exist_ok=True)
     bpy.ops.wm.read_factory_settings(use_empty=True)
-    obs = [col_base(), col_shaft(), col_band().finish(), col_cap(), cornice(), base_mold(), quoin(), window(), door()]
+    obs = [col_base(), col_shaft(), col_band().finish(), col_cap(), cornice(), base_mold(), quoin(), window(), door(), banner(), standard()]
     bpy.ops.object.select_all(action='DESELECT')
     for ob in obs:
         ob.select_set(True)

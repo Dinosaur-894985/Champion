@@ -315,10 +315,13 @@ const MAP_ORDER := ["a", "b", "c", "d"]
 ##          구조물 윗면에 눈이 쌓여 있다. 붉은 옻칠 나무와 석등 (노을 정원과 같은 사원 모양).
 ## 색 이름은 역할 이름이다 (teal = 첫째 강조색, coral = 둘째, navy = 짙은 색, gold = 반짝이 장식).
 const THEMES := {
+	# 하늘 유적 색: 따뜻한 상아색 돌 + 녹슨 구리(녹청) 하나를 주인공으로, 금속은 바랜 청동, 붉은 흙색은 길 표시에만.
+	# (원색을 여러 개 섞으면 장식이 따로 놀아 보인다)
 	"sky": {"name": "하늘 경기장", "turn": 0,
-		"pal": {"floor_a": C_FLOOR_A, "floor_b": C_FLOOR_B, "grout": C_GROUT, "teal": C_TEAL, "coral": C_CORAL,
-			"navy": C_NAVY, "gold": C_GOLD, "stone": C_STONE, "stone2": C_STONE2, "rock": C_ROCK,
-			"leaf": Color(0.36, 0.60, 0.38), "sand": Color(0.86, 0.76, 0.60), "window": Color(0.16, 0.24, 0.32)}},
+		"pal": {"floor_a": C_FLOOR_A, "floor_b": C_FLOOR_B, "grout": C_GROUT, "teal": Color(0.24, 0.50, 0.47),
+			"coral": Color(0.76, 0.42, 0.30), "navy": Color(0.20, 0.27, 0.31), "gold": Color(0.83, 0.66, 0.36),
+			"stone": Color(0.90, 0.86, 0.78), "stone2": Color(0.77, 0.71, 0.62), "rock": C_ROCK,
+			"leaf": Color(0.36, 0.60, 0.38), "sand": Color(0.86, 0.76, 0.60), "window": Color(0.12, 0.17, 0.19)}},
 	"garden": {"name": "노을 정원", "turn": 1,
 		"pal": {"floor_a": Color(0.89, 0.81, 0.72), "floor_b": Color(0.85, 0.77, 0.68), "grout": Color(0.68, 0.56, 0.52),
 			"teal": Color(0.38, 0.58, 0.46), "coral": Color(0.97, 0.58, 0.42), "navy": Color(0.34, 0.22, 0.40),
@@ -723,6 +726,8 @@ func _make_materials() -> void:
 	var garden := theme == "garden"
 	_mats.carve = LowPoly.mat(_pal.stone2.darkened(0.18), 0.95)
 	_mats.brass = LowPoly.mat(Color(0.80, 0.62, 0.32), 0.5, 0.45)
+	if theme == "sky":
+		_mats.brass = LowPoly.mat(Color(0.70, 0.55, 0.34), 0.58, 0.5)   # 바랜 청동 (번쩍이는 금색 대신)
 	_mats.lacquer = LowPoly.mat(Color(0.70, 0.20, 0.16), 0.55)
 	_mats.wood = LowPoly.mat(Color(0.58, 0.40, 0.25), 0.85)
 	_mats.wood2 = LowPoly.mat(Color(0.50, 0.34, 0.21), 0.85)
@@ -1018,6 +1023,14 @@ func _build_floor() -> void:
 				LowPoly.part(post, LowPoly.box(Vector3(0.14, 0.9, 0.14)), _mats.tech_glow, Vector3(0, 2.9, 0))
 				LowPoly.part(post, LowPoly.cyl(0.1, 0.12, 0.12, 8), _mats.coral if (k + side) % 2 == 0 else _mats.white, Vector3(0, 3.42, 0))
 				continue
+			if RuinKit.ok(_mats):
+				# 하늘 유적: 청동 깃대에 문장 깃발 (블렌더 조각, 모두 같은 색·문장)
+				var st := Node3D.new()
+				st.position = p
+				st.rotation.y = 0.0 if side < 2 else PI * 0.5
+				_rings[3].add_child(st)
+				RuinKit.standard(st, _mats)
+				continue
 			var color: Material = _mats.coral if (k + side) % 2 == 0 else _mats.teal
 			var flag := Node3D.new()
 			flag.position = p
@@ -1189,6 +1202,9 @@ static func _axis(along_x: bool, v: Vector3) -> Vector3:
 
 ## 벽에 박힌 작은 돌 손잡이: 이 벽은 타고 오를 수 있다는 표시
 func _holds(center: Vector3, size: Vector3, from_y: float, rows: int) -> void:
+	if RuinKit.ok(_mats):
+		ArenaDeco.holds(_cur, center, size, from_y, rows, _mats)   # 돌을 깎아 낸 발판 (색 조각 대신)
+		return
 	for f in 4:
 		var d := Vector3(cos(f * PI * 0.5), 0, sin(f * PI * 0.5))
 		var along := Vector3(-d.z, 0, d.x)
@@ -1345,7 +1361,7 @@ func _kit_gallery(center: Vector3, size: Vector3) -> void:
 func _kit_terrace(center: Vector3, size: Vector3) -> void:
 	_part(LowPoly.box(size - Vector3(0.02, 0, 0.02)), _mats.stone, center)
 	var top := center.y + size.y * 0.5
-	RuinKit.trim(_cur, center, size, _mats, _mats.coral)
+	RuinKit.trim(_cur, center, size, _mats, _mats.teal)
 	_part(LowPoly.box(Vector3(size.x - 1.0, 0.02, size.z - 1.0)), _mats.sand, Vector3(center.x, top + 0.01 + LIFT_TOP * 2.0, center.z))
 	var f := _face_in(Vector2(center.x, center.z), size)
 	var face: Vector3 = f.dir

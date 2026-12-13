@@ -69,6 +69,10 @@ static func holds(p: Node3D, center: Vector3, size: Vector3, from_y: float, rows
 						if _garden(M):
 							_p(p, LowPoly.cyl(0.05, 0.06, 0.16, 6), M.wood_dark, pos + d * 0.04, Vector3(90, yaw, 0))
 							_p(p, LowPoly.cyl(0.065, 0.065, 0.03, 8), M.gold, pos + d * 0.12, Vector3(90, yaw, 0))
+						elif str(M.get("theme", "")) == "sky":
+							# 하늘 유적: 벽돌을 조금 내밀어 깎은 손발 디딤 (벽과 같은 돌, 아래 그늘 홈)
+							_soft(p, _rot(Vector3(0.34, 0.1, 0.13), d), 0.03, M.stone2, pos + d * 0.035)
+							_box(p, _rot(Vector3(0.3, 0.035, 0.05), d), M.carve, pos + d * 0.01 + Vector3.DOWN * 0.065)
 						else:
 							_p(p, LowPoly.cyl(0.03, 0.03, 0.26, 6), M.brass, pos + d * 0.05, Vector3(0, yaw, 90))
 							for s in [-1.0, 1.0]:
@@ -124,6 +128,11 @@ static func pillar(p: Node3D, center: Vector3, size: Vector3, M: Dictionary) -> 
 			else:
 				_pillar_stone(p, center, size, M)
 	holds(p, center, size, bottom + 0.8, maxi(1, int(size.y) - 1), M)
+
+
+## 면 방향 d 에 맞게 돌린 크기 (x 가 면을 따라)
+static func _rot(v: Vector3, d: Vector3) -> Vector3:
+	return v if absf(d.z) > 0.5 else Vector3(v.z, v.y, v.x)
 
 
 ## 모서리를 크게 둥글린 상자 (기둥·건물이 사각 상자처럼 보이지 않게). r: 모서리 반지름
@@ -298,6 +307,12 @@ static func bridge(p: Node3D, center: Vector3, size: Vector3, M: Dictionary) -> 
 					_box(p, ax.call(Vector3(long_len / 9.0 - 0.05, depth, short_len - 0.2)), M.stone2,
 							c0 + long_ax * (t * long_len) + Vector3.UP * (bottom - depth * 0.5 + 0.02))
 				for k in [-1, 1]:
+					if RuinKit.ok(M):
+						# 문장 깃발 (블렌더 조각): 다리 밑 들보에 매단다, 양쪽 같은 디자인
+						var bn := RuinKit.banner(p, c0 + long_ax * (k * 2.4) + Vector3.UP * (bottom - 0.28), short_ax, M)
+						bn.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+						_box(p, ax.call(Vector3(1.3, 0.08, 0.08)), M.brass, c0 + long_ax * (k * 2.4) + Vector3.UP * (bottom - 0.25))
+						continue
 					var m: Material = M.teal if k < 0 else M.coral
 					var banner := _box(p, ax.call(Vector3(1.2, 1.4, 0.04)), m, c0 + long_ax * (k * 2.4) + Vector3.UP * (bottom - 0.95))
 					banner.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF

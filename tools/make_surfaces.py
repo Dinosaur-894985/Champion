@@ -98,13 +98,47 @@ def save(out, name, a, n):
 
 
 def make_stone(out):
-    H, tone, _ = blocks(rows=4, cols_per_row=3, mortar=0.006, bevel=0.022)
+    """다듬은 돌 쌓기: 줄 높이·돌 길이가 제각각, 모서리가 군데군데 이 빠지고, 돌마다 결과 밝기가 조금씩 다르다.
+    (모든 돌이 같은 크기면 타일 붙인 것처럼 보인다)"""
+    r = np.random.default_rng(1213)
+    y = (np.arange(N) + 0.5) / N
+    x = (np.arange(N) + 0.5) / N
+    H = np.zeros((N, N))
+    tone = np.zeros((N, N))
+    hs = r.uniform(0.7, 1.3, 5)
+    hs = hs / hs.sum()
+    yedges = np.concatenate([[0], np.cumsum(hs)])
+    chip = noise(40, 3)
+    mortar, bevel = 0.005, 0.02
+    for ri in range(5):
+        y0, y1 = yedges[ri], yedges[ri + 1]
+        ys = (y >= y0) & (y < y1)
+        c = int(r.integers(2, 5))
+        widths = r.uniform(0.6, 1.4, c)
+        widths = widths / widths.sum()
+        edges = np.concatenate([[0], np.cumsum(widths)])
+        off = r.uniform(0, 1)
+        for i in range(c):
+            a = (edges[i] + off) % 1.0
+            w = widths[i]
+            xr = (x - a) % 1.0
+            xs = xr < w
+            m = ys[:, None] & xs[None, :]
+            dy = np.minimum(y - y0, y1 - y)[:, None]
+            dxx = np.minimum(xr, w - xr)[None, :]
+            d = np.minimum(dy, dxx)
+            # 이 빠진 모서리: 가장자리 깎임 폭을 얼룩으로 흔든다
+            hb = np.clip((d - mortar - chip * 0.012) / bevel, 0, 1)
+            hb = np.sin(hb * np.pi / 2)
+            H = np.where(m, hb, H)
+            tone = np.where(m, r.uniform(0, 1), tone)
     grain = noise(24, 5)
-    chips = noise(60, 3)
-    h = H * 0.85 + grain * 0.12 + chips * 0.05 * H
-    v = 0.55 + tone * 0.3 + (grain - 0.5) * 0.35
-    v = np.where(H < 0.05, 0.15, v * (0.75 + 0.25 * H))   # 줄눈은 어둡게
-    save(out, "stone", albedo(v, 0.72, 1.0), normal_map(h, 7.0))
+    pits = noise(90, 2)
+    pits = np.clip((pits - 0.72) * 6, 0, 1)          # 작은 구멍 (석회암 결)
+    h = H * 0.85 + grain * 0.1 - pits * 0.06 * H
+    v = 0.6 + tone * 0.26 + (grain - 0.5) * 0.3 - pits * 0.12
+    v = np.where(H < 0.05, 0.2, v * (0.8 + 0.2 * H))  # 줄눈은 어둡게
+    save(out, "stone", albedo(v, 0.74, 1.0), normal_map(h, 7.0))
 
 
 def make_rock(out):

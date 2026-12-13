@@ -139,3 +139,15 @@ static func window(p: Node3D, at: Vector3, d: Vector3, M: Dictionary) -> void:
 
 static func door(p: Node3D, at: Vector3, d: Vector3, M: Dictionary) -> void:
 	_put(p, "door", M, Transform3D(face_basis(d), at))
+
+
+# ---------------- 깃발 ----------------
+
+## 문장 깃발: 막대 가운데가 at, 천은 아래로, 앞면이 d
+static func banner(p: Node3D, at: Vector3, d: Vector3, M: Dictionary) -> MeshInstance3D:
+	return _put(p, "banner", M, Transform3D(face_basis(d), at))
+
+
+## 가장자리 깃대 (p 의 원점이 바닥)
+static func standard(p: Node3D, M: Dictionary) -> MeshInstance3D:
+	return _put(p, "standard", M, Transform3D.IDENTITY)
