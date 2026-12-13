@@ -217,7 +217,7 @@ RV = 0.55        # 기둥몸 세로 모서리 반지름
 
 def col_base():
     p = Piece("col_base")
-    p.rbox(HW + 0.32, HW + 0.32, 0.0, 0.3, RV + 0.3, 0.05, "stone2", steps=2)
+    p.rbox(HW + 0.32, HW + 0.32, 0.0, 0.3, RV + 0.3, 0.05, "slate", steps=2)
     # 둥글게 부푼 쇠시리 (torus 처럼)
     loops = []
     for i in range(9):
@@ -333,7 +333,7 @@ def cornice():
 def base_mold():
     """굽 돌림띠 1m. 바닥 y=0."""
     p = Piece("base_mold")
-    p.box(-0.5, 0.5, 0.0, 0.42, -0.02, 0.1, "stone2")
+    p.box(-0.5, 0.5, 0.0, 0.42, -0.02, 0.1, "slate")
     prof = [(-0.02, 0.42), (0.1, 0.42)]
     for i in range(1, 7):
         a = math.pi / 2 * i / 6
@@ -522,6 +522,20 @@ def banner_on(p, w=1.1, length=1.9, rod=True):
             p.tube([c - Vector((s * 0.05, 0, 0)), c, c + Vector((s * 0.05, 0, 0))], [0.02, 0.05, 0.015], "brass", seg=8)
 
 
+def medallion():
+    """벽에 박는 둥근 문장판 (지름 0.7): 청회색 바탕, 돌 테, 청동 문장. 벽면 z=0, 가운데 원점"""
+    p = Piece("medallion")
+    n = 24
+    ring_o = [(math.cos(TAU * k / n) * 0.36, math.sin(TAU * k / n) * 0.36) for k in range(n)]
+    ring_i = [(math.cos(TAU * k / n) * 0.29, math.sin(TAU * k / n) * 0.29) for k in range(n)]
+    flat(p, ring_i, -0.01, 0.04, "slate")
+    for k in range(n):
+        j = (k + 1) % n
+        flat(p, [ring_i[k], ring_i[j], ring_o[j], ring_o[k]], -0.01, 0.08, "stone2")
+    emblem(p, 0.0, 0.0, 0.03, 0.85, "brass")
+    return p.finish()
+
+
 def banner():
     p = Piece("banner")
     banner_on(p)
@@ -560,7 +574,7 @@ def main():
     out_dir = os.path.join(root, "assets", "arena")
     os.makedirs(out_dir, exist_ok=True)
     bpy.ops.wm.read_factory_settings(use_empty=True)
-    obs = [col_base(), col_shaft(), col_band().finish(), col_cap(), cornice(), base_mold(), quoin(), window(), door(), banner(), standard()]
+    obs = [col_base(), col_shaft(), col_band().finish(), col_cap(), cornice(), base_mold(), quoin(), window(), door(), banner(), standard(), medallion()]
     bpy.ops.object.select_all(action='DESELECT')
     for ob in obs:
         ob.select_set(True)

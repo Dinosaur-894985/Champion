@@ -354,10 +354,12 @@ const THEME_ORDER := ["sky", "city", "garden", "snow"]
 ## 하늘과 빛 (Game._build_environment 가 쓴다). 웹은 거기서 따로 조금 눌러 준다.
 ## grade_lo / grade_hi: 색보정 (그늘 / 밝은 곳에 더할 빛깔, RenderFinish.grade_lut)
 const ENV := {
-	"sky": {"top": Color(0.30, 0.58, 0.90), "horizon": Color(0.86, 0.90, 0.93), "ground_h": Color(0.80, 0.82, 0.78),
-		"ground_b": Color(0.45, 0.52, 0.40), "ambient": Color(0.86, 0.84, 0.80), "fog": Color(0.84, 0.88, 0.93),
-		"fog_density": 0.004, "sun_rot": Vector3(-52, -30, 0), "sun": Color(1.0, 0.94, 0.84), "sun_energy": 1.0,
-		"saturation": 1.08, "grade_lo": Color(-0.02, 0.0, 0.04), "grade_hi": Color(0.03, 0.015, -0.02)},
+	# 하늘 결투 신전: 늦은 오후. 낮은 해의 따뜻한 빛과 긴 그림자, 그늘은 푸르게 (밝은 곳과 어두운 곳의 차이)
+	"sky": {"top": Color(0.22, 0.46, 0.84), "horizon": Color(0.97, 0.88, 0.76), "ground_h": Color(0.86, 0.80, 0.70),
+		"ground_b": Color(0.40, 0.44, 0.40), "ambient": Color(0.70, 0.74, 0.84), "fog": Color(0.93, 0.88, 0.82),
+		"fog_density": 0.004, "sun_rot": Vector3(-33, -38, 0), "sun": Color(1.0, 0.86, 0.66), "sun_energy": 1.18,
+		"saturation": 1.05, "fill": Color(0.52, 0.64, 0.92),
+		"grade_lo": Color(-0.035, -0.005, 0.06), "grade_hi": Color(0.05, 0.025, -0.03)},
 	"garden": {"top": Color(0.30, 0.44, 0.82), "horizon": Color(1.0, 0.82, 0.62), "ground_h": Color(0.98, 0.78, 0.62),
 		"ground_b": Color(0.50, 0.42, 0.58), "ambient": Color(0.90, 0.86, 0.84), "fog": Color(0.98, 0.86, 0.76),
 		"fog_density": 0.0025, "sun_rot": Vector3(-34, 115, 0), "sun": Color(1.0, 0.86, 0.68), "sun_energy": 1.1,
@@ -725,6 +727,8 @@ func _make_materials() -> void:
 	_mats.theme = theme
 	var garden := theme == "garden"
 	_mats.carve = LowPoly.mat(_pal.stone2.darkened(0.18), 0.95)
+	# 청회색 돌: 하늘 신전의 어두운 바탕 (지붕판, 받침 맨 아래, 문장판). 다른 맵은 stone2 와 같게
+	_mats.slate = LowPoly.mat(Color(0.37, 0.36, 0.35), 0.9) if theme == "sky" else _mats.stone2
 	_mats.brass = LowPoly.mat(Color(0.80, 0.62, 0.32), 0.5, 0.45)
 	if theme == "sky":
 		_mats.brass = LowPoly.mat(Color(0.70, 0.55, 0.34), 0.58, 0.5)   # 바랜 청동 (번쩍이는 금색 대신)
@@ -755,7 +759,7 @@ func _make_materials() -> void:
 	cry.emission = cry_col.darkened(0.2)
 	cry.emission_energy_multiplier = 0.9
 	_mats.crystal = cry
-	_mats.moss = LowPoly.mat(Color(0.36, 0.55, 0.26) if not garden else Color(0.46, 0.55, 0.30), 0.95)
+	_mats.moss = LowPoly.mat(Color(0.40, 0.49, 0.30) if theme == "sky" else (Color(0.36, 0.55, 0.26) if not garden else Color(0.46, 0.55, 0.30)), 0.95)
 	_mats.leaf_dark = LowPoly.mat(Color(0.20, 0.38, 0.18), 0.95)
 	_mats.bark = LowPoly.mat(Color(0.36, 0.26, 0.19), 0.95)
 	_mats.bamboo = LowPoly.mat(Color(0.60, 0.68, 0.34), 0.7)
@@ -766,6 +770,8 @@ func _make_materials() -> void:
 	for k in ["stone", "stone2"]:
 		RenderStyle.surface(_mats[k], "stone")
 	RenderStyle.surface(_mats.carve, "stone", 1.6)
+	if theme == "sky":
+		RenderStyle.surface(_mats.slate, "stone", 0.7)
 	for k in ["rock", "rock2"]:
 		RenderStyle.surface(_mats[k], "rock")
 	for k in ["white", "white2"]:
@@ -1327,13 +1333,15 @@ func _kit_house(center: Vector3, size: Vector3, b: Dictionary) -> void:
 	var bottom := center.y - size.y * 0.5
 	var top := center.y + size.y * 0.5
 	RuinKit.trim(_cur, center, size, _mats, _mats.teal, bottom < 0.05)
-	_part(LowPoly.box(Vector3(size.x - 1.2, 0.02, size.z - 1.2)), _mats.stone2, Vector3(center.x, top + 0.01 + LIFT_TOP * 2.0, center.z))
+	_part(LowPoly.box(Vector3(size.x - 0.6, 0.02, size.z - 0.6)), _mats.slate, Vector3(center.x, top + 0.01 + LIFT_TOP * 2.0, center.z))
 	var f := _face_in(b.c, size)
 	var face: Vector3 = f.dir
 	var along := RuinKit.face_basis(face).x
 	var fp: Vector3 = Vector3(center.x, 0, center.z) + face * float(f.half)
 	var face_len := size.z if face.x != 0.0 else size.x
 	RuinKit.door(_cur, fp + along * RuinKit.DOOR_OFF + Vector3.UP * bottom, face, _mats)
+	if top - bottom > 2.9:
+		RuinKit.medallion(_cur, fp + along * RuinKit.DOOR_OFF + Vector3.UP * (top - RuinKit.CORNICE_H - 0.42), face, _mats)
 	var wx := minf(2.4, face_len * 0.5 - 1.55)
 	var wy := maxf(bottom + 0.9, top - RuinKit.CORNICE_H - 1.55)
 	if wx > 1.3:

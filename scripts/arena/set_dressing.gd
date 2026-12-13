@@ -56,6 +56,8 @@ static func dress(arena: Arena) -> void:
 				if roll > FOOT_RATE or not _free(arena, at, avoid) or (door != Vector3.INF and at.distance_to(door) < 1.8):
 					continue
 				_cluster(arena, M, kit, rng, at, d, along)
+				if arena.theme == "sky":
+					_moss(arena, M, rng, at - d * 0.3, along)
 	# 2. 가장자리 등과 깃발 줄
 	var e: float = arena.edge_half - EDGE_INSET
 	var k: float = arena.edge_half / Arena.HALF
@@ -144,6 +146,17 @@ static func _p(p: Node3D, mesh: Mesh, m: Material, pos: Vector3, rot := Vector3.
 		p.add_child(mi)
 		return mi
 	return LowPoly.part(p, mesh, m, pos, rot)
+
+
+## 하늘 신전: 벽 밑 그늘에 낀 이끼 몇 덩이 (오래된 곳이라는 표시)
+static func _moss(arena: Arena, M: Dictionary, rng: RandomNumberGenerator, at: Vector3, along: Vector3) -> void:
+	var p := _parent_at(arena, at)
+	for k in 3:
+		var q := at + along * rng.randf_range(-0.9, 0.9)
+		var r := rng.randf_range(0.14, 0.26)
+		var m := _p(p, LowPoly.sphere(r, 7, 4), M.moss, q + Vector3.UP * 0.02)
+		m.scale = Vector3(1.4, 0.32, 1.0)
+		m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 
 ## 벽에 붙인 소품 무리 (1~3개). d: 벽 바깥 방향, along: 벽을 따라

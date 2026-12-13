@@ -52,7 +52,7 @@ static func mesh(name: String, M: Dictionary, band: Material = null) -> Mesh:
 		out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a)
 		var sm := src.surface_get_material(s)
 		var mname := sm.resource_name if sm else "stone"
-		var m: Material = band if (mname == "band" and band) else M.get(mname, M.get("stone"))
+		var m: Material = band if (mname == "band" and band) else M.get(mname, M.get("stone2") if mname == "slate" else M.get("stone"))
 		out.surface_set_material(s, m)
 	_made[key] = out
 	return out
@@ -151,3 +151,8 @@ static func banner(p: Node3D, at: Vector3, d: Vector3, M: Dictionary) -> MeshIns
 ## 가장자리 깃대 (p 의 원점이 바닥)
 static func standard(p: Node3D, M: Dictionary) -> MeshInstance3D:
 	return _put(p, "standard", M, Transform3D.IDENTITY)
+
+
+## 둥근 문장판 (벽면 at, 바깥 d, 크기 sc: 1 = 지름 0.72m)
+static func medallion(p: Node3D, at: Vector3, d: Vector3, M: Dictionary, sc := 1.0) -> MeshInstance3D:
+	return _put(p, "medallion", M, Transform3D(face_basis(d).scaled_local(Vector3.ONE * sc), at))

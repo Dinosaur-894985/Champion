@@ -351,6 +351,15 @@ static func plinth(p: Node3D, center: Vector3, size: Vector3, M: Dictionary) -> 
 					var half: float = fc[2]
 					var span: float = fc[3]
 					_box(p, Vector3(0.36, 0.3, 0.36), M.glow, c0 + d * (half - 0.14) + Vector3.UP * (center.y + 0.05))
+			elif RuinKit.ok(M):
+				# 맹세 제단: 돌 몸통, 청회색 받침, 청동 테, 네 면에 문장판
+				_box(p, size - Vector3(0.08, 0.0, 0.08), M.stone, center)
+				_soft(p, Vector3(size.x + 0.16, 0.22, size.z + 0.16), 0.05, M.slate, c0 + Vector3.UP * (bottom + 0.11))
+				_soft(p, Vector3(size.x + 0.1, 0.12, size.z + 0.1), 0.04, M.brass, c0 + Vector3.UP * (top - 0.06 + LIFT))
+				for fc in _faces(size):
+					var d: Vector3 = fc[0]
+					RuinKit.medallion(p, c0 + d * (float(fc[2]) - 0.04) + Vector3.UP * (center.y + 0.04), d, M, 0.62)
+				_box(p, Vector3(size.x - 0.4, 0.02, size.z - 0.4), M.slate, c0 + Vector3.UP * (top + LIFT * 2.0))
 			else:
 				_box(p, size - Vector3(0.08, 0.0, 0.08), M.stone, center)
 				_box(p, Vector3(size.x + 0.14, 0.2, size.z + 0.14), M.stone2, c0 + Vector3.UP * (bottom + 0.1))
