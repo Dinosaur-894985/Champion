@@ -140,6 +140,8 @@ static func _soft(p: Node3D, size: Vector3, r: float, m: Material, pos: Vector3)
 ## 아래는 층층이 넓어지는 받침(주춧돌), 위는 바깥으로 벌어지는 기둥머리, 놋쇠 띠, 꼭대기 청록 원판.
 ## 충돌은 네모 상자 그대로라 벽 타기·밟기는 같다 (둥근 모서리는 0.15m 안쪽).
 static func _pillar_stone(p: Node3D, center: Vector3, size: Vector3, M: Dictionary) -> void:
+	if RuinKit.ok(M) and RuinKit.pillar(p, center, size, M):   # 블렌더 조각 기둥 (scripts/arena/ruin_kit.gd)
+		return
 	var bottom := center.y - size.y * 0.5
 	var top := center.y + size.y * 0.5
 	var c0 := Vector3(center.x, 0, center.z)

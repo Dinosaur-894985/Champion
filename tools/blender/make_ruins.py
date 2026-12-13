@@ -1,0 +1,449 @@
+"""A 하늘 유적 건축 조각 만들기 (블렌더, 화면 없이). 바깥 자료 없이 이 게임만의 오리지널 모양.
+
+게임 코드로 상자를 쌓던 기둥·건물 장식을 세밀한 조각으로 바꾼다.
+- 기둥: 주춧돌(둥근 쇠시리 층), 1m 기둥몸 조각(세로 홈을 실제로 파고, 돌 이음매를 살짝 깎음, 쌓아 올림),
+  놋쇠 띠, 기둥머리(곡선으로 벌어지는 받침 + 모서리 소용돌이 + 넓은 머리돌 + 꼭대기 청록 원판)
+- 건물: 처마 돌림띠(1m 조각, 이빨 장식), 모서리 엇갈린 귀돌(1m 조각), 아래 굽 돌림띠(1m 조각),
+  아치 창(쐐기돌·이맛돌·창턱·창살), 아치 문(널문·징·손잡이 고리)
+
+좌표: 게임 좌표(Y 위, 단위 m)로 그리고 블렌더 좌표로 바꿔 넣는다. glb 로 내보내면 다시 게임 좌표가 된다.
+건물 조각은 벽면이 z=0, 바깥이 +Z 이다. 기둥 조각은 발자국 2.4m 기준 (게임이 크기에 맞게 늘린다).
+재질 이름(stone, stone2, brass, carve, teal, coral, navy, window, band)은 게임(scripts/arena/ruin_kit.gd)이
+같은 이름의 경기장 재질로 바꿔 칠한다. band 는 건물마다 다른 띠 색.
+무늬 좌표(UV)는 넣지 않는다: 경기장 돌 무늬는 세상 좌표로 입히고, UV 가 없어야 고리마다 한 덩어리로 합쳐진다.
+
+실행 (pip install bpy):
+    python tools/blender/make_ruins.py -- <저장소 루트>
+"""
+import bpy
+import bmesh
+import math
+import os
+import sys
+from mathutils import Vector, Matrix
+
+TAU = math.tau
+W = 2.4          # 기둥 발자국 기준
+HW = W / 2
+
+
+def G(p):
+    """게임 좌표 → 블렌더 좌표"""
+    return Vector((p[0], -p[2], p[1]))
+
+
+class Piece:
+    def __init__(self, name):
+        self.name = name
+        self.bm = bmesh.new()
+        self.mats = []
+        self.cutters = []
+
+    def mi(self, m):
+        if m not in self.mats:
+            self.mats.append(m)
+        return self.mats.index(m)
+
+    def face(self, vs, m, smooth=True):
+        try:
+            f = self.bm.faces.new(vs)
+        except ValueError:
+            return None
+        f.material_index = self.mi(m)
+        f.smooth = smooth
+        return f
+
+    # ---------- 둥근 네모 고리를 이어 붙이기 (기둥·받침의 기본) ----------
+    @staticmethod
+    def rsq(hx, hz, r, n=5, cx=0.0, cz=0.0):
+        r = max(min(r, hx - 1e-3, hz - 1e-3), 1e-3)
+        pts = []
+        for k, (sx, sz) in enumerate(((1, 1), (-1, 1), (-1, -1), (1, -1))):
+            a0 = k * math.pi / 2
+            for i in range(n + 1):
+                a = a0 + (math.pi / 2) * i / n
+                pts.append((cx + sx * (hx - r) + math.cos(a) * r, cz + sz * (hz - r) + math.sin(a) * r))
+        return pts
+
+    def loft(self, loops, m, cap0=True, cap1=True):
+        """loops: [(y, [(x, z), ...]), ...] 아래에서 위로. 같은 점 수."""
+        rings = [[self.bm.verts.new(G((x, y, z))) for (x, z) in pts] for (y, pts) in loops]
+        n = len(rings[0])
+        for a, b in zip(rings, rings[1:]):
+            for i in range(n):
+                j = (i + 1) % n
+                self.face([a[i], a[j], b[j], b[i]], m)
+        if cap0:
+            self.face(list(reversed(rings[0])), m)
+        if cap1:
+            self.face(rings[-1], m)
+
+    def rbox(self, hx, hz, y0, h, rv, rh, m, steps=3, n=5, cx=0.0, cz=0.0):
+        """모서리 반지름 rv(세로 모서리), rh(위아래 모서리)인 둥근 상자"""
+        loops = []
+        rh = min(rh, h / 2 - 1e-4)
+        if rh <= 1e-4:
+            loops = [(y0, self.rsq(hx, hz, rv, n, cx, cz)), (y0 + h, self.rsq(hx, hz, rv, n, cx, cz))]
+        else:
+            for i in range(steps + 1):
+                a = (math.pi / 2) * i / steps
+                ins = rh * (1 - math.sin(a))
+                loops.append((y0 + rh * (1 - math.cos(a)), self.rsq(hx - ins, hz - ins, rv - ins, n, cx, cz)))
+            for i in range(steps + 1):
+                a = (math.pi / 2) * (1 - i / steps)
+                ins = rh * (1 - math.sin(a))
+                loops.append((y0 + h - rh * (1 - math.cos(a)), self.rsq(hx - ins, hz - ins, rv - ins, n, cx, cz)))
+        self.loft(loops, m)
+
+    def box(self, x0, x1, y0, y1, z0, z1, m, bevel=0.0):
+        """축에 나란한 상자 (bevel: 모서리 깎기, 둥근 상자로)"""
+        hx, hz = (x1 - x0) / 2, (z1 - z0) / 2
+        if bevel > 0:
+            self.rbox(hx, hz, y0, y1 - y0, bevel, bevel, m, steps=2, n=2, cx=(x0 + x1) / 2, cz=(z0 + z1) / 2)
+        else:
+            self.rbox(hx, hz, y0, y1 - y0, 0.0, 0.0, m, n=1, cx=(x0 + x1) / 2, cz=(z0 + z1) / 2)
+
+    def prism(self, prof, x0, x1, m, smooth=False):
+        """x 를 따라 민 단면. prof: [(z, y), ...] 닫힌 다각형 (반시계, 바깥에서 볼 때)"""
+        a = [self.bm.verts.new(G((x0, y, z))) for (z, y) in prof]
+        b = [self.bm.verts.new(G((x1, y, z))) for (z, y) in prof]
+        n = len(prof)
+        for i in range(n):
+            j = (i + 1) % n
+            self.face([a[i], a[j], b[j], b[i]], m, smooth)
+        self.face(list(reversed(a)), m, False)
+        self.face(b, m, False)
+
+    def wedge(self, r0, r1, a0, a1, z0, z1, m, cy=0.0, seg=2, gap=0.012):
+        """아치 쐐기돌: 반지름 r0~r1, 각도 a0~a1 (0 = 오른쪽, 위로 돈다), 앞뒤 z0~z1"""
+        a0 += gap / r1
+        a1 -= gap / r1
+        rings = []
+        for z in (z0, z1):
+            ring = []
+            for i in range(seg + 1):
+                a = a0 + (a1 - a0) * i / seg
+                ring.append(self.bm.verts.new(G((math.cos(a) * r0, cy + math.sin(a) * r0, z))))
+            for i in range(seg, -1, -1):
+                a = a0 + (a1 - a0) * i / seg
+                ring.append(self.bm.verts.new(G((math.cos(a) * r1, cy + math.sin(a) * r1, z))))
+            rings.append(ring)
+        n = len(rings[0])
+        for i in range(n):
+            j = (i + 1) % n
+            self.face([rings[0][i], rings[0][j], rings[1][j], rings[1][i]], m, False)
+        self.face(list(reversed(rings[0])), m, False)
+        self.face(rings[1], m, False)
+
+    def tube(self, path, r, m, seg=8):
+        """path 를 따라가는 관 (소용돌이 장식)"""
+        rings = []
+        for i, p in enumerate(path):
+            t = (path[min(i + 1, len(path) - 1)] - path[max(i - 1, 0)]).normalized()
+            up = Vector((0, 1, 0)) if abs(t.y) < 0.9 else Vector((1, 0, 0))
+            e1 = t.cross(up).normalized()
+            e2 = t.cross(e1).normalized()
+            rr = r[i] if isinstance(r, (list, tuple)) else r
+            rings.append([self.bm.verts.new(G(p + (e1 * math.cos(TAU * k / seg) + e2 * math.sin(TAU * k / seg)) * rr)) for k in range(seg)])
+        for a, b in zip(rings, rings[1:]):
+            for k in range(seg):
+                j = (k + 1) % seg
+                self.face([a[k], a[j], b[j], b[k]], m)
+        self.face(list(reversed(rings[0])), m)
+        self.face(rings[-1], m)
+
+    def cyl_x(self, x0, x1, y, z, r, m, seg=10):
+        """x 를 따라 누운 원통 (구슬 띠)"""
+        prof = [(z + math.cos(TAU * k / seg) * r, y + math.sin(TAU * k / seg) * r) for k in range(seg)]
+        self.prism(prof, x0, x1, m, smooth=True)
+
+    def cut(self, ob):
+        self.cutters.append(ob)
+
+    def finish(self):
+        bm = self.bm
+        bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=1e-5)
+        bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+        me = bpy.data.meshes.new(self.name)
+        bm.to_mesh(me)
+        bm.free()
+        for mname in self.mats:
+            me.materials.append(bpy.data.materials.get(mname) or bpy.data.materials.new(mname))
+        ob = bpy.data.objects.new(self.name, me)
+        bpy.context.scene.collection.objects.link(ob)
+        bpy.context.view_layer.objects.active = ob
+        for c in self.cutters:
+            mod = ob.modifiers.new("cut", 'BOOLEAN')
+            mod.operation = 'DIFFERENCE'
+            mod.solver = 'EXACT'
+            mod.object = c
+            bpy.ops.object.modifier_apply(modifier=mod.name)
+            bpy.data.objects.remove(c)
+        me = ob.data
+        me.set_sharp_from_angle(angle=math.radians(38))
+        tris = sum(len(p.vertices) - 2 for p in me.polygons)
+        print("piece", self.name, "tris", tris)
+        return ob
+
+
+def cutter_cyl(x, z, y0, y1, r, seg=12):
+    """세로 원기둥 깎개 (게임 좌표)"""
+    bm = bmesh.new()
+    rings = []
+    for y in (y0, y1):
+        rings.append([bm.verts.new(G((x + math.cos(TAU * k / seg) * r, y, z + math.sin(TAU * k / seg) * r))) for k in range(seg)])
+    for k in range(seg):
+        j = (k + 1) % seg
+        bm.faces.new([rings[0][k], rings[0][j], rings[1][j], rings[1][k]])
+    bm.faces.new(list(reversed(rings[0])))
+    bm.faces.new(rings[1])
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    me = bpy.data.meshes.new("cutter")
+    bm.to_mesh(me)
+    bm.free()
+    ob = bpy.data.objects.new("cutter", me)
+    bpy.context.scene.collection.objects.link(ob)
+    return ob
+
+
+def ease(t):
+    return 1 - math.cos(t * math.pi / 2)
+
+
+# ================================================================ 기둥
+
+RV = 0.55        # 기둥몸 세로 모서리 반지름
+
+
+def col_base():
+    p = Piece("col_base")
+    p.rbox(HW + 0.32, HW + 0.32, 0.0, 0.3, RV + 0.3, 0.05, "stone2", steps=2)
+    # 둥글게 부푼 쇠시리 (torus 처럼)
+    loops = []
+    for i in range(9):
+        a = math.pi * i / 8
+        bulge = math.sin(a) * 0.1
+        loops.append((0.3 + 0.24 * (1 - math.cos(a)) / 2, Piece.rsq(HW + 0.12 + bulge, HW + 0.12 + bulge, RV + 0.12 + bulge, 6)))
+    p.loft(loops, "stone")
+    # 오목한 목 + 작은 구슬 + 놋쇠 띠
+    loops = []
+    for i in range(6):
+        t = i / 5
+        ins = math.sin(t * math.pi) * 0.05
+        loops.append((0.54 + 0.12 * t, Piece.rsq(HW + 0.07 - ins, HW + 0.07 - ins, RV + 0.07 - ins, 6)))
+    p.loft(loops, "stone2")
+    p.rbox(HW + 0.06, HW + 0.06, 0.66, 0.1, RV + 0.06, 0.03, "brass", steps=2, n=6)
+    return p.finish()
+
+
+def col_shaft():
+    """1m 기둥몸 조각 (쌓아 올림). 위아래 모서리를 살짝 깎아 돌 이음매가 보인다. 면마다 세로 홈 셋."""
+    p = Piece("col_shaft")
+    p.rbox(HW - 0.04, HW - 0.04, 0.0, 1.0, RV, 0.035, "stone", steps=2, n=7)
+    flat = HW - 0.04 - RV
+    for f in range(4):
+        d = Vector((math.cos(f * math.pi / 2), 0, math.sin(f * math.pi / 2)))
+        along = Vector((-d.z, 0, d.x))
+        for k in (-1, 0, 1):
+            c = d * (HW - 0.04 + 0.04) + along * (k * flat * 0.62)
+            p.cut(cutter_cyl(c.x, c.z, -0.05, 1.05, 0.11, seg=12))
+    return p.finish()
+
+
+def col_band():
+    p = Piece("col_band")
+    loops = []
+    for i in range(7):
+        a = math.pi * i / 6
+        out = math.sin(a) * 0.035
+        loops.append((0.09 * (1 - math.cos(a)), Piece.rsq(HW + 0.0 + out, HW + 0.0 + out, RV + out, 7)))
+    p.loft(loops, "brass")
+    return p
+
+
+def col_cap():
+    """기둥머리 (높이 1.1, 윗면 = 기둥 꼭대기)"""
+    p = Piece("col_cap")
+    # 목 구슬 (놋쇠)
+    loops = []
+    for i in range(7):
+        a = math.pi * i / 6
+        out = math.sin(a) * 0.05
+        loops.append((0.08 * (1 - math.cos(a)), Piece.rsq(HW - 0.02 + out, HW - 0.02 + out, RV + out, 7)))
+    p.loft(loops, "brass")
+    # 목: 짧은 띠
+    p.rbox(HW - 0.03, HW - 0.03, 0.16, 0.12, RV, 0.02, "stone", steps=1, n=7)
+    # 곡선으로 벌어지는 받침 (에키누스)
+    loops = []
+    for i in range(9):
+        t = i / 8
+        grow = ease(t) * 0.36
+        loops.append((0.28 + 0.36 * t, Piece.rsq(HW - 0.02 + grow, HW - 0.02 + grow, RV + grow * 0.5, 7)))
+    p.loft(loops, "stone2")
+    # 넓은 머리돌 (아바쿠스): 두 층, 사이 놋쇠 선
+    p.rbox(HW + 0.4, HW + 0.4, 0.64, 0.16, RV * 0.5 + 0.3, 0.04, "stone", steps=2)
+    p.rbox(HW + 0.42, HW + 0.42, 0.8, 0.04, RV * 0.5 + 0.32, 0.0, "brass", n=5)
+    p.rbox(HW + 0.44, HW + 0.44, 0.84, 0.26, RV * 0.5 + 0.34, 0.06, "stone", steps=2)
+    # 모서리 소용돌이 (머리돌 밑, 바깥 대각선을 본다)
+    for sx, sz in ((1, 1), (-1, 1), (-1, -1), (1, -1)):
+        diag = Vector((sx, 0, sz)).normalized()
+        side = Vector((-diag.z, 0, diag.x))
+        base = Vector((sx * (HW + 0.1), 0.56, sz * (HW + 0.1)))
+        for s in (-1, 1):
+            path = []
+            n = 14
+            for i in range(n + 1):
+                t = i / n
+                a = t * TAU * 1.15
+                rr = 0.13 * (1 - 0.75 * t)
+                path.append(base + side * (s * (0.16 + math.cos(a) * rr * -1)) + Vector((0, math.sin(a) * rr, 0)) + diag * 0.02)
+            p.tube(path, [0.032 * (1 - 0.5 * i / n) for i in range(n + 1)], "brass", seg=5)
+    # 꼭대기: 청록 원판 + 놋쇠 테 (밟는 면 위에 아주 얇게)
+    disc = []
+    for r, y, m in ((0.66, 1.1 + 0.012, "brass"), (0.6, 1.1 + 0.024, "teal")):
+        pts = [(math.cos(TAU * k / 32) * r, math.sin(TAU * k / 32) * r) for k in range(32)]
+        p.loft([(y - 0.012, pts), (y, pts)], m)
+    return p.finish()
+
+
+# ================================================================ 건물
+
+def cornice():
+    """처마 돌림띠 1m (x -0.5~0.5). 윗면 y=0, 벽면 z=0, 바깥 +Z."""
+    p = Piece("cornice")
+    # 머리 판 + 오지 곡선 (stone)
+    prof = [(-0.02, 0.0), (0.2, 0.0), (0.2, -0.07)]
+    for i in range(1, 9):
+        t = i / 8
+        z = 0.2 - 0.1 * t
+        y = -0.07 - 0.13 * (0.5 - 0.5 * math.cos(t * math.pi))
+        prof.append((z + math.sin(t * math.pi) * 0.025, y))
+    prof += [(-0.02, -0.2)]
+    p.prism(list(reversed(prof)), -0.5, 0.5, "stone", smooth=True)
+    # 이빨 장식 (stone2)
+    for k in range(4):
+        x = -0.5 + 0.125 + k * 0.25
+        p.box(x - 0.06, x + 0.06, -0.33, -0.2, -0.02, 0.13, "stone2")
+    # 띠 (band 색) + 구슬 (brass)
+    p.box(-0.5, 0.5, -0.56, -0.2, -0.02, 0.08, "band")
+    p.cyl_x(-0.5, 0.5, -0.57, 0.08, 0.03, "brass", seg=8)
+    return p.finish()
+
+
+def base_mold():
+    """굽 돌림띠 1m. 바닥 y=0."""
+    p = Piece("base_mold")
+    p.box(-0.5, 0.5, 0.0, 0.42, -0.02, 0.1, "stone2")
+    prof = [(-0.02, 0.42), (0.1, 0.42)]
+    for i in range(1, 7):
+        a = math.pi / 2 * i / 6
+        prof.append((0.1 - (1 - math.cos(a)) * 0.07 + 0.0, 0.42 + math.sin(a) * 0.07))
+    prof.append((-0.02, 0.49))
+    p.prism(prof, -0.5, 0.5, "stone2", smooth=True)
+    p.cyl_x(-0.5, 0.5, 0.06, 0.1, 0.05, "stone", seg=8)
+    return p.finish()
+
+
+def quoin():
+    """모서리 귀돌 1m 조각: 모서리가 원점, 건물 안쪽은 -X, -Z. 0.5m 돌 두 개가 엇갈린다."""
+    p = Piece("quoin")
+    out = 0.06
+    p.box(-0.72, out, 0.02, 0.48, -0.36, out, "stone2", bevel=0.035)
+    p.box(-0.36, out, 0.52, 0.98, -0.72, out, "stone2", bevel=0.035)
+    return p.finish()
+
+
+def arch_frame(p, w, jamb, depth, key_m="coral"):
+    """아치 틀: 양 기둥(jamb), 반원 쐐기돌, 이맛돌. 구멍 아래 y=0, 벽면 z=0"""
+    r0 = w / 2
+    r1 = r0 + 0.16
+    for s in (-1, 1):
+        p.box(s * r0 if s > 0 else -r1, r1 if s > 0 else -r0, 0.0, jamb, -0.02, depth, "stone2", bevel=0.02)
+        # 기둥 머리 작은 받침
+        p.box(s * r0 - (0.03 if s > 0 else 0.16), s * r0 + (0.16 if s > 0 else 0.03), jamb - 0.06, jamb + 0.04, -0.02, depth + 0.03, "stone", bevel=0.01)
+    n = 7
+    for i in range(n):
+        a0 = math.pi * i / n
+        a1 = math.pi * (i + 1) / n
+        if i == n // 2:
+            p.wedge(r0 - 0.02, r1 + 0.1, a0, a1, -0.02, depth + 0.04, key_m, cy=jamb, seg=2)
+        else:
+            p.wedge(r0, r1, a0, a1, -0.02, depth, "stone2", cy=jamb, seg=2)
+
+
+def opening(p, w, jamb, z, m):
+    """아치 모양 판 (유리·문짝), 앞면 z"""
+    r = w / 2
+    pts = [(r, 0.0)]
+    for i in range(13):
+        a = math.pi * i / 12
+        pts.append((math.cos(a) * r, jamb + math.sin(a) * r))
+    pts.append((-r, 0.0))
+    a = [p.bm.verts.new(G((x, y, z - 0.012))) for (x, y) in pts]
+    b = [p.bm.verts.new(G((x, y, z))) for (x, y) in pts]
+    n = len(pts)
+    for i in range(n):
+        j = (i + 1) % n
+        p.face([a[i], b[i], b[j], a[j]], m, False)
+    p.face(list(reversed(b)), m, False)
+    p.face(a, m, False)
+
+
+def window():
+    """아치 창: 폭 0.9, 구멍 아래 y=0"""
+    p = Piece("window")
+    w, jamb = 0.9, 0.7
+    opening(p, w, jamb, 0.014, "window")
+    # 창살 (navy)
+    p.box(-0.025, 0.025, 0.0, jamb + w / 2 - 0.01, 0.0, 0.035, "navy")
+    p.box(-w / 2 + 0.01, w / 2 - 0.01, jamb - 0.025, jamb + 0.025, 0.0, 0.035, "navy")
+    arch_frame(p, w, jamb, 0.09)
+    # 창턱 + 받침 둘
+    p.box(-w / 2 - 0.24, w / 2 + 0.24, -0.1, 0.0, -0.02, 0.16, "stone", bevel=0.02)
+    for s in (-1, 1):
+        p.box(s * (w / 2 + 0.05) - 0.07, s * (w / 2 + 0.05) + 0.07, -0.26, -0.1, -0.02, 0.1, "stone2", bevel=0.015)
+    return p.finish()
+
+
+def door():
+    """아치 문: 폭 1.1, 바닥 y=0"""
+    p = Piece("door")
+    w, jamb = 1.1, 1.3
+    # 널문 (navy): 세로 널 다섯 장, 사이 홈
+    r = w / 2
+    opening(p, w, jamb, 0.016, "wood")
+    for k in range(1, 5):
+        x = -r + w * k / 5
+        p.box(x - 0.012, x + 0.012, 0.0, jamb + math.sqrt(max(r * r - x * x, 0)) - 0.02, 0.0, 0.022, "wood_dark")
+    # 가로 쇠띠 + 징 + 손잡이 고리 (brass)
+    for y in (0.35, 1.05):
+        p.box(-r + 0.01, r - 0.01, y - 0.035, y + 0.035, 0.0, 0.035, "brass")
+        for k in range(5):
+            x = -r + w * (k + 0.5) / 5
+            p.box(x - 0.025, x + 0.025, y - 0.025, y + 0.025, 0.0, 0.05, "brass", bevel=0.01)
+    ring = [Vector((0.28 + math.cos(TAU * i / 16) * 0.07, 0.75 + math.sin(TAU * i / 16) * 0.07, 0.05)) for i in range(17)]
+    p.tube(ring, 0.012, "brass", seg=5)
+    arch_frame(p, w, jamb, 0.11)
+    # 문턱 돌
+    p.box(-r - 0.25, r + 0.25, 0.0, 0.08, -0.02, 0.3, "stone", bevel=0.02)
+    return p.finish()
+
+
+def main():
+    argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+    root = argv[0] if argv else os.getcwd()
+    out_dir = os.path.join(root, "assets", "arena")
+    os.makedirs(out_dir, exist_ok=True)
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    obs = [col_base(), col_shaft(), col_band().finish(), col_cap(), cornice(), base_mold(), quoin(), window(), door()]
+    bpy.ops.object.select_all(action='DESELECT')
+    for ob in obs:
+        ob.select_set(True)
+    path = os.path.join(out_dir, "sky_ruins.glb")
+    bpy.ops.export_scene.gltf(filepath=path, export_format='GLB', use_selection=True, export_materials='EXPORT',
+                              export_image_format='NONE', export_yup=True, export_apply=True, export_normals=True,
+                              export_texcoords=False, export_animations=False)
+    print("wrote", path)
+
+
+main()

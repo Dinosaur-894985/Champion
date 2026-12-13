@@ -1,0 +1,141 @@
+class_name RuinKit
+extends RefCounted
+## A 하늘 유적의 블렌더 건축 조각 (assets/arena/sky_ruins.glb, tools/blender/make_ruins.py).
+## 상자를 쌓던 기둥·건물 장식을 세밀한 조각(곡선 받침, 실제로 판 세로 홈, 소용돌이, 처마 이빨 장식,
+## 엇갈린 귀돌, 아치 창·문)으로 바꾼다. 충돌은 예전 상자 그대로라 밟기·벽 타기·판정은 같다.
+## 조각에는 무늬 좌표(UV)가 없어 고리마다 재질별로 한 덩어리로 합쳐진다 (LowPoly.merge_static).
+
+const PATH := "res://assets/arena/sky_ruins.glb"
+const W := 2.4            # 기둥 조각의 발자국 기준
+const BASE_H := 0.76      # 주춧돌 높이
+const CAP_H := 1.1        # 기둥머리 높이 (윗면 = 기둥 꼭대기)
+const LIFT := 0.025       # 밟는 면을 살짝 올림 (Arena.LIFT_TOP 과 같음)
+const CORNICE_H := 0.6    # 처마 돌림띠가 덮는 높이
+const BASE_MOLD_H := 0.5
+const DOOR_OFF := 0.0     # 문 자리 (경기장 가운데를 보는 면의 가운데)
+
+static var _src := {}     # 조각 이름 -> 원본 메시
+static var _made := {}    # [이름, 재질들] -> 경기장 재질을 입힌 메시
+
+
+## 이 경기장 재질로 쓸 수 있나 (A 하늘의 흰 돌 모양에만)
+static func ok(M: Dictionary) -> bool:
+	if str(M.get("deco", "a")) != "a" or str(M.get("theme", "sky")) in ["garden", "snow"]:
+		return false
+	return not _source().is_empty()
+
+
+static func _source() -> Dictionary:
+	if _src.is_empty() and ResourceLoader.exists(PATH):
+		var inst := (load(PATH) as PackedScene).instantiate()
+		for mi in inst.find_children("*", "MeshInstance3D", true, false):
+			_src[str(mi.name)] = (mi as MeshInstance3D).mesh
+		inst.free()
+	return _src
+
+
+## 재질 이름대로 경기장 재질을 입힌 메시 (band: 건물마다 다른 띠 색)
+static func mesh(name: String, M: Dictionary, band: Material = null) -> Mesh:
+	var key := "%s|%d|%d" % [name, M.get("stone").get_instance_id(), band.get_instance_id() if band else 0]
+	if _made.has(key):
+		return _made[key]
+	var src: Mesh = _source().get(name)
+	var out := ArrayMesh.new()
+	for s in src.get_surface_count():
+		var arr := src.surface_get_arrays(s)
+		# 합치기(merge_static)는 꼭짓점·법선·순서만 쓴다: 나머지(접선 등)는 뺀다
+		var a := []
+		a.resize(Mesh.ARRAY_MAX)
+		a[Mesh.ARRAY_VERTEX] = arr[Mesh.ARRAY_VERTEX]
+		a[Mesh.ARRAY_NORMAL] = arr[Mesh.ARRAY_NORMAL]
+		a[Mesh.ARRAY_INDEX] = arr[Mesh.ARRAY_INDEX]
+		out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a)
+		var sm := src.surface_get_material(s)
+		var mname := sm.resource_name if sm else "stone"
+		var m: Material = band if (mname == "band" and band) else M.get(mname, M.get("stone"))
+		out.surface_set_material(s, m)
+	_made[key] = out
+	return out
+
+
+static func _put(p: Node3D, name: String, M: Dictionary, xf: Transform3D, band: Material = null) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	mi.mesh = mesh(name, M, band)
+	mi.transform = xf
+	p.add_child(mi)
+	return mi
+
+
+## 바깥 방향 d 를 보는 면에 놓는 틀 (조각의 +Z 가 d, +X 가 면을 따라)
+static func face_basis(d: Vector3) -> Basis:
+	return Basis(Vector3.UP.cross(d), Vector3.UP, d)
+
+
+# ---------------- 기둥 ----------------
+
+## 흰 돌 기둥: 주춧돌, 1m 기둥몸 조각을 쌓고, 놋쇠 띠, 기둥머리. 높이가 너무 낮으면 false (예전 모양으로)
+static func pillar(p: Node3D, center: Vector3, size: Vector3, M: Dictionary) -> bool:
+	var bottom := center.y - size.y * 0.5
+	var top := center.y + size.y * 0.5
+	var shaft := size.y - BASE_H - CAP_H + 0.04
+	if shaft < 0.6:
+		return false
+	var c0 := Vector3(center.x, 0, center.z)
+	var sc := Vector3(size.x / W, 1.0, size.z / W)
+	_put(p, "col_base", M, Transform3D(Basis.from_scale(sc), c0 + Vector3.UP * bottom))
+	var n := maxi(1, roundi(shaft))
+	var th := shaft / n
+	for k in n:
+		_put(p, "col_shaft", M, Transform3D(Basis.from_scale(Vector3(sc.x, th, sc.z)), c0 + Vector3.UP * (bottom + BASE_H - 0.02 + k * th)))
+	var band_y := bottom + size.y * 0.4
+	if band_y > bottom + BASE_H + 0.2 and band_y < top - CAP_H - 0.3:
+		_put(p, "col_band", M, Transform3D(Basis.from_scale(sc), c0 + Vector3.UP * band_y))
+	_put(p, "col_cap", M, Transform3D(Basis.from_scale(sc), c0 + Vector3.UP * (top - CAP_H + LIFT)))
+	return true
+
+
+# ---------------- 건물 ----------------
+
+## 건물 둘레 장식: 위 처마 돌림띠(band 색), 아래 굽 돌림띠, 네 모서리 엇갈린 귀돌.
+##   base_on: 아래 굽을 둘지 (위에 얹힌 탑은 지붕 위라 굽이 필요 없다)
+static func trim(p: Node3D, center: Vector3, size: Vector3, M: Dictionary, band: Material, base_on := true) -> void:
+	var bottom := center.y - size.y * 0.5
+	var top := center.y + size.y * 0.5
+	var c0 := Vector3(center.x, 0, center.z)
+	for f in 4:
+		var d := Vector3(cos(f * PI * 0.5), 0, sin(f * PI * 0.5)).snapped(Vector3.ONE * 0.001)
+		var half := size.x * 0.5 if f % 2 == 0 else size.z * 0.5
+		var length := size.z if f % 2 == 0 else size.x
+		var b := face_basis(d)
+		_edge(p, "cornice", M, b, c0 + d * half + Vector3.UP * (top + LIFT), length + 0.4, band)
+		if base_on:
+			_edge(p, "base_mold", M, b, c0 + d * half + Vector3.UP * bottom, length + 0.2)
+	# 귀돌: 굽 위에서 처마 밑까지
+	var y0 := bottom + (BASE_MOLD_H - 0.05 if base_on else 0.0)
+	var y1 := top - CORNICE_H + 0.05
+	var rows := maxi(1, roundi(y1 - y0))
+	var rh := (y1 - y0) / rows
+	for corner in 4:
+		var th := corner * PI * 0.5
+		var cb := Basis(Vector3.UP, th)
+		var o := cb * Vector3(size.x * 0.5, 0, size.z * 0.5) if corner % 2 == 0 else cb * Vector3(size.z * 0.5, 0, size.x * 0.5)
+		for k in rows:
+			_put(p, "quoin", M, Transform3D(cb.scaled_local(Vector3(1, rh, 1)), c0 + o + Vector3.UP * (y0 + k * rh)))
+
+
+## 1m 조각을 한 변을 따라 늘어놓는다 (끝이 남지 않게 조금씩 늘림). b: 면 틀, at: 변 가운데
+static func _edge(p: Node3D, name: String, M: Dictionary, b: Basis, at: Vector3, length: float, band: Material = null) -> void:
+	var n := maxi(1, ceili(length - 0.05))
+	var w := length / n
+	for k in n:
+		var x := -length * 0.5 + (k + 0.5) * w
+		_put(p, name, M, Transform3D(b.scaled_local(Vector3(w, 1, 1)), at + b.x * x), band)
+
+
+## 아치 창 (구멍 아래 y = 바닥 높이). at: 벽면 위 점
+static func window(p: Node3D, at: Vector3, d: Vector3, M: Dictionary) -> void:
+	_put(p, "window", M, Transform3D(face_basis(d), at))
+
+
+static func door(p: Node3D, at: Vector3, d: Vector3, M: Dictionary) -> void:
+	_put(p, "door", M, Transform3D(face_basis(d), at))

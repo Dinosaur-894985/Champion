@@ -124,7 +124,8 @@ static func _door_point(arena: Arena, b: Dictionary, size: Vector3) -> Vector3:
 	var f := Arena._face_in(b.c, size)
 	var face: Vector3 = f.dir
 	var along := Vector3.BACK if face.x != 0.0 else Vector3.RIGHT
-	return Vector3(b.c.x, 0, b.c.y) + face * float(f.half) - along * 1.3
+	var off := -RuinKit.DOOR_OFF if RuinKit.ok(arena._mats) else 1.3   # 블렌더 조각 집은 문이 가운데
+	return Vector3(b.c.x, 0, b.c.y) + face * float(f.half) - along * off
 
 
 # ---------------- 소품 ----------------

@@ -1202,6 +1202,9 @@ func _holds(center: Vector3, size: Vector3, from_y: float, rows: int) -> void:
 
 
 func _style_house(center: Vector3, size: Vector3, b: Dictionary) -> void:
+	if RuinKit.ok(_mats):
+		_kit_house(center, size, b)
+		return
 	ArenaDeco._soft(_cur, size, 0.32, _mats.stone, center)   # 모서리를 둥글게 (사각 상자처럼 안 보이게)
 	var bottom := center.y - size.y * 0.5
 	var top := center.y + size.y * 0.5
@@ -1241,6 +1244,9 @@ func _style_tower(center: Vector3, size: Vector3) -> void:
 
 
 func _style_gallery(center: Vector3, size: Vector3) -> void:
+	if RuinKit.ok(_mats):
+		_kit_gallery(center, size)
+		return
 	ArenaDeco._soft(_cur, size, 0.32, _mats.stone, center)   # 모서리를 둥글게 (사각 상자처럼 안 보이게)
 	var top := center.y + size.y * 0.5
 	ArenaDeco._soft(_cur, Vector3(size.x + 0.08, 0.3, size.z + 0.08), 0.36, _mats.navy, Vector3(center.x, top - 0.15 + LIFT_TOP, center.z))
@@ -1258,6 +1264,9 @@ func _style_gallery(center: Vector3, size: Vector3) -> void:
 
 
 func _style_terrace(center: Vector3, size: Vector3) -> void:
+	if RuinKit.ok(_mats):
+		_kit_terrace(center, size)
+		return
 	ArenaDeco._soft(_cur, size, 0.32, _mats.stone, center)   # 모서리를 둥글게 (사각 상자처럼 안 보이게)
 	var top := center.y + size.y * 0.5
 	ArenaDeco._soft(_cur, Vector3(size.x + 0.1, 0.3, size.z + 0.1), 0.37, _mats.coral, Vector3(center.x, top - 0.15 + LIFT_TOP, center.z))
@@ -1292,6 +1301,58 @@ func _style_bridge(center: Vector3, size: Vector3) -> void:
 		var banner := _part(LowPoly.box(_axis(lx, Vector3(1.2, 1.6, 0.04))), m, c0 + long_ax * (k * 2.4) + Vector3.UP * (bottom - 0.9))
 		banner.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		_part(LowPoly.prism(Vector3(1.2, 0.4, 0.04)), m, c0 + long_ax * (k * 2.4) + Vector3.UP * (bottom - 1.9), Vector3(0, 0 if lx else 90, 180))
+
+
+# ---------------- A 하늘 유적: 블렌더 건축 조각 (scripts/arena/ruin_kit.gd) ----------------
+
+## 집: 각진 벽 + 처마 돌림띠(청록) + 굽 + 귀돌, 가운데를 보는 면에 아치 문 하나와 아치 창 둘
+func _kit_house(center: Vector3, size: Vector3, b: Dictionary) -> void:
+	_part(LowPoly.box(size - Vector3(0.02, 0, 0.02)), _mats.stone, center)
+	var bottom := center.y - size.y * 0.5
+	var top := center.y + size.y * 0.5
+	RuinKit.trim(_cur, center, size, _mats, _mats.teal, bottom < 0.05)
+	_part(LowPoly.box(Vector3(size.x - 1.2, 0.02, size.z - 1.2)), _mats.stone2, Vector3(center.x, top + 0.01 + LIFT_TOP * 2.0, center.z))
+	var f := _face_in(b.c, size)
+	var face: Vector3 = f.dir
+	var along := RuinKit.face_basis(face).x
+	var fp: Vector3 = Vector3(center.x, 0, center.z) + face * float(f.half)
+	var face_len := size.z if face.x != 0.0 else size.x
+	RuinKit.door(_cur, fp + along * RuinKit.DOOR_OFF + Vector3.UP * bottom, face, _mats)
+	var wx := minf(2.4, face_len * 0.5 - 1.55)
+	var wy := maxf(bottom + 0.9, top - RuinKit.CORNICE_H - 1.55)
+	if wx > 1.3:
+		for s in [-1.0, 1.0]:
+			RuinKit.window(_cur, fp + along * (s * wx) + Vector3.UP * wy, face, _mats)
+	# 뒤쪽 면에도 창 하나 (벽 타며 보이는 면이 밋밋하지 않게)
+	RuinKit.window(_cur, Vector3(center.x, 0, center.z) - face * float(f.half) + Vector3.UP * wy, -face, _mats)
+	_holds(center, size, bottom + 0.6, int(size.y) - 1)
+
+
+## 회랑: 처마(남색) + 굽 + 귀돌, 가운데를 보는 면에 아치 창이 줄지어
+func _kit_gallery(center: Vector3, size: Vector3) -> void:
+	_part(LowPoly.box(size - Vector3(0.02, 0, 0.02)), _mats.stone, center)
+	RuinKit.trim(_cur, center, size, _mats, _mats.navy)
+	var f := _face_in(Vector2(center.x, center.z), size)
+	var face: Vector3 = f.dir
+	var along := RuinKit.face_basis(face).x
+	var fp: Vector3 = Vector3(center.x, 0, center.z) + face * float(f.half)
+	for k in range(-2, 3):
+		RuinKit.window(_cur, fp + along * (k * 2.4) + Vector3.UP * 0.75, face, _mats)
+	_holds(center, size, 0.6, 2)
+
+
+## 테라스: 처마(산호색) + 굽 + 귀돌, 앞면에 낮은 아치 창 셋
+func _kit_terrace(center: Vector3, size: Vector3) -> void:
+	_part(LowPoly.box(size - Vector3(0.02, 0, 0.02)), _mats.stone, center)
+	var top := center.y + size.y * 0.5
+	RuinKit.trim(_cur, center, size, _mats, _mats.coral)
+	_part(LowPoly.box(Vector3(size.x - 1.0, 0.02, size.z - 1.0)), _mats.sand, Vector3(center.x, top + 0.01 + LIFT_TOP * 2.0, center.z))
+	var f := _face_in(Vector2(center.x, center.z), size)
+	var face: Vector3 = f.dir
+	var along := RuinKit.face_basis(face).x
+	var fp: Vector3 = Vector3(center.x, 0, center.z) + face * float(f.half)
+	for k in range(-1, 2):
+		RuinKit.window(_cur, fp + along * (k * 3.0) + Vector3.UP * 0.6, face, _mats)
 
 
 func _style_runwall(center: Vector3, size: Vector3) -> void:
