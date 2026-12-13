@@ -86,7 +86,14 @@ static func pillar(p: Node3D, center: Vector3, size: Vector3, M: Dictionary) -> 
 	var n := maxi(1, roundi(shaft))
 	var th := shaft / n
 	for k in n:
-		_put(p, "col_shaft", M, Transform3D(Basis.from_scale(Vector3(sc.x, th, sc.z)), c0 + Vector3.UP * (bottom + BASE_H - 0.02 + k * th)))
+		# 아래 두 조각은 청회색 돌 (짙은 밑동 + 밝은 몸통: 멀리서도 기둥 모양이 또렷하다)
+		var piece := "col_shaft_dark" if k < 2 and n >= 4 else "col_shaft"
+		_put(p, piece, M, Transform3D(Basis.from_scale(Vector3(sc.x, th, sc.z)), c0 + Vector3.UP * (bottom + BASE_H - 0.02 + k * th)))
+	# 경기장 가운데를 보는 면에 문장판 (기둥 2/3 높이)
+	if n >= 4:
+		var fd := Vector3(-signf(center.x), 0, 0) if absf(center.x) >= absf(center.z) else Vector3(0, 0, -signf(center.z))
+		var half := (size.x if fd.x != 0.0 else size.z) * 0.5 - 0.04 * (sc.x if fd.x != 0.0 else sc.z)
+		medallion(p, c0 + fd * (half + 0.01) + Vector3.UP * (bottom + BASE_H + shaft * 0.66), fd, M, 0.9)
 	var band_y := bottom + size.y * 0.4
 	if band_y > bottom + BASE_H + 0.2 and band_y < top - CAP_H - 0.3:
 		_put(p, "col_band", M, Transform3D(Basis.from_scale(sc), c0 + Vector3.UP * band_y))
@@ -156,3 +163,31 @@ static func standard(p: Node3D, M: Dictionary) -> MeshInstance3D:
 ## 둥근 문장판 (벽면 at, 바깥 d, 크기 sc: 1 = 지름 0.72m)
 static func medallion(p: Node3D, at: Vector3, d: Vector3, M: Dictionary, sc := 1.0) -> MeshInstance3D:
 	return _put(p, "medallion", M, Transform3D(face_basis(d).scaled_local(Vector3.ONE * sc), at))
+
+
+## 벽 기둥: 굽 위(at = 벽면 위 아래쪽 점)에서 height 만큼 1m 조각을 쌓고 머리를 얹는다
+static func pilaster(p: Node3D, at: Vector3, d: Vector3, height: float, M: Dictionary) -> void:
+	var b := face_basis(d)
+	var cap_h := 0.26
+	var shaft := height - cap_h
+	var n := maxi(1, roundi(shaft))
+	var th := shaft / n
+	for k in n:
+		_put(p, "pilaster", M, Transform3D(b.scaled_local(Vector3(1, th, 1)), at + Vector3.UP * (k * th)))
+	_put(p, "pilaster_cap", M, Transform3D(b, at + Vector3.UP * shaft))
+
+
+## 맹세 비석 (부서지는 돌기둥 모양): v 의 원점이 밑동, s 크기에 맞춰 늘린다
+static func stele(v: Node3D, s: Vector3, M: Dictionary) -> void:
+	_put(v, "stele", M, Transform3D(Basis.from_scale(Vector3(s.x / 1.6, s.y / 4.6, s.z / 1.6)), Vector3.ZERO))
+
+
+## 떠 있는 다리 밑 아치: at = 다리 밑면 가운데, long_ax = 다리 방향
+static func bridge_arch(p: Node3D, at: Vector3, long_ax: Vector3, long_len: float, short_len: float, M: Dictionary) -> void:
+	var b := Basis(long_ax, Vector3.UP, long_ax.cross(Vector3.UP)).orthonormalized()
+	_put(p, "bridge_arch", M, Transform3D(b.scaled_local(Vector3(long_len / 11.6, 1.0, short_len / 1.8)), at))
+
+
+## 짚라인 기둥 (at = 기둥 아래, 높이 h)
+static func zip_post(p: Node3D, at: Vector3, h: float, M: Dictionary) -> MeshInstance3D:
+	return _put(p, "zip_post", M, Transform3D(Basis.from_scale(Vector3(1, h, 1)), at))

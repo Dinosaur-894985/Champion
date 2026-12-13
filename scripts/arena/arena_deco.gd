@@ -56,10 +56,16 @@ static func holds(p: Node3D, center: Vector3, size: Vector3, from_y: float, rows
 					var lp := base + Vector3.UP * (from_y + k * 1.0 + j * 0.4) + along * (0.12 if k % 2 == 0 else -0.12)
 					_p(p, LowPoly.sphere(0.14, 6, 4), M.moss, lp + d * 0.04, Vector3(0, 0, 0), 0.04, k * 5 + j)
 			continue
+		var tidy := str(M.get("theme", "")) == "sky" and deco == "a"
 		for k in rows:
 			for j in 2:
 				var off := (j - 0.5) * 0.7 + (0.25 if k % 2 == 0 else -0.25)
-				var pos := Vector3(center.x, from_y + k * 1.0 + j * 0.45, center.z) + d * (half + 0.03) + along * off
+				var yy := from_y + k * 1.0 + j * 0.45
+				if tidy:
+					# 하늘 신전: 면 가운데 한 줄로 가지런히 (사다리처럼) — 흩어 놓으면 아무렇게나 붙인 것처럼 보인다
+					off = 0.0
+					yy = from_y + k * 1.0 + j * 0.5
+				var pos := Vector3(center.x, yy, center.z) + d * (half + 0.03) + along * off
 				var yaw := rad_to_deg(atan2(d.x, d.z))
 				match deco:
 					"b":
@@ -301,7 +307,9 @@ static func bridge(p: Node3D, center: Vector3, size: Vector3, M: Dictionary) -> 
 				_box(p, size, M.stone, center)
 				for s in [-1.0, 1.0]:
 					_box(p, ax.call(Vector3(long_len, 0.06, 0.16)), M.brass, c0 + short_ax * s * (short_len * 0.5 - 0.08) + Vector3.UP * (top + 0.02))
-				for k in 9:
+				if RuinKit.ok(M):
+					RuinKit.bridge_arch(p, c0 + Vector3.UP * bottom, long_ax, long_len, short_len, M)
+				for k in (0 if RuinKit.ok(M) else 9):
 					var t := (k + 0.5) / 9.0 - 0.5
 					var depth := 0.5 * (1.0 - pow(absf(t) * 2.0, 2.0)) + 0.15
 					_box(p, ax.call(Vector3(long_len / 9.0 - 0.05, depth, short_len - 0.2)), M.stone2,
@@ -554,6 +562,8 @@ static func obelisk(v: Node3D, s: Vector3, M: Dictionary) -> void:
 				_box(v, Vector3(s.x + 0.4, 0.3, s.z + 0.4), M.stone, Vector3(0, h - 0.11, 0))
 				for y in [1.3, 2.6]:
 					_box(v, Vector3(s.x - 0.2, 0.1, s.z - 0.2), M.lacquer, Vector3(0, y, 0))
+			elif RuinKit.ok(M):
+				RuinKit.stele(v, s, M)   # 맹세 비석 (블렌더 조각)
 			else:
 				# 사암 오벨리스크: 새긴 줄무늬, 놋쇠 머리띠
 				_p(v, LowPoly.box(Vector3(s.x, h, s.z)), M.sand, Vector3(0, h * 0.5, 0), Vector3.ZERO, 0.02, 11)
@@ -711,6 +721,10 @@ static func zipline(z: Node3D, a: Vector3, b: Vector3, hang: float, M: Dictionar
 				_:
 					if _garden(M):
 						_p(z, LowPoly.cyl(0.09, 0.1, post_h, 10), M.lacquer, pp)
+					elif RuinKit.ok(M):
+						RuinKit.zip_post(z, pp - Vector3.UP * post_h * 0.5, post_h, M)
+						_soft(z, Vector3(0.36, 0.22, 0.36), 0.06, M.slate, pp - Vector3.UP * (post_h * 0.5 - 0.11))
+						_box(z, Vector3(0.3, 0.08, 0.3), M.brass, pp + Vector3.UP * (post_h * 0.5 - 0.25))
 					else:
 						_box(z, Vector3(0.18, post_h, 0.18), M.stone2, pp)
 						_box(z, Vector3(0.22, 0.08, 0.22), M.brass, pp + Vector3.UP * (post_h * 0.5 - 0.25))

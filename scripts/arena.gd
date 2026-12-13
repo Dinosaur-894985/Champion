@@ -728,7 +728,7 @@ func _make_materials() -> void:
 	var garden := theme == "garden"
 	_mats.carve = LowPoly.mat(_pal.stone2.darkened(0.18), 0.95)
 	# 청회색 돌: 하늘 신전의 어두운 바탕 (지붕판, 받침 맨 아래, 문장판). 다른 맵은 stone2 와 같게
-	_mats.slate = LowPoly.mat(Color(0.37, 0.36, 0.35), 0.9) if theme == "sky" else _mats.stone2
+	_mats.slate = LowPoly.mat(Color(0.42, 0.40, 0.37), 0.9) if theme == "sky" else _mats.stone2
 	_mats.brass = LowPoly.mat(Color(0.80, 0.62, 0.32), 0.5, 0.45)
 	if theme == "sky":
 		_mats.brass = LowPoly.mat(Color(0.70, 0.55, 0.34), 0.58, 0.5)   # 바랜 청동 (번쩍이는 금색 대신)
@@ -891,6 +891,10 @@ func _build_floor() -> void:
 		st.begin(Mesh.PRIMITIVE_TRIANGLES)
 		st.set_normal(Vector3.UP)
 		sts.append(st)
+	var temple := RuinKit.ok(_mats) and theme == "sky"
+	if temple:
+		TempleFloor.build(self, sts)   # 하늘 결투 신전: 칠 대신 진짜 돌 바닥 + 풀 (scripts/arena/temple_floor.gd)
+		n = 0
 	for ix in n:
 		for iz in n:
 			var x0 := -edge_half + ix * tile
@@ -926,7 +930,7 @@ func _build_floor() -> void:
 			_quad(st, Vector3(x0, 0, z0 + g), Vector3(x0 + g, 0, z0 + tile - g), _pal.grout)
 			_quad(st, Vector3(x0 + tile - g, 0, z0 + g), Vector3(x0 + tile, 0, z0 + tile - g), _pal.grout)
 	# 고리 경계 띠 (바깥 고리에 속해서 같이 무너진다)
-	for r in range(1, rings.size()):
+	for r in range(1, rings.size() if not temple else 1):
 		var d: float = rings[r - 1]
 		var st: SurfaceTool = sts[r]
 		var w := 0.28
@@ -937,12 +941,29 @@ func _build_floor() -> void:
 	# 맨 바깥 가장자리: 금색 테두리 (벽이 없다는 표시)
 	var o: float = edge_half
 	var edge: SurfaceTool = sts[rings.size() - 1]
+	if temple:
+		o = 0.0   # 신전은 돌 띠가 대신한다 (아래 칠은 크기 0)
 	_quad(edge, Vector3(-o, 0.012, -o), Vector3(o, 0.012, -o + 0.35), _pal.gold)
 	_quad(edge, Vector3(-o, 0.012, o - 0.35), Vector3(o, 0.012, o), _pal.gold)
 	_quad(edge, Vector3(-o, 0.012, -o), Vector3(-o + 0.35, 0.012, o), _pal.gold)
 	_quad(edge, Vector3(o - 0.35, 0.012, -o), Vector3(o, 0.012, o), _pal.gold)
 	# 가운데 결투 원
 	var core: SurfaceTool = sts[0]
+	if temple:
+		pass
+	else:
+		_paint_core(core)
+
+	for r in rings.size():
+		var mi := MeshInstance3D.new()
+		mi.mesh = (sts[r] as SurfaceTool).commit()
+		mi.material_override = _mats.floor
+		_rings[r].add_child(mi)
+		_floor_under(r)
+	_floor_tail()
+
+
+func _paint_core(core: SurfaceTool) -> void:
 	_ring_mesh(core, 0.0, 8.0, 0.012, _pal.floor_a, 48)
 	_ring_mesh(core, 7.4, 8.0, 0.024, _pal.coral, 48)
 	_ring_mesh(core, 6.9, 7.05, 0.024, _pal.navy, 48)
@@ -959,11 +980,10 @@ func _build_floor() -> void:
 	_ring_mesh(core, 0.0, 1.2, 0.024, _pal.navy, 8)
 	_ring_mesh(core, 0.0, 0.5, 0.036, _pal.gold, 8)
 
-	for r in rings.size():
-		var mi := MeshInstance3D.new()
-		mi.mesh = (sts[r] as SurfaceTool).commit()
-		mi.material_override = _mats.floor
-		_rings[r].add_child(mi)
+
+## 고리 하나의 충돌, 바닥 밑 바위, 무너지기 전 경고 줄무늬
+func _floor_under(r: int) -> void:
+	if true:
 		# 충돌과 바닥 밑 바위
 		for s in _ring_strips(r):
 			var c: Vector2 = s[0]
@@ -989,6 +1009,10 @@ func _build_floor() -> void:
 			wm.visible = false
 			_rings[r].add_child(wm)
 			_ring_warn[r] = wm
+
+
+## 가운데 밑 큰 바위, 가장자리 깃대
+func _floor_tail() -> void:
 	# 가운데 밑의 큰 바위 기둥 (바깥이 다 무너진 뒤에 보인다)
 	if theme == "city":
 		# 미래 항구: 바위 대신 매끈한 하얀 받침 기둥과 빛나는 띠, 맨 밑 뜨게 하는 푸른 빛
@@ -1342,6 +1366,11 @@ func _kit_house(center: Vector3, size: Vector3, b: Dictionary) -> void:
 	RuinKit.door(_cur, fp + along * RuinKit.DOOR_OFF + Vector3.UP * bottom, face, _mats)
 	if top - bottom > 2.9:
 		RuinKit.medallion(_cur, fp + along * RuinKit.DOOR_OFF + Vector3.UP * (top - RuinKit.CORNICE_H - 0.42), face, _mats)
+	# 벽 기둥: 문과 창 사이 (굽 위부터 처마 밑까지)
+	var pil_h := (top - RuinKit.CORNICE_H + 0.05) - (bottom + RuinKit.BASE_MOLD_H - 0.05)
+	if face_len >= 6.0:
+		for s in [-1.0, 1.0]:
+			RuinKit.pilaster(_cur, fp + along * (s * 1.25) + Vector3.UP * (bottom + RuinKit.BASE_MOLD_H - 0.05), face, pil_h, _mats)
 	var wx := minf(2.4, face_len * 0.5 - 1.55)
 	var wy := maxf(bottom + 0.9, top - RuinKit.CORNICE_H - 1.55)
 	if wx > 1.3:

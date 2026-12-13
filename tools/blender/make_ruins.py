@@ -223,23 +223,23 @@ def col_base():
     for i in range(9):
         a = math.pi * i / 8
         bulge = math.sin(a) * 0.1
-        loops.append((0.3 + 0.24 * (1 - math.cos(a)) / 2, Piece.rsq(HW + 0.12 + bulge, HW + 0.12 + bulge, RV + 0.12 + bulge, 6)))
+        loops.append((0.3 + 0.24 * (1 - math.cos(a)) / 2, Piece.rsq(HW + 0.12 + bulge, HW + 0.12 + bulge, RV + 0.12 + bulge, 1)))
     p.loft(loops, "stone")
     # 오목한 목 + 작은 구슬 + 놋쇠 띠
     loops = []
     for i in range(6):
         t = i / 5
         ins = math.sin(t * math.pi) * 0.05
-        loops.append((0.54 + 0.12 * t, Piece.rsq(HW + 0.07 - ins, HW + 0.07 - ins, RV + 0.07 - ins, 6)))
+        loops.append((0.54 + 0.12 * t, Piece.rsq(HW + 0.07 - ins, HW + 0.07 - ins, RV + 0.07 - ins, 1)))
     p.loft(loops, "stone2")
-    p.rbox(HW + 0.06, HW + 0.06, 0.66, 0.1, RV + 0.06, 0.03, "brass", steps=2, n=6)
+    p.rbox(HW + 0.06, HW + 0.06, 0.66, 0.1, RV + 0.06, 0.03, "brass", steps=2, n=1)
     return p.finish()
 
 
-def col_shaft():
-    """1m 기둥몸 조각 (쌓아 올림). 위아래 모서리를 살짝 깎아 돌 이음매가 보인다. 면마다 세로 홈 셋."""
-    p = Piece("col_shaft")
-    p.rbox(HW - 0.04, HW - 0.04, 0.0, 1.0, RV, 0.035, "stone", steps=2, n=7)
+def col_shaft(name="col_shaft", m="stone"):
+    """1m 기둥몸 조각 (쌓아 올림). 팔각 (모서리를 크게 비스듬히 깎음). 위아래 모서리를 살짝 깎아 돌 이음매가 보인다. 큰 면마다 세로 홈 셋."""
+    p = Piece(name)
+    p.rbox(HW - 0.04, HW - 0.04, 0.0, 1.0, RV, 0.035, m, steps=2, n=1)
     flat = HW - 0.04 - RV
     for f in range(4):
         d = Vector((math.cos(f * math.pi / 2), 0, math.sin(f * math.pi / 2)))
@@ -256,7 +256,7 @@ def col_band():
     for i in range(7):
         a = math.pi * i / 6
         out = math.sin(a) * 0.035
-        loops.append((0.09 * (1 - math.cos(a)), Piece.rsq(HW + 0.0 + out, HW + 0.0 + out, RV + out, 7)))
+        loops.append((0.09 * (1 - math.cos(a)), Piece.rsq(HW + 0.0 + out, HW + 0.0 + out, RV + out, 1)))
     p.loft(loops, "brass")
     return p
 
@@ -269,16 +269,16 @@ def col_cap():
     for i in range(7):
         a = math.pi * i / 6
         out = math.sin(a) * 0.05
-        loops.append((0.08 * (1 - math.cos(a)), Piece.rsq(HW - 0.02 + out, HW - 0.02 + out, RV + out, 7)))
+        loops.append((0.08 * (1 - math.cos(a)), Piece.rsq(HW - 0.02 + out, HW - 0.02 + out, RV + out, 1)))
     p.loft(loops, "brass")
     # 목: 짧은 띠
-    p.rbox(HW - 0.03, HW - 0.03, 0.16, 0.12, RV, 0.02, "stone", steps=1, n=7)
+    p.rbox(HW - 0.03, HW - 0.03, 0.16, 0.12, RV, 0.02, "stone", steps=1, n=1)
     # 곡선으로 벌어지는 받침 (에키누스)
     loops = []
     for i in range(9):
         t = i / 8
         grow = ease(t) * 0.36
-        loops.append((0.28 + 0.36 * t, Piece.rsq(HW - 0.02 + grow, HW - 0.02 + grow, RV + grow * 0.5, 7)))
+        loops.append((0.28 + 0.36 * t, Piece.rsq(HW - 0.02 + grow, HW - 0.02 + grow, RV + grow * 0.5, 1)))
     p.loft(loops, "stone2")
     # 넓은 머리돌 (아바쿠스): 두 층, 사이 놋쇠 선
     p.rbox(HW + 0.4, HW + 0.4, 0.64, 0.16, RV * 0.5 + 0.3, 0.04, "stone", steps=2)
@@ -522,6 +522,107 @@ def banner_on(p, w=1.1, length=1.9, rod=True):
             p.tube([c - Vector((s * 0.05, 0, 0)), c, c + Vector((s * 0.05, 0, 0))], [0.02, 0.05, 0.015], "brass", seg=8)
 
 
+# ================================================================ 신전 구조물
+
+def stele():
+    """맹세 비석 (부서지는 돌기둥 자리, 발자국 1.6, 높이 4.6, 윗면 평평 = 밟는 곳).
+    청회색 받침 → 위로 조금 좁아지는 돌 몸통 → 네 면에 움푹 판 판(문장 + 새긴 글줄) → 청동 목띠 → 머리돌"""
+    p = Piece("stele")
+    h = 4.6
+    p.rbox(1.02, 1.02, 0.0, 0.42, 0.12, 0.04, "slate", steps=2, n=2)
+    p.rbox(0.9, 0.9, 0.42, 0.14, 0.08, 0.03, "stone2", steps=1, n=2)
+    # 몸통: 위로 좁아짐 (0.8 → 0.7 반폭)
+    loops = []
+    for i, (y, hw) in enumerate(((0.56, 0.8), (h - 0.62, 0.7))):
+        loops.append((y, Piece.rsq(hw, hw, 0.06, 2)))
+    p.loft(loops, "stone")
+    # 네 면: 움푹 판 판 (청회색 바탕) + 문장 + 글줄
+    for f in range(4):
+        rot = Matrix.Rotation(f * math.pi / 2, 4, 'Y')
+        q = Piece("_f")
+        # 판 테두리 안쪽 바탕 (몸통 면보다 살짝 안)
+        zf = 0.745
+        flat(q, [(-0.46, 1.3), (0.46, 1.3), (0.46, 3.6), (-0.46, 3.6)], zf - 0.03, 0.035, "slate")
+        # 테두리 (돌, 앞으로)
+        for (x0, x1, y0, y1) in ((-0.56, 0.56, 1.18, 1.3), (-0.56, 0.56, 3.6, 3.72), (-0.56, -0.46, 1.3, 3.6), (0.46, 0.56, 1.3, 3.6)):
+            q.box(x0, x1, y0, y1, zf - 0.05, zf + 0.04, "stone2")
+        emblem(q, 0.0, 3.0, zf + 0.005, 1.1, "brass")
+        for k in range(5):
+            y = 1.5 + k * 0.22
+            w = 0.34 - (k % 2) * 0.08
+            q.box(-w, w, y, y + 0.05, zf + 0.005, zf + 0.02, "brass" if k == 0 else "stone2")
+        for v in q.bm.verts:
+            pass
+        for fc in q.bm.faces:
+            vs = []
+            for v in fc.verts:
+                gv = Vector((v.co.x, v.co.z, -v.co.y))      # 블렌더 → 게임
+                gv = Vector((gv.x * math.cos(f * math.pi / 2) + gv.z * math.sin(f * math.pi / 2), gv.y,
+                             -gv.x * math.sin(f * math.pi / 2) + gv.z * math.cos(f * math.pi / 2)))
+                vs.append(p.bm.verts.new(G(gv)))
+            p.face(vs, q.mats[fc.material_index], fc.smooth)
+        q.bm.free()
+    # 청동 목띠 + 머리돌 (윗면 = h)
+    p.rbox(0.76, 0.76, h - 0.62, 0.1, 0.06, 0.02, "brass", n=2)
+    p.rbox(0.82, 0.82, h - 0.52, 0.2, 0.08, 0.03, "stone2", steps=1, n=2)
+    p.rbox(0.9, 0.9, h - 0.32, 0.32, 0.1, 0.05, "stone", steps=2, n=2)
+    return p.finish()
+
+
+def bridge_arch():
+    """떠 있는 다리 밑 아치 (길이 11.6 x 폭 1.8 기준, 다리 밑면 y=0 에서 아래로). 쐐기돌 아치 + 가운데 이맛돌 문장판"""
+    p = Piece("bridge_arch")
+    L, W = 11.6, 1.8
+    n = 15
+    rise = 0.9           # 가운데 두께
+    for i in range(n):
+        t0, t1 = i / n, (i + 1) / n
+        x0, x1 = -L / 2 + L * t0 + 0.015, -L / 2 + L * t1 - 0.015
+        def depth(t):
+            return 0.22 + rise * (1 - (2 * t - 1) ** 2) * 0.0 + rise * (abs(2 * t - 1) ** 2.2)
+        # 끝으로 갈수록 두꺼운 아치 (가운데가 가장 얇다 = 아치 모양)
+        d0, d1 = depth(t0), depth(t1)
+        m = "stone2" if i % 2 else "stone"
+        if i == n // 2:
+            m = "slate"
+        prof_z = (-W / 2 + 0.06, W / 2 - 0.06)
+        a = [p.bm.verts.new(G((x, y, z))) for (x, y) in ((x0, 0.0), (x1, 0.0), (x1, -d1), (x0, -d0)) for z in (prof_z[0],)]
+        b = [p.bm.verts.new(G((x, y, z))) for (x, y) in ((x0, 0.0), (x1, 0.0), (x1, -d1), (x0, -d0)) for z in (prof_z[1],)]
+        for k in range(4):
+            j = (k + 1) % 4
+            p.face([a[k], a[j], b[j], b[k]], m, False)
+        p.face(list(reversed(a)), m, False)
+        p.face(b, m, False)
+    # 양옆 처마 줄 (다리 옆면 아래)
+    for sz in (-1, 1):
+        p.box(-L / 2, L / 2, -0.12, 0.0, sz * (W / 2) - 0.08, sz * (W / 2) + 0.08, "brass")
+    return p.finish()
+
+
+def zip_post():
+    """짚라인 기둥 (높이 1 기준, 게임이 늘림): 팔각 돌기둥 + 청동 띠"""
+    p = Piece("zip_post")
+    oct8 = lambda r: [(math.cos(TAU * k / 8 + math.pi / 8) * r, math.sin(TAU * k / 8 + math.pi / 8) * r) for k in range(8)]
+    p.loft([(0.0, oct8(0.15)), (1.0, oct8(0.12))], "stone")
+    return p.finish()
+
+
+def pilaster():
+    """벽 기둥 1m 조각 (벽면 z=0, 폭 0.5, 0.08 튀어나옴, 가운데 세로 홈 둘)"""
+    p = Piece("pilaster")
+    p.box(-0.25, 0.25, 0.0, 1.0, -0.02, 0.08, "stone2")
+    for x in (-0.09, 0.09):
+        p.box(x - 0.03, x + 0.03, 0.0, 1.0, 0.08, 0.095, "slate")
+    return p.finish()
+
+
+def pilaster_cap():
+    p = Piece("pilaster_cap")
+    p.box(-0.29, 0.29, 0.0, 0.08, -0.02, 0.12, "brass")
+    p.box(-0.33, 0.33, 0.08, 0.26, -0.02, 0.16, "stone2", bevel=0.03)
+    return p.finish()
+
+
 def medallion():
     """벽에 박는 둥근 문장판 (지름 0.7): 청회색 바탕, 돌 테, 청동 문장. 벽면 z=0, 가운데 원점"""
     p = Piece("medallion")
@@ -574,7 +675,7 @@ def main():
     out_dir = os.path.join(root, "assets", "arena")
     os.makedirs(out_dir, exist_ok=True)
     bpy.ops.wm.read_factory_settings(use_empty=True)
-    obs = [col_base(), col_shaft(), col_band().finish(), col_cap(), cornice(), base_mold(), quoin(), window(), door(), banner(), standard(), medallion()]
+    obs = [col_base(), col_shaft(), col_shaft("col_shaft_dark", "slate"), col_band().finish(), col_cap(), cornice(), base_mold(), quoin(), window(), door(), banner(), standard(), medallion(), stele(), bridge_arch(), zip_post(), pilaster(), pilaster_cap()]
     bpy.ops.object.select_all(action='DESELECT')
     for ob in obs:
         ob.select_set(True)
