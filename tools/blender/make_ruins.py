@@ -669,13 +669,313 @@ def standard():
     return p.finish()
 
 
+# ================================================================ 특색: 용 기둥·깨진 돌·용머리 낙수받이
+
+def gx(v):
+    """블렌더 좌표 → 게임 좌표"""
+    return Vector((v.x, v.z, -v.y))
+
+
+def merge_into(p, p2, T):
+    """p2 조각을 T(게임 점 → 게임 점)로 옮겨 p 에 붙인다"""
+    for f in p2.bm.faces:
+        vs = [p.bm.verts.new(G(T(gx(v.co)))) for v in f.verts]
+        p.face(vs, p2.mats[f.material_index], f.smooth)
+    p2.bm.free()
+
+
+def sweep(p, rings, m, cap0=True, cap1=True, smooth=True):
+    """게임 좌표 점 고리들을 이어 붙인다"""
+    R = [[p.bm.verts.new(G(v)) for v in ring] for ring in rings]
+    n = len(R[0])
+    for a, b in zip(R, R[1:]):
+        for i in range(n):
+            j = (i + 1) % n
+            p.face([a[i], a[j], b[j], b[i]], m, smooth)
+    if cap0:
+        p.face(list(reversed(R[0])), m)
+    if cap1:
+        p.face(R[-1], m)
+
+
+def ptube(p, path, radii, m, seg=10, flat_y=1.0):
+    """뒤틀림 없는 관 (평행 이동 틀). path: 게임 좌표 Vector 들"""
+    n = len(path)
+    tans = [(path[min(i + 1, n - 1)] - path[max(i - 1, 0)]).normalized() for i in range(n)]
+    ref = Vector((1, 0, 0)) if abs(tans[0].x) < 0.9 else Vector((0, 0, 1))
+    e1 = tans[0].cross(ref).normalized()
+    rings = []
+    for i in range(n):
+        if i > 0:
+            e1 = (e1 - tans[i] * e1.dot(tans[i])).normalized()
+        e2 = tans[i].cross(e1).normalized()
+        r = radii[i] if isinstance(radii, (list, tuple)) else radii
+        rings.append([path[i] + (e1 * math.cos(TAU * k / seg) + e2 * math.sin(TAU * k / seg) * flat_y) * r for k in range(seg)])
+    sweep(p, rings, m)
+
+
+def fin(p, a, b, c, t, m):
+    """세모 지느러미 (두께 t)"""
+    nrm = (b - a).cross(c - a).normalized() * (t / 2)
+    sweep(p, [[a - nrm, b - nrm, c - nrm], [a + nrm, b + nrm, c + nrm]], m, smooth=False)
+
+
+def cutter_box(center, size, rot):
+    """돌을 깨는 깎개 (게임 좌표 상자, rot: 게임 축 기준 회전 (x, y, z) 라디안)"""
+    bm = bmesh.new()
+    hx, hy, hz = size[0] / 2, size[1] / 2, size[2] / 2
+    R = Matrix.Rotation(rot[1], 3, 'Y') @ Matrix.Rotation(rot[0], 3, 'X') @ Matrix.Rotation(rot[2], 3, 'Z')
+    vs = []
+    for sx, sy, sz in ((-1, -1, -1), (1, -1, -1), (1, 1, -1), (-1, 1, -1), (-1, -1, 1), (1, -1, 1), (1, 1, 1), (-1, 1, 1)):
+        vs.append(bm.verts.new(G(Vector(center) + R @ Vector((sx * hx, sy * hy, sz * hz)))))
+    for f in ((0, 3, 2, 1), (4, 5, 6, 7), (0, 1, 5, 4), (2, 3, 7, 6), (1, 2, 6, 5), (0, 4, 7, 3)):
+        bm.faces.new([vs[i] for i in f])
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    me = bpy.data.meshes.new("cutter")
+    bm.to_mesh(me)
+    bm.free()
+    ob = bpy.data.objects.new("cutter", me)
+    bpy.context.scene.collection.objects.link(ob)
+    return ob
+
+
+class Rng:
+    """씨앗 고정 난수 (모양이 매번 같게)"""
+    def __init__(self, seed):
+        self.s = seed & 0xffffffff
+
+    def f(self, a=0.0, b=1.0):
+        self.s = (self.s * 1664525 + 1013904223) & 0xffffffff
+        return a + (b - a) * (self.s / 4294967296.0)
+
+
+OCT = Piece.rsq(HW - 0.04, HW - 0.04, RV, 1)    # 기둥몸 단면 (x, z)
+
+
+def surf_r(th):
+    """기둥몸 가운데에서 각도 th 방향으로 겉면까지 거리"""
+    dx, dz = math.cos(th), math.sin(th)
+    best = 9.0
+    for i in range(len(OCT)):
+        (ax, az), (bx, bz) = OCT[i], OCT[(i + 1) % len(OCT)]
+        ex, ez = bx - ax, bz - az
+        den = dx * ez - dz * ex
+        if abs(den) < 1e-9:
+            continue
+        s = (ax * ez - az * ex) / den
+        u = (ax * dz - az * dx) / den
+        if s > 0 and -1e-6 <= u <= 1 + 1e-6:
+            best = min(best, s)
+    return best
+
+
+def chip_cutters(p, rng, y0, y1, n_chips, crack=True):
+    """기둥몸 모서리(팔각 꺾임)와 이음매가 떨어져 나간 자국 + 가는 금"""
+    for _ in range(n_chips):
+        k = int(rng.f(0, len(OCT)))
+        x, z = OCT[k]
+        y = rng.f(y0, y1)
+        if rng.f() < 0.35:
+            y = y1 - rng.f(0.0, 0.06) if rng.f() < 0.5 else y0 + rng.f(0.0, 0.06)   # 이음매 모서리
+        s = rng.f(0.2, 0.34)
+        p.cut(cutter_box((x * 1.02, y, z * 1.02), (s, s * rng.f(0.7, 1.3), s), (rng.f(0, 3), rng.f(0, 3), rng.f(0, 3))))
+    if crack:
+        f = int(rng.f(0, 4))
+        d = Vector((math.cos(f * math.pi / 2), 0, math.sin(f * math.pi / 2)))
+        along = Vector((-d.z, 0, d.x))
+        c = d * (HW - 0.04) + along * rng.f(-0.35, 0.35)
+        yc = rng.f(y0 + 0.3, y1 - 0.3)
+        for j in range(2):
+            ang = rng.f(0.5, 1.1) * (1 if j == 0 else -1)
+            off = Vector((0, 0.14 * j, 0)) + along * (0.06 * j)
+            p.cut(cutter_box((c.x + off.x, yc + off.y, c.z + off.z), (0.02, 0.36, 0.09), (0, math.atan2(d.x, d.z), ang)))
+
+
+def col_shaft_worn(name, m, seed):
+    """세월에 깨진 기둥몸 조각: 홈은 그대로, 모서리·이음매 조각이 떨어져 나가고 금이 갔다"""
+    p = Piece(name)
+    p.rbox(HW - 0.04, HW - 0.04, 0.0, 1.0, RV, 0.035, m, steps=2, n=1)
+    flat = HW - 0.04 - RV
+    for f in range(4):
+        d = Vector((math.cos(f * math.pi / 2), 0, math.sin(f * math.pi / 2)))
+        along = Vector((-d.z, 0, d.x))
+        for k in (-1, 0, 1):
+            c = d * (HW - 0.04 + 0.04) + along * (k * flat * 0.62)
+            p.cut(cutter_cyl(c.x, c.z, -0.05, 1.05, 0.11, seg=12))
+    chip_cutters(p, Rng(seed), 0.0, 1.0, 3, crack=seed % 2 == 1)
+    return p.finish()
+
+
+def quoin_worn(name, seed):
+    """귀돌 (모서리가 떨어져 나간 것)"""
+    p = Piece(name)
+    out = 0.035
+    p.box(-0.72, out, 0.02, 0.48, -0.36, out, "stone2", bevel=0.035)
+    p.box(-0.36, out, 0.52, 0.98, -0.72, out, "stone2", bevel=0.035)
+    rng = Rng(seed)
+    for _ in range(2):
+        y = rng.f(0.05, 0.95)
+        s = rng.f(0.12, 0.2)
+        p.cut(cutter_box((out, y, out), (s, s, s), (rng.f(0, 3), rng.f(0, 3), rng.f(0, 3))))
+    return p.finish()
+
+
+def dragon_head(p, T, s=1.0):
+    """용머리 (우리 그림체: 굵은 덩어리 + 뿔·수염·갈기). 머리 틀: x 오른쪽, y 위, z 앞 (뒤통수가 원점).
+    T: 머리 틀 점 → 게임 점"""
+    h = Piece("_h")
+    def ring(z, hx, hy, yc, r=0.7, n=2):
+        return [Vector((a, yc + b, z)) * s for (a, b) in Piece.rsq(hx, hy, min(hx, hy) * r, n)]
+    # 윗머리 + 주둥이 (이마가 불룩, 콧등이 낮아지며 길게)
+    secs = [(-0.06, 0.13, 0.13, 0.0), (0.06, 0.19, 0.17, 0.02), (0.18, 0.2, 0.16, 0.04), (0.3, 0.16, 0.11, 0.01),
+            (0.44, 0.135, 0.085, -0.01), (0.56, 0.125, 0.08, -0.01), (0.64, 0.1, 0.06, -0.02)]
+    sweep(h, [ring(*c) for c in secs], "brass")
+    # 콧구멍 혹
+    for sx in (-1, 1):
+        ptube(h, [Vector((sx * 0.07, 0.05, 0.56)) * s, Vector((sx * 0.075, 0.075, 0.6)) * s, Vector((sx * 0.07, 0.06, 0.65)) * s],
+              [0.02 * s, 0.035 * s, 0.015 * s], "brass", seg=6)
+    # 아래턱 (살짝 벌림)
+    jaw = Piece("_j")
+    jsecs = [(0.02, 0.14, 0.05, -0.12), (0.2, 0.13, 0.05, -0.14), (0.4, 0.105, 0.04, -0.15), (0.57, 0.08, 0.03, -0.13)]
+    sweep(jaw, [ring(*c, r=0.6) for c in jsecs], "brass")
+    # 이빨 (상아빛 송곳니)
+    for sx in (-1, 1):
+        ptube(jaw, [Vector((sx * 0.07, -0.11, 0.5)) * s, Vector((sx * 0.07, -0.04, 0.52)) * s], [0.022 * s, 0.003], "stone", seg=5)
+    a = math.radians(-16)
+    pivot = Vector((0, -0.08, 0.02)) * s
+    def open_jaw(v):
+        q = v - pivot
+        return pivot + Vector((q.x, q.y * math.cos(a) - q.z * math.sin(a), q.y * math.sin(a) + q.z * math.cos(a)))
+    merge_into(h, jaw, open_jaw)
+    # 입 속 (어두운 판)
+    sweep(h, [[Vector((x, -0.09, z)) * s for (x, z) in ((-0.09, 0.05), (0.09, 0.05), (0.07, 0.5), (-0.07, 0.5))],
+              [Vector((x, -0.06, z)) * s for (x, z) in ((-0.09, 0.05), (0.09, 0.05), (0.07, 0.5), (-0.07, 0.5))]], "window", smooth=False)
+    for sx in (-1, 1):
+        # 눈두덩 + 눈
+        ptube(h, [Vector((sx * 0.1, 0.15, 0.08)) * s, Vector((sx * 0.17, 0.15, 0.2)) * s, Vector((sx * 0.15, 0.11, 0.32)) * s],
+              [0.02 * s, 0.05 * s, 0.02 * s], "brass", seg=6)
+        ptube(h, [Vector((sx * 0.15, 0.08, 0.22)) * s, Vector((sx * 0.19, 0.085, 0.235)) * s], [0.038 * s, 0.02 * s], "window", seg=8)
+        # 뿔: 뒤로 휘어 올라감 (상아)
+        horn = [Vector((sx * (0.1 + 0.08 * t), 0.14 + 0.2 * t + 0.12 * t * t, 0.04 - 0.5 * t + 0.12 * t * t * t)) * s for t in [i / 7 for i in range(8)]]
+        ptube(h, horn, [0.055 * s * (1 - 0.85 * i / 7) for i in range(8)], "stone", seg=7)
+        # 수염: 주둥이 옆에서 뒤로 물결치며
+        wh = [Vector((sx * (0.12 + 0.25 * t), -0.02 - 0.1 * t + 0.05 * math.sin(t * 7), 0.52 - 0.55 * t)) * s for t in [i / 9 for i in range(10)]]
+        ptube(h, wh, [0.02 * s * (1 - 0.8 * i / 9) for i in range(10)], "brass", seg=5)
+        # 볼 갈기 (녹청 지느러미)
+        for k in range(3):
+            base = Vector((sx * 0.17, 0.02 - k * 0.06, 0.06 - k * 0.03)) * s
+            fin(h, base, base + Vector((0, 0.05, 0.08)) * s, base + Vector((sx * 0.14, 0.02 - k * 0.04, -0.2)) * s, 0.02 * s, "teal")
+    # 정수리 갈기
+    for k in range(4):
+        base = Vector((0, 0.17 - k * 0.03, 0.12 - k * 0.12)) * s
+        fin(h, base, base + Vector((0, -0.04, -0.1)) * s, base + Vector((0, 0.14 - k * 0.02, -0.16)) * s, 0.025 * s, "teal")
+    merge_into(p, h, T)
+
+
+def dragon_pillar(levels):
+    """기둥몸을 감고 오르는 청동 용 (기둥몸 levels 조각 높이, 1 조각 = 1m 기준).
+    꼬리는 주춧돌 위, 몸은 (+X,+Z) 모서리를 물결치며 타고 올라, 기둥머리 밑에서 바깥(대각선)으로 고개를 내민다."""
+    p = Piece("dragon_%d" % levels)
+    y0, y1 = 0.15, levels - 0.85
+    waves = max(1.0, levels * 0.32)
+    A = 0.5
+    n = int((y1 - y0) * 16) + 2
+    path, radii, ths = [], [], []
+    for i in range(n):
+        t = i / (n - 1)
+        th = math.pi / 4 + A * math.sin(waves * math.pi * (1 - t)) * min(1.0, (1 - t) * 6)
+        rb = 0.05 + 0.2 * min(1.0, t / 0.3) ** 0.8
+        if t > 0.92:
+            rb = 0.25 - (t - 0.92) * 0.5
+        R = surf_r(th) + rb * 0.72
+        path.append(Vector((math.cos(th) * R, y0 + (y1 - y0) * t, math.sin(th) * R)))
+        radii.append(rb)
+        ths.append(th)
+    # 목: 겉면에서 바깥 위로 나와 앞으로 숙인다
+    diag = Vector((1, 0, 1)).normalized()
+    end = path[-1]
+    neck = [end + diag * (0.14 * k) + Vector((0, 0.08 * k - 0.008 * k * k, 0)) for k in range(1, 5)]
+    path += neck
+    radii += [0.22 - 0.008 * k for k in range(1, 5)]
+    ptube(p, path, radii, "brass", seg=10, flat_y=1.0)
+    # 등지느러미 (녹청, 꼬리 쪽으로 누움)
+    for i in range(3, n - 2, 3):
+        P = path[i]
+        o = Vector((math.cos(ths[i]), 0, math.sin(ths[i])))
+        tg = (path[i + 1] - path[i - 1]).normalized()
+        rb = radii[i]
+        a = P + o * rb * 0.75 - tg * 0.07
+        b = P + o * rb * 0.75 + tg * 0.07
+        c = P + o * (rb + 0.08 + 0.1 * min(1.0, rb / 0.22)) - tg * 0.16
+        fin(p, a, b, c, 0.03, "teal")
+    # 다리 넷: 앞다리(위)·뒷다리(아래), 발가락 셋이 기둥을 움켜쥔다
+    for tl in (0.38, 0.8):
+        i = int(tl * (n - 1))
+        P, th, rb = path[i], ths[i], radii[i]
+        o = Vector((math.cos(th), 0, math.sin(th)))
+        for sgn in (-1, 1):
+            th_f = th + sgn * 0.42
+            Rf = surf_r(th_f)
+            of = Vector((math.cos(th_f), 0, math.sin(th_f)))
+            foot = of * (Rf + 0.06) + Vector((0, P.y - 0.22, 0))
+            knee = P.lerp(foot, 0.5) + o * 0.24 + Vector((0, 0.12, 0))
+            ptube(p, [P, knee, foot], [rb * 0.55, 0.085, 0.065], "brass", seg=7)
+            side = Vector((0, 1, 0)).cross(of).normalized()
+            for c in (-1, 0, 1):
+                tip = foot + side * (0.1 * c) + Vector((0, -0.15, 0)) - of * 0.03
+                ptube(p, [foot, foot.lerp(tip, 0.5) + of * 0.05, tip], [0.035, 0.026, 0.005], "stone", seg=5)
+    # 꼬리 끝 술 (녹청)
+    tp = path[0]
+    o0 = Vector((math.cos(ths[0]), 0, math.sin(ths[0])))
+    for k in range(3):
+        fin(p, tp, tp + Vector((0, 0.06, 0)) + o0 * 0.03, tp + Vector((0, -0.06 + 0.06 * k, 0)) + Vector((-o0.z, 0, o0.x)) * (0.18 - 0.03 * k) + o0 * 0.05, 0.02, "teal")
+    # 머리: 목 끝에서 바깥 대각선을 보며 조금 숙임
+    hp = path[-1]
+    fwd = (diag * math.cos(math.radians(-22)) + Vector((0, math.sin(math.radians(-22)), 0))).normalized()
+    right = Vector((0, 1, 0)).cross(fwd).normalized() * -1
+    up = fwd.cross(right).normalized() * -1
+    if up.y < 0:
+        up = -up
+    right = up.cross(fwd).normalized()
+    dragon_head(p, lambda v: hp + right * v.x + up * v.y + fwd * v.z, 1.45)
+    return p.finish()
+
+
+def gargoyle():
+    """건물 위 모서리의 용머리 낙수받이: 귀돌 모서리가 원점, 바깥 대각선이 +Z (게임이 대각선 방향으로 돌림)"""
+    p = Piece("gargoyle")
+    # 받침 돌 (까치발)
+    prof = [(-0.05, 0.0), (0.32, 0.0), (0.32, -0.08)]
+    for i in range(1, 6):
+        a = math.pi / 2 * i / 5
+        prof.append((0.32 - math.sin(a) * 0.37, -0.08 - (1 - math.cos(a)) * 0.3))
+    prof.append((-0.05, -0.38))
+    p.prism(prof, -0.13, 0.13, "stone2", smooth=True)
+    p.box(-0.15, 0.15, 0.0, 0.05, -0.05, 0.36, "brass")
+    # 목 + 머리
+    ptube(p, [Vector((0, 0.13, 0.0)), Vector((0, 0.16, 0.18)), Vector((0, 0.15, 0.32))], [0.11, 0.1, 0.09], "brass", seg=8)
+    fwd = Vector((0, -math.sin(math.radians(20)), math.cos(math.radians(20))))
+    up = Vector((0, math.cos(math.radians(20)), math.sin(math.radians(20))))
+    hp = Vector((0, 0.16, 0.28))
+    dragon_head(p, lambda v: hp + Vector((1, 0, 0)) * v.x + up * v.y + fwd * v.z, 0.62)
+    return p.finish()
+
+
+
 def main():
     argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
     root = argv[0] if argv else os.getcwd()
     out_dir = os.path.join(root, "assets", "arena")
     os.makedirs(out_dir, exist_ok=True)
     bpy.ops.wm.read_factory_settings(use_empty=True)
-    obs = [col_base(), col_shaft(), col_shaft("col_shaft_dark", "slate"), col_band().finish(), col_cap(), cornice(), base_mold(), quoin(), window(), door(), banner(), standard(), medallion(), stele(), bridge_arch(), zip_post(), pilaster(), pilaster_cap()]
+    obs = [col_base(), col_shaft(), col_shaft("col_shaft_dark", "slate"), col_band().finish(), col_cap(), cornice(), base_mold(), quoin(), window(), door(), banner(), standard(), medallion(), stele(), bridge_arch(), zip_post(), pilaster(), pilaster_cap(), gargoyle()]
+    for k in range(3):
+        obs.append(col_shaft_worn("col_shaft_w%d" % k, "stone", 11 + k * 7))
+        obs.append(col_shaft_worn("col_shaft_dark_w%d" % k, "slate", 53 + k * 5))
+    for k in range(2):
+        obs.append(quoin_worn("quoin_w%d" % k, 90 + k * 13))
+    for lv in range(3, 11):
+        obs.append(dragon_pillar(lv))
     bpy.ops.object.select_all(action='DESELECT')
     for ob in obs:
         ob.select_set(True)

@@ -1357,6 +1357,7 @@ func _kit_house(center: Vector3, size: Vector3, b: Dictionary) -> void:
 	var bottom := center.y - size.y * 0.5
 	var top := center.y + size.y * 0.5
 	RuinKit.trim(_cur, center, size, _mats, _mats.teal, bottom < 0.05)
+	RuinKit.gargoyles(_cur, center, size, _mats)
 	_part(LowPoly.box(Vector3(size.x - 0.6, 0.02, size.z - 0.6)), _mats.slate, Vector3(center.x, top + 0.01 + LIFT_TOP * 2.0, center.z))
 	var f := _face_in(b.c, size)
 	var face: Vector3 = f.dir
@@ -1385,6 +1386,7 @@ func _kit_house(center: Vector3, size: Vector3, b: Dictionary) -> void:
 func _kit_gallery(center: Vector3, size: Vector3) -> void:
 	_part(LowPoly.box(size - Vector3(0.02, 0, 0.02)), _mats.stone, center)
 	RuinKit.trim(_cur, center, size, _mats, _mats.navy)
+	RuinKit.gargoyles(_cur, center, size, _mats)
 	var f := _face_in(Vector2(center.x, center.z), size)
 	var face: Vector3 = f.dir
 	var along := RuinKit.face_basis(face).x

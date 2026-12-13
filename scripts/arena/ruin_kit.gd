@@ -88,12 +88,23 @@ static func pillar(p: Node3D, center: Vector3, size: Vector3, M: Dictionary) -> 
 	for k in n:
 		# 아래 두 조각은 청회색 돌 (짙은 밑동 + 밝은 몸통: 멀리서도 기둥 모양이 또렷하다)
 		var piece := "col_shaft_dark" if k < 2 and n >= 4 else "col_shaft"
+		# 세월에 깨진 조각을 섞는다 (모서리·이음매가 떨어져 나가고 금이 감; 자리마다 고정)
+		var wv := (absi(int(center.x * 7.0 + center.z * 13.0)) + k * 5) % 4
+		if wv > 0:
+			piece += "_w%d" % (wv - 1)
 		_put(p, piece, M, Transform3D(Basis.from_scale(Vector3(sc.x, th, sc.z)), c0 + Vector3.UP * (bottom + BASE_H - 0.02 + k * th)))
 	# 경기장 가운데를 보는 면에 문장판 (기둥 2/3 높이)
 	if n >= 4:
 		var fd := Vector3(-signf(center.x), 0, 0) if absf(center.x) >= absf(center.z) else Vector3(0, 0, -signf(center.z))
 		var half := (size.x if fd.x != 0.0 else size.z) * 0.5 - 0.04 * (sc.x if fd.x != 0.0 else sc.z)
 		medallion(p, c0 + fd * (half + 0.01) + Vector3.UP * (bottom + BASE_H + shaft * 0.66), fd, M, 0.9)
+	# 청동 용: 꼬리는 주춧돌 위, 몸은 경기장 가운데를 보는 모서리를 물결치며 감고 올라 기둥머리 밑에서 고개를 내민다
+	if n >= 3:
+		var lv := clampi(n, 3, 10)
+		var dg := Vector3(-1.0 if center.x >= 0.0 else 1.0, 0, -1.0 if center.z >= 0.0 else 1.0)
+		var rot := Basis(Vector3.UP, atan2(dg.x, dg.z) - atan2(1.0, 1.0))
+		var ys := shaft / lv
+		_put(p, "dragon_%d" % lv, M, Transform3D(rot * Basis.from_scale(Vector3(sc.x, ys, sc.z)), c0 + Vector3.UP * (bottom + BASE_H - 0.02)))
 	var band_y := bottom + size.y * 0.4
 	if band_y > bottom + BASE_H + 0.2 and band_y < top - CAP_H - 0.3:
 		_put(p, "col_band", M, Transform3D(Basis.from_scale(sc), c0 + Vector3.UP * band_y))
@@ -127,7 +138,18 @@ static func trim(p: Node3D, center: Vector3, size: Vector3, M: Dictionary, band:
 		var cb := Basis(Vector3.UP, th)
 		var o := cb * Vector3(size.x * 0.5, 0, size.z * 0.5) if corner % 2 == 0 else cb * Vector3(size.z * 0.5, 0, size.x * 0.5)
 		for k in rows:
-			_put(p, "quoin", M, Transform3D(cb.scaled_local(Vector3(1, rh, 1)), c0 + o + Vector3.UP * (y0 + k * rh)))
+			var qv := (corner * 3 + k + absi(int(center.x + center.z))) % 4
+			_put(p, "quoin" if qv >= 2 else "quoin_w%d" % qv, M, Transform3D(cb.scaled_local(Vector3(1, rh, 1)), c0 + o + Vector3.UP * (y0 + k * rh)))
+
+
+## 위 모서리 넷에 용머리 낙수받이 (처마 밑)
+static func gargoyles(p: Node3D, center: Vector3, size: Vector3, M: Dictionary) -> void:
+	var y := center.y + size.y * 0.5 - CORNICE_H - 0.12
+	for sx in [-1.0, 1.0]:
+		for sz in [-1.0, 1.0]:
+			var dg := Vector3(sx, 0, sz).normalized()
+			var at := Vector3(center.x + sx * size.x * 0.5, y, center.z + sz * size.z * 0.5)
+			_put(p, "gargoyle", M, Transform3D(face_basis(dg), at + dg * 0.03))
 
 
 ## 1m 조각을 한 변을 따라 늘어놓는다 (끝이 남지 않게 조금씩 늘림). b: 면 틀, at: 변 가운데
