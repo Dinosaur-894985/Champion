@@ -308,6 +308,7 @@ func _setup_duel() -> void:
 		player.attack_started.connect(d.on_target_attack)
 		player.charge_started.connect(d.on_target_charge)
 		player.feinted.connect(d.on_target_feint)
+		player.ult_event.connect(d.on_target_ult_event)
 		d.combat_event.connect(hud.show_event)
 		# 결과 화면에 쓸 준 피해 (상대마다 따로 센다)
 		var hp_seen := [d.hp]

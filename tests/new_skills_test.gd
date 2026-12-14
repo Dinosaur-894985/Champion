@@ -118,6 +118,9 @@ func _process(_delta: float) -> bool:
 		return false
 	var p: Player = _game.player
 	var ai: Duelist = _game.duelist
+	if is_instance_valid(ai):
+		ai._taken_scale = 1.0   # 기술 점검은 난이도 보정(받는 피해·휘청 시간) 없이 기본 수치로 잰다
+		ai._stun_scale = 1.0
 	if not p.controls_enabled and not _v.has("start"):
 		return false
 	_f += 1
