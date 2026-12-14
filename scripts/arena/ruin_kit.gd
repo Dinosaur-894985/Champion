@@ -97,7 +97,10 @@ static func pillar(p: Node3D, center: Vector3, size: Vector3, M: Dictionary) -> 
 	if n >= 4:
 		var fd := Vector3(-signf(center.x), 0, 0) if absf(center.x) >= absf(center.z) else Vector3(0, 0, -signf(center.z))
 		var half := (size.x if fd.x != 0.0 else size.z) * 0.5 - 0.04 * (sc.x if fd.x != 0.0 else sc.z)
-		medallion(p, c0 + fd * (half + 0.01) + Vector3.UP * (bottom + BASE_H + shaft * 0.66), fd, M, 0.9)
+		# 방패 문장판: 용이 감은 모서리 반대쪽으로 조금 비켜서 (용 발이 가리지 않게)
+		var dgc := Vector3(-1.0 if center.x >= 0.0 else 1.0, 0, -1.0 if center.z >= 0.0 else 1.0)
+		var away := -(dgc - fd * dgc.dot(fd)).normalized() if n >= 3 else Vector3.ZERO
+		_put(p, "plaque", M, Transform3D(face_basis(fd).scaled_local(Vector3.ONE * clampf(sc.x, 0.9, 1.3)), c0 + fd * (half + 0.01) + away * 0.42 * sc.x + Vector3.UP * (bottom + BASE_H + shaft * 0.6)))
 	# 청동 용: 꼬리는 주춧돌 위, 몸은 경기장 가운데를 보는 모서리를 물결치며 감고 올라 기둥머리 밑에서 고개를 내민다
 	if n >= 3:
 		var lv := clampi(n, 3, 10)
@@ -140,6 +143,11 @@ static func trim(p: Node3D, center: Vector3, size: Vector3, M: Dictionary, band:
 		for k in rows:
 			var qv := (corner * 3 + k + absi(int(center.x + center.z))) % 4
 			_put(p, "quoin" if qv >= 2 else "quoin_w%d" % qv, M, Transform3D(cb.scaled_local(Vector3(1, rh, 1)), c0 + o + Vector3.UP * (y0 + k * rh)))
+
+
+## 소품 하나 (at = 바닥, d = 앞, 크기 sc)
+static func prop(p: Node3D, name: String, at: Vector3, d: Vector3, M: Dictionary, sc := 1.0) -> MeshInstance3D:
+	return _put(p, name, M, Transform3D(face_basis(d).scaled_local(Vector3.ONE * sc), at))
 
 
 ## 위 모서리 넷에 용머리 낙수받이 (처마 밑)

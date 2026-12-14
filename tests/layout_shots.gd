@@ -7,7 +7,8 @@ const GAME := preload("res://scenes/main.tscn")
 const SPOTS := {
 	"a": [["0_warm", Vector3(0, 21, 27), Vector3(0, 0, -2)], ["2_eye", Vector3(0, 1.7, 9), Vector3(0, 3.0, -6)],
 		["3_close", Vector3(-3, 2.2, 3), Vector3(-7, 3.5, 7)], ["4_side", Vector3(10, 2.0, 12), Vector3(-6, 2.0, -12)], ["1_over", Vector3(0, 21, 27), Vector3(0, 0, -2)],
-		["5_house", Vector3(-6.5, 2.2, -3.5), Vector3(-12, 2.0, 0)], ["6_gallery", Vector3(3, 2.0, -7.5), Vector3(-1, 1.6, -13)]],
+		["5_house", Vector3(-6.5, 2.2, -3.5), Vector3(-12, 2.0, 0)], ["6_gallery", Vector3(3, 2.0, -7.5), Vector3(-1, 1.6, -13)],
+		["7_shrine", Vector3(4.5, 2.2, 19.5), Vector3(0, 1.4, 26)], ["8_plaque", Vector3(-2.0, 3.2, 8.5), Vector3(-7, 4.2, 7)]],
 	"b": [["0_warm", Vector3(0, 21, 27), Vector3(0, 0, -2)], ["2_eye", Vector3(0, 1.7, 5), Vector3(0, 4.0, -10)],
 		["3_close", Vector3(5, 2.2, 3), Vector3(0, 4.0, 10)], ["4_side", Vector3(6, 2.0, -4), Vector3(13.5, 2.0, -13.5)], ["1_over", Vector3(0, 21, 27), Vector3(0, 0, -2)]],
 	"c": [["0_warm", Vector3(0, 21, 27), Vector3(0, 0, -2)], ["2_eye", Vector3(0, 1.7, 7), Vector3(0, 3.0, -6)],

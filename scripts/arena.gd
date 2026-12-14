@@ -714,6 +714,14 @@ func _make_materials() -> void:
 	glow.emission = Color(1.0, 0.64, 0.34)
 	glow.emission_energy_multiplier = 1.4
 	_mats.glow = glow
+	# 하늘 결투 신전: 녹청(오래된 청동) + 돌등의 옥빛
+	_mats.verdigris = LowPoly.mat(Color(0.40, 0.60, 0.52), 0.7, 0.25)
+	var jade := StandardMaterial3D.new()
+	jade.albedo_color = Color(0.62, 1.0, 0.72)
+	jade.emission_enabled = true
+	jade.emission = Color(0.42, 0.95, 0.58)
+	jade.emission_energy_multiplier = 1.6
+	_mats.jade_glow = jade
 	var vc := StandardMaterial3D.new()
 	vc.vertex_color_use_as_albedo = true
 	vc.vertex_color_is_srgb = true

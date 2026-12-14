@@ -21,6 +21,8 @@ var stone_a: Color
 var stone_b: Color
 var slate: Color
 var bronze := Color(0.66, 0.52, 0.32)
+var verdigris := Color(0.40, 0.60, 0.52)
+var grng := RandomNumberGenerator.new()   # 새긴 무늬 돌 고르기 (돌판 모양 난수와 따로)
 var grout: Color
 
 
@@ -29,6 +31,7 @@ static func build(a: Arena, surface_tools: Array) -> void:
 	f.arena = a
 	f.sts = surface_tools
 	f.rng.seed = 20261213
+	f.grng.seed = 1214
 	f.pal = a._pal
 	f.stone_a = Color(0.86, 0.80, 0.70)
 	f.stone_b = Color(0.80, 0.73, 0.62)
@@ -67,6 +70,7 @@ func _radial(lo: Vector2, hi: Vector2) -> void:
 	var radii := [MOTIF_R, 2.45, 3.5, 4.5, 5.5, 6.5, DUEL_R - 0.12]
 	for i in radii.size() - 1:
 		_annulus(radii[i], radii[i + 1], 1.15, i * 0.37, lo, hi, false)
+	_motif()
 	# 결투 원 둘레: 청동 띠 (상감, 돌판보다 살짝 낮게)
 	_annulus(DUEL_R - 0.12, DUEL_R + 0.12, 0.6, 0.0, lo, hi, true)
 	var r := DUEL_R + 0.12
@@ -131,7 +135,10 @@ func _courses(r: int, lo: Vector2, hi: Vector2) -> void:
 			var rect := _rect(x, x + w, y, y + h, long_x)
 			var poly := _clip(rect, lo, hi)
 			if poly.size() >= 3:
-				_slab(r, poly, _stone_col(r))
+				var sc := _stone_col(r)
+				_slab(r, poly, sc)
+				if w * h > 1.3 and grng.randf() < 0.07:
+					_glyph(r, poly, sc)
 			x += w
 		y += h
 
@@ -222,13 +229,86 @@ func _emblem(r: int, c: Vector2, s: float) -> void:
 			c + Vector2(-0.065, 0.48) * s, c + Vector2(-0.09, -0.1) * s])
 
 
-func _inlay(r: int, poly: Array) -> void:
+func _inlay(r: int, poly: Array, col := Color(-1, 0, 0), y := 0.004) -> void:
+	if col.r < 0.0:
+		col = bronze
 	poly = _ccw(poly)
 	var st: SurfaceTool = sts[r]
 	for i in range(1, poly.size() - 1):
-		_v(st, Vector3(poly[0].x, 0.004, poly[0].y), Vector3.UP, bronze)
-		_v(st, Vector3(poly[i].x, 0.004, poly[i].y), Vector3.UP, bronze)
-		_v(st, Vector3(poly[i + 1].x, 0.004, poly[i + 1].y), Vector3.UP, bronze)
+		_v(st, Vector3(poly[0].x, y, poly[0].y), Vector3.UP, col)
+		_v(st, Vector3(poly[i].x, y, poly[i].y), Vector3.UP, col)
+		_v(st, Vector3(poly[i + 1].x, y, poly[i + 1].y), Vector3.UP, col)
+
+
+## 상감 선 (a→b, 폭 w). 끝을 w/2 늘려 꺾이는 곳이 비지 않게
+func _line(r: int, a: Vector2, b: Vector2, w: float, col: Color, y := 0.004) -> void:
+	var d := (b - a).normalized()
+	var n := Vector2(-d.y, d.x) * (w * 0.5)
+	a -= d * (w * 0.5)
+	b += d * (w * 0.5)
+	_inlay(r, [a - n, b - n, b + n, a + n], col, y)
+
+
+## 가운데 결투 무늬 (Aicron 시안 참고): 녹청 고리, 겹친 두 세모(육각별), 안쪽 육각, 결투 원 안쪽 세모 표지 여섯
+func _motif() -> void:
+	var n := 56
+	for k in n:
+		var a0 := TAU * k / n
+		var a1 := TAU * (k + 1) / n
+		_inlay(0, [Vector2(cos(a0), sin(a0)) * 3.4, Vector2(cos(a1), sin(a1)) * 3.4,
+				Vector2(cos(a1), sin(a1)) * 3.62, Vector2(cos(a0), sin(a0)) * 3.62], verdigris)
+	for t in 2:
+		var pts: Array = []
+		for k in 3:
+			var a := TAU * k / 3.0 + t * PI / 3.0 + PI / 6.0
+			pts.append(Vector2(cos(a), sin(a)) * 3.2)
+		for k in 3:
+			_line(0, pts[k], pts[(k + 1) % 3], 0.13, bronze, 0.005)
+	var hexp: Array = []
+	for k in 6:
+		var a := TAU * k / 6.0
+		hexp.append(Vector2(cos(a), sin(a)) * 1.85)
+	for k in 6:
+		_line(0, hexp[k], hexp[(k + 1) % 6], 0.1, bronze, 0.005)
+	# 세모 표지: 별 끝과 같은 방향, 안쪽을 가리킴 (속이 빈 세모 + 안쪽 녹청 세모)
+	for k in 6:
+		var a := TAU * k / 6.0 + PI / 6.0
+		var dir := Vector2(cos(a), sin(a))
+		var side := Vector2(-dir.y, dir.x)
+		var tip := dir * 5.25
+		var b0 := dir * 6.45 + side * 0.78
+		var b1 := dir * 6.45 - side * 0.78
+		_line(0, tip, b0, 0.11, bronze, 0.005)
+		_line(0, b0, b1, 0.11, bronze, 0.005)
+		_line(0, b1, tip, 0.11, bronze, 0.005)
+		_inlay(0, [dir * 5.75, dir * 6.2 + side * 0.3, dir * 6.2 - side * 0.3], verdigris, 0.005)
+
+
+## 새긴 무늬 돌 (디딤돌처럼): 돌판 가운데에 얕게 판 고리·갈고리 무늬
+func _glyph(r: int, poly: Array, col: Color) -> void:
+	var c := Vector2.ZERO
+	for q in poly:
+		c += q
+	c /= poly.size()
+	var s := 0.32
+	var rot := grng.randf_range(0.0, TAU)
+	var dark := col.darkened(0.32)
+	var kind := grng.randi_range(0, 2)
+	var pts: Array = []
+	match kind:
+		0:   # 소용돌이
+			for i in 9:
+				var a := i * 0.75
+				pts.append(Vector2(cos(a), sin(a)) * s * (0.25 + i * 0.09))
+		1:   # 갈고리 둘
+			pts = [Vector2(-0.9, -0.6), Vector2(-0.9, 0.5), Vector2(0.0, 0.8), Vector2(0.9, 0.5), Vector2(0.9, -0.1), Vector2(0.2, -0.1)]
+			for i in pts.size():
+				pts[i] *= s
+		_:   # 물결
+			for i in 7:
+				pts.append(Vector2(-0.9 + i * 0.3, sin(i * 1.3) * 0.35) * s)
+	for i in pts.size() - 1:
+		_line(r, c + (pts[i] as Vector2).rotated(rot), c + (pts[i + 1] as Vector2).rotated(rot), 0.055, dark, 0.002)
 
 
 # ---------------- 다각형 도우미 ----------------
