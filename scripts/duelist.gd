@@ -44,21 +44,26 @@ var charge_chance := 0.18       # 거리가 벌어졌을 때 차지 베기
 var read_skill := 0.55          # 상대 공격 방향을 보고 맞게 막을 확률 (나머지는 버릇으로 짐작)
 var feint_chance := 0.3         # 공격 준비 중 방향을 바꾸거나 잡기로 바꾸는 속임수
 var grab_chance := 0.35         # 막고 있는 상대에게 다가가 잡기
-## 난이도: Game.ai_difficulty() 가 정한다. "normal"(보통)은 위 기본값 그대로.
+## 난이도: Game.ai_difficulty() 가 정한다. 위 기본값에 난이도 표를 덮어쓴다.
 ## 쉬움은 굼뜨고 덜 막고 덜 아프게, 어려움은 빨리 읽고 잘 막고 속임수도 자주.
 ## read: 공격 방향 읽기 더하기, windup: 휘두르는 준비·회복 시간 배율, damage: 주는 피해 배율,
 ## special: 필살기가 차면 쓰는 확률
 ## 어려움 전용: late_read 늦게 방향 틀기, stun 휘청 시간 배율, taken 받는 피해 배율, kite 원거리 무기 거리 벌리기.
-## 어려움 목표: 사람처럼 반응하는 점검 봇(bot=good react=12)이 20%대만 이기기 (연습 상대)
+## ult_sense: 상대 필살기를 알아보고 제때 피하는 확률 (_answer_ult).
+## 목표 (점검 봇 bot=good react=12 ult=1, 필살기까지 쓰는 사람 흉내): 보통 약 50%, 어려움 약 20%만 봇이 이긴다.
+## 2026-12-14 보통을 올림: 예전 보통은 필살기 쓰는 봇에게 거의 다 졌다 (쉬움은 그대로).
 const DIFFICULTY := {
 	"easy": {"aggression": 0.48, "block_chance": 0.28, "parry_chance": 0.14, "dodge_chance": 0.08,
 		"reaction_time": 0.2, "counter_chance": 0.35, "combo_chance": 0.35, "charge_chance": 0.12,
 		"feint_chance": 0.1, "grab_chance": 0.18, "read": -0.15, "windup": 1.2, "damage": 0.85, "special": 0.3},
-	"normal": {},
+	"normal": {"aggression": 0.6, "block_chance": 0.53, "parry_chance": 0.37, "dodge_chance": 0.2,
+		"reaction_time": 0.07, "counter_chance": 0.78, "combo_chance": 0.62, "read": 0.08, "feint_chance": 0.36,
+		"grab_chance": 0.4, "windup": 0.92, "damage": 1.08, "special": 0.7, "late_read": 0.35, "stun": 0.75,
+		"taken": 0.88, "ult_sense": 0.6},
 	"hard": {"aggression": 0.62, "block_chance": 0.58, "parry_chance": 0.42, "dodge_chance": 0.24,
 		"reaction_time": 0.05, "counter_chance": 0.85, "combo_chance": 0.68, "charge_chance": 0.2,
 		"feint_chance": 0.42, "grab_chance": 0.45, "read": 0.15, "windup": 0.84, "damage": 1.15, "special": 0.8,
-		"late_read": 0.75, "stun": 0.5, "taken": 0.7, "kite": 2.4},
+		"late_read": 0.75, "stun": 0.5, "taken": 0.7, "kite": 2.4, "ult_sense": 0.9},
 }
 const DIFFICULTY_NAMES := {"easy": "쉬움", "normal": "보통", "hard": "어려움"}
 var difficulty := "normal"
@@ -73,6 +78,9 @@ var _stun_scale := 1.0          # 휘청·튕겨남에서 정신 차리는 시�
 var _taken_scale := 1.0         # 받는 피해 배율 (몸이 단단하다)
 var _late_checked := false
 var _kite_scale := 1.0          # 활·지팡이·총·수리검: 붙으면 뒤로 빠져 거리를 벌리는 정도
+## 상대 필살기 알아보기: 어떤 필살기가 언제 오는지 알고 제때 옆으로 피할 확률 (쉬움 0 = 예전처럼 대충 막거나 피함)
+var ult_sense := 0.0
+var _hold_fire := 0.0           # 한손검 받아치기 자세 앞에서는 이 시간 동안 치지 않는다
 ## 튜토리얼 연습 상대: 혼자 판단하지 않고, 다가와 서서 천천히 한 방씩만 휘두른다.
 ## 막거나 피하지 않고, 속임수도 안 쓰고, 쓰러지지도 않는다 (scripts/tutorial.gd 가 조종).
 var tutor := false
@@ -289,6 +297,7 @@ func _physics_process(delta: float) -> void:
 	if active and not dead:
 		add_gauge(Weapons.GAUGE.regen * delta)
 	_alert = maxf(_alert - delta, 0.0)
+	_hold_fire = maxf(_hold_fire - delta, 0.0)
 	_move_cd -= delta
 	if state == "idle":
 		_tutor_cd -= delta
@@ -402,10 +411,12 @@ func _apply_difficulty() -> void:
 				_taken_scale = float(d.taken)
 			"kite":
 				_kite_scale = float(d.kite)
+			"ult_sense":
+				ult_sense = float(d.ult_sense)
 			_:
 				set(k, d[k])
 	# 무기 표 ai 칸의 어려움 전용 보정 (빠른 무기는 어려움 특성과 겹쳐 유난히 세짐)
-	if difficulty == "hard":
+	if difficulty in ["normal", "hard"]:
 		late_read *= _style("hard_late_read")
 		_damage_scale *= _style("hard_damage")
 		_taken_scale *= _style("hard_taken")
@@ -495,6 +506,11 @@ func _think() -> void:
 		return
 	if _grab_wait > 0.0:
 		_think_t = 0.1   # 잡으러 다가가는 중
+		return
+	if _hold_fire > 0.0:
+		# 상대가 받아치기 자세다: 치면 당한다. 거리를 두고 돌며 검기를 피할 준비
+		sm.go("circle")
+		_think_t = minf(_hold_fire, 0.2)
 		return
 	if _think_skills():
 		return
@@ -696,6 +712,8 @@ func on_target_attack(kind: String) -> void:
 		mind.saw_grab()
 	else:
 		mind.saw_attack(dir)
+	if kind == "special" and _answer_ult():
+		return
 	if kind != "grab" and Weapons.move(target.weapon, kind).has("projectile") and skills.can_use("reflect") \
 			and (_can_react() or state == "block") and randf() < 0.6:
 		# 던지거나 쏘려 한다: 반사 방벽을 세워 되돌려 보낸다
@@ -774,6 +792,59 @@ func on_target_attack(kind: String) -> void:
 		_dash_dir(-0.2, 1.0)   # 옆으로 피하기
 	elif r < block + dodge + 0.1:
 		_dash_dir(-1.0, 0.4)
+
+
+## 상대 필살기를 알아보고 맞춰 피한다 (난이도 ult_sense 만큼). 대처했으면 true.
+## 필살기마다 위험이 오는 때가 달라서, 그때에 맞춰 무적 대시(옆으로)를 쓴다.
+func _answer_ult() -> bool:
+	if ult_sense <= 0.0 or not (_can_react() or state in ["block", "windup"]) or randf() > ult_sense:
+		return false
+	var data: Dictionary = Weapons.move(target.weapon, "special")
+	var eff := str(data.get("effect", ""))
+	var wu := float(data.get("windup", 0.1))
+	var act := float(data.get("active", 0.3))
+	if state == "windup" and _attack != "special":
+		_back_to_neutral()   # 휘두르려던 걸 거둔다 (받아치기·돌진에 맞부딪치지 않게)
+	match eff:
+		"vow":
+			# 받아치기 자세: 치지 말고 기다렸다가, 자세가 끝나며 날아오는 검기를 옆으로 피한다
+			_hold_fire = wu + act + 0.15
+			_ult_dodge_later(wu + act - 0.1)
+		"colossus", "snipe":
+			# 모으는 필살기: 놓는 순간(on_target_ult_event)에 피한다. 그동안은 옆으로 돈다
+			_hold_fire = 0.6
+			sm.go("circle")
+		"leap":
+			_ult_dodge_later(wu + act * 0.75)
+		"javelin", "bolt", "meteor":
+			_ult_dodge_later(wu)
+		"dance":
+			return false   # 순간이동 베기는 피할 수 없다: 예전처럼 막거나 버틴다
+		_:
+			# 오래 가는 필살기(회전 방벽, 끌어당김, 총 난사, 칼날 궤도): 바로 물러나며 피한다
+			_ult_dodge_later(wu, -0.7)
+	return true
+
+
+## t초 뒤(반응 시간 빼고) 무적 대시로 피한다. back: 뒤로 빠지는 정도 (0 = 순수 옆)
+func _ult_dodge_later(t: float, back := -0.25) -> void:
+	await get_tree().create_timer(maxf(t - 0.06, 0.0), false).timeout
+	if dead or not active or not (_can_react() or state in ["block", "dash"]):
+		return
+	if skills.can_use("blink") and randf() < 0.5:
+		_blink_dodge()
+		return
+	_dash_dir(back, 1.0)
+
+
+## 모으는 필살기(대검·활)를 놓았다: 반응 시간 뒤 옆으로 피한다
+func on_target_ult_event(kind: String) -> void:
+	if kind != "release" or ult_sense <= 0.0 or tutor or dead or not active or _blind():
+		return
+	_hold_fire = 0.0
+	if randf() > ult_sense:
+		return
+	_ult_dodge_later(reaction_time + 0.02, 0.0)
 
 
 ## 플레이어가 공격을 멈췄을 때 (속임수). 자주 속이면 다음엔 덜 서둘러 막는다.
