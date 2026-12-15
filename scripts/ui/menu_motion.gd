@@ -31,10 +31,11 @@ static func buttons_in(host: Node, rows: Array, slide := 60.0) -> void:
 		if m:
 			var to := m.get_theme_constant("margin_left")
 			m.add_theme_constant_override("margin_left", int(to - slide))
+			# 여백 트윈은 그 버튼 자신에게 붙인다: 메뉴가 빨리 바뀌어 버튼이 지워지면 트윈도 같이 멈춘다
+			# (host 에 붙이면 지워진 버튼을 붙잡은 함수가 매 프레임 오류를 낸다).
 			var setter := func(v: float) -> void:
-				if is_instance_valid(m):
-					m.add_theme_constant_override("margin_left", int(v))
-			tw.tween_method(setter, to - slide, float(to), DUR + 0.08).set_delay(delay).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+				m.add_theme_constant_override("margin_left", int(v))
+			_tween(m).tween_method(setter, to - slide, float(to), DUR + 0.08).set_delay(delay).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 		else:
 			c.pivot_offset = c.size / 2.0 if c.size.x > 0.0 else c.custom_minimum_size / 2.0
 			c.scale = Vector2(0.94, 0.94)

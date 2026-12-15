@@ -966,7 +966,10 @@ func _add_character_row() -> void:
 	var items := []
 	for i in slots.size():
 		var b: CharacterBuild = slots[i]
-		items.append([b.name if b else "+ 새로 만들기", "slot_%d" % i, str(i)])
+		var label := b.name if b else "+ 새로 만들기"
+		if b == null and str(i) == now and _player:
+			label = _player.build.name   # 빈 칸이지만 지금 기본 캐릭터로 싸우는 칸
+		items.append([label, "slot_%d" % i, str(i)])
 	_choice_row("내 캐릭터", items, now, 170)
 	var info := Label.new()
 	info.text = _player.build.summary() if _player else ""

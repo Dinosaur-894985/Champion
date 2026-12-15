@@ -379,7 +379,8 @@ static func apply_graphics() -> void:
 	# 외곽선은 깊이·면 방향 그림을 읽어야 하는데, MSAA 를 켜면 못 읽는다 → 외곽선을 쓰면 MSAA 대신 SMAA 로만 매끄럽게
 	vp.msaa_3d = Viewport.MSAA_DISABLED if outline_on() else q.msaa
 	# SMAA: 칼날·난간 같은 가는 선과 반짝이는 면의 계단을 한 번 더 매끄럽게 (가볍다, Godot 4.5+)
-	vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_SMAA if q.get("smaa", false) else Viewport.SCREEN_SPACE_AA_DISABLED
+	# (웹 호환 렌더러는 SMAA 를 못 써서 켜면 경고만 남는다)
+	vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_SMAA if q.get("smaa", false) and not is_compat() else Viewport.SCREEN_SPACE_AA_DISABLED
 	if not is_compat():
 		# 웹(호환 렌더러)은 해상도 낮추기를 지원하지 않는다.
 		# 전체 화면에서 해상도를 모니터보다 낮게 골랐으면 3D 를 그만큼 작게 그려 늘린다 (글자·메뉴는 그대로 선명)

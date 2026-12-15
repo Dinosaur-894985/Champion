@@ -4010,7 +4010,7 @@ func _ult_hold_update(delta: float) -> void:
 			var lv := int(floor(k * 3.0 + 0.001))
 			if lv > int(_ult.get("lv", 0)):
 				_ult.lv = lv
-				_play("charge_ready" if lv >= 3 else "swing", 1.0 + lv * 0.1, -2.0)
+				_play("charge_ready" if lv >= 3 else _wsnd("swing"), 1.0 + lv * 0.1, -2.0)
 				Fx.sparks(get_parent(), _blade_tip.global_position, Vector3.UP, 10 + lv * 6, UltKit.C_GIANT)
 				_shake = maxf(_shake, 0.15 * lv)
 			if is_instance_valid(_ult_blade):
