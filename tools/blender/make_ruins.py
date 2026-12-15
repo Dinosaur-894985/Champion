@@ -932,6 +932,8 @@ def dragon_pillar(levels):
         up = -up
     right = up.cross(fwd).normalized()
     dragon_head(p, lambda v: hp + right * v.x + up * v.y + fwd * v.z, 1.45)
+    # 용 몸은 판 이음매 없는 매끈한 청동 (리벳 판 무늬는 기둥 띠·장식에만)
+    p.mats = ["brass_plain" if m == "brass" else m for m in p.mats]
     return p.finish()
 
 
@@ -1046,6 +1048,113 @@ def gargoyle():
     up = Vector((0, math.cos(math.radians(20)), math.sin(math.radians(20))))
     hp = Vector((0, 0.16, 0.28))
     dragon_head(p, lambda v: hp + Vector((1, 0, 0)) * v.x + up * v.y + fwd * v.z, 0.62)
+    p.mats = ["brass_plain" if m == "brass" else m for m in p.mats]
+    return p.finish()
+
+
+# ================================================================ 움직이는 장치 (A 맵을 더 역동적으로)
+
+def ferry():
+    """떠다니는 돌판 (윗면 y=0, 2.6 x 2.6): 팔각 돌판 + 청동 테 + 녹청 육각 상감, 밑은 뾰족한 바위 덩어리 + 옥빛 등"""
+    p = Piece("ferry")
+    oc = lambda r: Piece.rsq(r, r, r * 0.42, 1)
+    p.loft([(-0.42, oc(1.22)), (-0.06, oc(1.3)), (0.0, oc(1.27))], "stone")
+    p.loft([(-0.5, oc(1.24)), (-0.4, oc(1.34)), (-0.3, oc(1.34)), (-0.26, oc(1.3))], "brass")
+    # 윗면 녹청 육각 (얇게 올림)
+    for k in range(6):
+        a0 = TAU * k / 6
+        a1 = TAU * (k + 1) / 6
+        ri, ro = 0.62, 0.74
+        pts = [(math.cos(a0) * ri, math.sin(a0) * ri), (math.cos(a1) * ri, math.sin(a1) * ri),
+               (math.cos(a1) * ro, math.sin(a1) * ro), (math.cos(a0) * ro, math.sin(a0) * ro)]
+        p.loft([(-0.01, pts), (0.012, pts)], "verdigris")
+    # 밑: 거꾸로 선 바위 (들쭉날쭉한 팔각 고리를 좁혀 가며)
+    rng = Rng(5)
+    loops = []
+    for i, (y, r) in enumerate(((-0.42, 1.18), (-0.9, 0.95), (-1.5, 0.62), (-2.1, 0.3), (-2.5, 0.08))):
+        pts = []
+        for k in range(10):
+            a = TAU * k / 10 + i * 0.2
+            rr = r * rng.f(0.8, 1.1)
+            pts.append((math.cos(a) * rr, math.sin(a) * rr))
+        loops.append((y, pts))
+    p.loft(list(reversed(loops)), "slate")
+    # 밑에 매단 옥빛 등
+    ptube(p, [Vector((0.0, -2.45, 0.0)), Vector((0.0, -2.75, 0.0))], 0.02, "brass", seg=5)
+    p.rbox(0.13, 0.13, -3.05, 0.3, 0.04, 0.03, "jade_glow", steps=1, n=2)
+    p.rbox(0.17, 0.17, -2.79, 0.06, 0.03, 0.0, "brass", n=2)
+    return p.finish()
+
+
+def sky_ring_outer():
+    """하늘 고리 바깥 테 (반지름 4.6, 굵기 0.34, 가운데 원점): 청동 관 + 돌 마디 여덟 (사슬 거는 곳)"""
+    p = Piece("sky_ring_outer")
+    R = 4.6
+    n = 64
+    path = [Vector((math.cos(TAU * k / n) * R, 0, math.sin(TAU * k / n) * R)) for k in range(n + 1)]
+    ptube(p, path, 0.2, "brass", seg=10)
+    for k in range(8):
+        a = TAU * k / 8 + math.pi / 8
+        c = Vector((math.cos(a) * R, 0, math.sin(a) * R))
+        t = Vector((-math.sin(a), 0, math.cos(a)))
+        ptube(p, [c - t * 0.32, c - t * 0.25, c + t * 0.25, c + t * 0.32], [0.24, 0.32, 0.32, 0.24], "stone", seg=8)
+    return p.finish()
+
+
+def sky_ring_inner():
+    """하늘 고리 안쪽 (돈다): 녹청 육각별 두 겹 + 가운데 결속 고리와 칼 문장"""
+    p = Piece("sky_ring_inner")
+    for t, r, m in ((0, 4.1, "verdigris"), (1, 4.1, "brass")):
+        pts = []
+        for k in range(3):
+            a = TAU * k / 3 + t * math.pi / 3
+            pts.append(Vector((math.cos(a) * r, 0, math.sin(a) * r)))
+        for k in range(3):
+            a, b = pts[k], pts[(k + 1) % 3]
+            ptube(p, [a, a.lerp(b, 0.5), b], 0.09, m, seg=6)
+    # 가운데 육각 고리 (서 있음, 위아래로 보이게) + 칼날
+    hexr = [Vector((math.cos(TAU * k / 6 + math.pi / 6) * 1.1, math.sin(TAU * k / 6 + math.pi / 6) * 1.1, 0)) for k in range(7)]
+    ptube(p, hexr, 0.13, "brass", seg=8)
+    blade = [(0, -1.7), (0.16, -0.3), (0.12, 1.4), (0, 1.75), (-0.12, 1.4), (-0.16, -0.3)]
+    flat(p, list(blade), -0.04, 0.08, "stone")
+    for k in range(6):
+        a = TAU * k / 6
+        ptube(p, [Vector((math.cos(a) * 1.0, 0, math.sin(a) * 1.0)), Vector((math.cos(a) * 2.2, 0, math.sin(a) * 2.2))], 0.05, "brass", seg=5)
+    return p.finish()
+
+
+def chain():
+    """사슬 1m (아래 y=0 → 위 y=1): 고리 다섯이 엇갈려 이어짐"""
+    p = Piece("chain")
+    for k in range(5):
+        y = 0.1 + k * 0.2
+        rot = (k % 2) * math.pi / 2
+        pts = []
+        for i in range(13):
+            a = TAU * i / 12
+            x = math.cos(a) * 0.06
+            yy = y + math.sin(a) * 0.11
+            pts.append(Vector((x * math.cos(rot), yy, x * math.sin(rot))))
+        ptube(p, pts, 0.018, "brass", seg=5)
+    return p.finish()
+
+
+def wind_vent():
+    """바람 기둥 받침 (반지름 1.7, 윗면 y=0.12): 청회색 둥근 단, 청동 테, 바람 구멍 살, 가운데 녹청 육각"""
+    p = Piece("wind_vent")
+    circ = lambda r, n=24: [(math.cos(TAU * k / n) * r, math.sin(TAU * k / n) * r) for k in range(n)]
+    p.loft([(-0.05, circ(1.75)), (0.06, circ(1.7)), (0.1, circ(1.6))], "slate")
+    p.loft([(0.06, circ(1.66)), (0.12, circ(1.66))], "brass")
+    p.loft([(0.06, circ(1.42)), (0.1, circ(1.42))], "window")
+    for k in range(12):
+        a = TAU * k / 12
+        d = Vector((math.cos(a), 0, math.sin(a)))
+        t = Vector((-d.z, 0, d.x))
+        a0 = d * 0.5 + Vector((0, 0.1, 0))
+        a1 = d * 1.42 + t * 0.25 + Vector((0, 0.1, 0))
+        ptube(p, [a0, a0.lerp(a1, 0.5) + Vector((0, 0.02, 0)), a1], 0.04, "brass", seg=5)
+    hexp = [(math.cos(TAU * k / 6) * 0.5, math.sin(TAU * k / 6) * 0.5) for k in range(6)]
+    p.loft([(0.06, hexp), (0.16, hexp)], "verdigris")
     return p.finish()
 
 
@@ -1056,7 +1165,7 @@ def main():
     out_dir = os.path.join(root, "assets", "arena")
     os.makedirs(out_dir, exist_ok=True)
     bpy.ops.wm.read_factory_settings(use_empty=True)
-    obs = [col_base(), col_shaft(), col_shaft("col_shaft_dark", "slate"), col_band().finish(), col_cap(), cornice(), base_mold(), quoin(), window(), door(), banner(), standard(), medallion(), stele(), bridge_arch(), zip_post(), pilaster(), pilaster_cap(), gargoyle(), plaque(), lantern(), bell_shrine(), ruin_wall()]
+    obs = [col_base(), col_shaft(), col_shaft("col_shaft_dark", "slate"), col_band().finish(), col_cap(), cornice(), base_mold(), quoin(), window(), door(), banner(), standard(), medallion(), stele(), bridge_arch(), zip_post(), pilaster(), pilaster_cap(), gargoyle(), plaque(), lantern(), bell_shrine(), ruin_wall(), ferry(), sky_ring_outer(), sky_ring_inner(), chain(), wind_vent()]
     for k in range(3):
         obs.append(col_shaft_worn("col_shaft_w%d" % k, "stone", 11 + k * 7))
         obs.append(col_shaft_worn("col_shaft_dark_w%d" % k, "slate", 53 + k * 5))

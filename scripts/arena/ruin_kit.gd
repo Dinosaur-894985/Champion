@@ -52,6 +52,8 @@ static func mesh(name: String, M: Dictionary, band: Material = null) -> Mesh:
 		out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a)
 		var sm := src.surface_get_material(s)
 		var mname := sm.resource_name if sm else "stone"
+		if mname == "brass_plain" and not M.has(mname):
+			mname = "brass"
 		var m: Material = band if (mname == "band" and band) else M.get(mname, M.get("stone2") if mname == "slate" else M.get("stone"))
 		out.surface_set_material(s, m)
 	_made[key] = out

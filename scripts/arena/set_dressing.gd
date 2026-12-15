@@ -97,6 +97,10 @@ static func _avoid_points(arena: Arena) -> Array:
 		out.append([Vector3(l.c.x, 0, l.c.y)])
 	for p in arena._lay.pads:
 		out.append([Vector3(p.c.x, 0, p.c.y)])
+	for u in arena._lay.get("updrafts", []):
+		out.append([Vector3(u.c.x, 0, u.c.y)])
+		out.append([Vector3(u.c.x + 1.2, 0, u.c.y)])
+		out.append([Vector3(u.c.x - 1.2, 0, u.c.y)])
 	for z in arena._lay.ziplines:
 		out.append([Vector3(z.a.x, 0, z.a.z)])
 		out.append([Vector3(z.b.x, 0, z.b.z)])
