@@ -352,6 +352,13 @@ func _build_sword() -> void:
 			for pair in [["r", fr.mat], ["l", fl.mat]]:
 				var w: Node3D = _fp_arms.wrist[pair[0]]
 				var v := FpArms.VIEW_SCALE
+				if Weapons.model_mesh("fists") != null:
+					# 블렌더 손목 보호대 (3인칭 몸과 같은 모델). 힘을 모으면 상아 덮개가 달아오른다
+					var gm: StandardMaterial3D = pair[1]
+					gm.albedo_color = Color(0.86, 0.8, 0.67)
+					gm.roughness = 0.55
+					Weapons.gauntlet(w, Vector3.ZERO, gm, build.accent(), pair[0] == "l", v)
+					continue
 				LowPoly.part(w, LowPoly.cyl(0.043 * v, 0.04 * v, 0.05 * v, 10), pair[1], Vector3.ZERO)
 				LowPoly.part(w, LowPoly.cyl(0.047 * v, 0.047 * v, 0.03 * v, 10), ring, Vector3(0, 0.035 * v, 0))
 			_fp_arms.set_target("r", base_r, "fist")

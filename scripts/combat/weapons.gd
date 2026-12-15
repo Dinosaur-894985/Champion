@@ -696,7 +696,10 @@ static func build_model(parent: Node3D, weapon: String, left_hand := false, opts
 	steel.emission_energy_multiplier = 0.0
 	var edge := LowPoly.mat(Color(0.93, 0.95, 0.98), 0.16, 0.9)
 	var fuller := LowPoly.mat(Color(0.52, 0.55, 0.6), 0.32, 0.85)
-	var brass := LowPoly.mat(Color(0.78, 0.6, 0.28), 0.38, 0.8)
+	# 청동 (결속 프레임). 이름은 예전 그대로 brass
+	var brass := LowPoly.mat(Color(0.56, 0.39, 0.25), 0.42, 0.75)
+	# 상아 (블렌더 모델의 자루·코등이·몸통)
+	var ivory := LowPoly.mat(Color(0.86, 0.8, 0.67), 0.55)
 	var leather := LowPoly.mat(Color(0.26, 0.15, 0.09), 0.9)
 	var dark := LowPoly.mat(Color(0.17, 0.18, 0.21), 0.45, 0.65)
 	var wood := LowPoly.mat(Color(0.47, 0.3, 0.16), 0.75)
@@ -864,7 +867,7 @@ static func build_model(parent: Node3D, weapon: String, left_hand := false, opts
 			blade_len = 0.34
 		"bow":
 			# 활: 가운데를 쥐고 두 활대가 위아래로 휘어 뻗는다. 앞(-Z)으로 불룩하고 시위는 뒤(+Z)
-			var limb := LowPoly.mat(Color(0.32, 0.2, 0.12), 0.6)
+			var limb := LowPoly.mat(Color(0.86, 0.8, 0.67) if model_mesh("bow") != null else Color(0.32, 0.2, 0.12), 0.55)
 			var horn := LowPoly.mat(Color(0.12, 0.1, 0.09), 0.5, 0.2)
 			extra.limb = limb
 			extra.horn = horn
@@ -1012,7 +1015,7 @@ static func build_model(parent: Node3D, weapon: String, left_hand := false, opts
 			tip_y = 0.0
 			blade_len = 0.1
 	_use_model(root, weapon, {"steel": steel, "edge": edge, "fuller": fuller, "brass": brass, "leather": leather, "dark": dark,
-			"wood": wood, "wood_dark": wood_dark, "accent": accent, "gem": gem, "crystal": extra.get("crystal", gem),
+			"wood": wood, "wood_dark": wood_dark, "ivory": ivory, "accent": accent, "gem": gem, "crystal": extra.get("crystal", gem),
 			"limb": extra.get("limb", wood), "horn": extra.get("horn", dark)})
 	var grip2: Node3D = null
 	if GRIP2.has(weapon):
@@ -1039,6 +1042,32 @@ static func build_model(parent: Node3D, weapon: String, left_hand := false, opts
 		out.bow = bow_parts
 		set_bow_draw(out, 0.0)
 	return out
+
+
+## 격투가 손목 보호대 (assets/weapons/fists.glb): 상아 팔 덮개 + 손등 결속 보석 + 청동 너클 띠.
+## 손 공간(+Y 팔꿈치 쪽, +X 손등)에 붙인다. glow = 힘을 모으면 달아오르는 재질 (상아 자리에 쓴다). 모델이 없으면 null.
+static func gauntlet(hand: Node3D, pos: Vector3, glow: Material, accent_c: Color, left := false, size := 1.0) -> MeshInstance3D:
+	var mesh := model_mesh("fists")
+	if mesh == null:
+		return null
+	var gem := LowPoly.mat(accent_c.lightened(0.25), 0.15, 0.3)
+	gem.emission_enabled = true
+	gem.emission = accent_c
+	gem.emission_energy_multiplier = 0.35
+	var mats := {"ivory": glow, "brass": LowPoly.mat(Color(0.56, 0.39, 0.25), 0.42, 0.75),
+			"leather": LowPoly.mat(Color(0.26, 0.15, 0.09), 0.9), "gem": gem}
+	var mi := MeshInstance3D.new()
+	mi.name = "Gauntlet"
+	mi.mesh = mesh
+	for i in mesh.get_surface_count():
+		var sm := mesh.surface_get_material(i)
+		var key := sm.resource_name if sm else ""
+		if mats.has(key):
+			mi.set_surface_override_material(i, mats[key])
+	mi.position = pos
+	mi.scale = Vector3(-size if left else size, size, size)
+	hand.add_child(mi)
+	return mi
 
 
 ## 블렌더로 만든 무기 모델 (assets/weapons/<무기>.glb, tools/blender/make_weapons.py). 있으면 기본 도형으로 조립한

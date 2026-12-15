@@ -1273,7 +1273,15 @@ func _build() -> void:
 		wrap.emission_enabled = true
 		wrap.emission = Color(1.0, 0.5, 0.1)
 		wrap.emission_energy_multiplier = 0.0
+		var guard_model := skinned and Weapons.model_mesh("fists") != null
+		if guard_model:
+			wrap.albedo_color = Color(0.86, 0.8, 0.67)   # 상아 보호대
+			wrap.roughness = 0.55
 		for wr in [_hand_r, _hand_l]:
+			if guard_model:
+				# 고품질 몸: 블렌더 손목 보호대 (힘을 모으면 상아 덮개가 달아오른다)
+				Weapons.gauntlet(wr, Vector3(0, SkinModel.PALM, 0), wrap, acc, wr == _hand_l)
+				continue
 			if skinned:
 				# 고품질 몸: 손목과 손등에 감은 붕대 (힘을 모으면 빛난다)
 				_p(wr, LowPoly.cyl(0.043, 0.04, 0.05, 10), wrap, Vector3(0, SkinModel.PALM, 0))
