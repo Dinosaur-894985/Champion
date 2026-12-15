@@ -300,9 +300,11 @@ static func _look_key(m: Material, no_color: bool) -> Variant:
 	return "|".join(parts)
 
 
-## mode 0: 바로 아래 자식만, 1: 메시가 아닌 노드 안까지 모두, 2: 가만히 있는 노드 안까지 (+ 그림자 끈 것도 따로 합침)
+## mode 0: 바로 아래 자식만, 1: 메시가 아닌 노드 안까지 모두, 2: 가만히 있는 노드 안까지
+##   (+ 그림자 끈 것, 그림자만 그리는 것도 따로 합침)
+## 합친 도형은 번호(인덱스)를 그대로 살려 같은 꼭짓점을 다시 쓴다: 그래픽 카드가 꼭짓점을 세 번씩 다시 계산하지 않는다.
 static func _merge(node: Node3D, mode: int, skip: Array, bake: bool) -> MeshInstance3D:
-	var groups := {}       # 열쇠 -> [꼭짓점, 법선, 색(또는 null), 재질, 그림자]
+	var groups := {}       # 열쇠 -> [꼭짓점, 법선, 색(또는 null), 재질, 그림자 설정, 번호]
 	var looks := {}        # 재질 -> 겉모습 열쇠 (한 번만 계산)
 	var order: Array = []
 	var stack: Array = [[node, Transform3D.IDENTITY]]
@@ -315,69 +317,81 @@ static func _merge(node: Node3D, mode: int, skip: Array, bake: bool) -> MeshInst
 				continue
 			var xf: Transform3D = it[1] * n3.transform
 			var mi := c as MeshInstance3D
-			var shadow := mi != null and mi.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_ON
-			if mi != null and mi.mesh != null and mi.get_child_count() == 0 and mi.visible \
-					and (shadow or (mode == 2 and mi.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF)) \
+			var cast: int = mi.cast_shadow if mi != null else -1
+			var ok_cast := cast == GeometryInstance3D.SHADOW_CASTING_SETTING_ON or (mode == 2 and \
+					(cast == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF or cast == GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY))
+			if mi != null and mi.mesh != null and mi.get_child_count() == 0 and mi.visible and ok_cast \
 					and mi.material_overlay == null and not skip.has(mi) and _plain(mi.mesh):
 				parts.append(mi)
 				var basis_n := xf.basis.inverse().transposed()
 				for s in mi.mesh.get_surface_count():
 					var m: Material = mi.material_override if mi.material_override else mi.mesh.surface_get_material(s)
 					var colored := bake and _bakeable(m)
-					var key: Variant = m
+					var key: Variant = [m, cast]
 					if bake:
 						if not looks.has(m):
 							looks[m] = _look_key(m, colored)
-						key = [looks[m], colored, shadow]
+						key = [looks[m], colored, cast]
 					if not groups.has(key):
-						groups[key] = [PackedVector3Array(), PackedVector3Array(), PackedColorArray() if colored else null, m, shadow]
+						groups[key] = [PackedVector3Array(), PackedVector3Array(), PackedColorArray() if colored else null, m, cast, PackedInt32Array()]
 						order.append(key)
 					var arr := mi.mesh.surface_get_arrays(s)
 					var vs: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
 					var ns: PackedVector3Array = arr[Mesh.ARRAY_NORMAL]
 					var idx: PackedInt32Array = arr[Mesh.ARRAY_INDEX] if arr[Mesh.ARRAY_INDEX] != null else PackedInt32Array()
 					var g: Array = groups[key]
-					var col := (m as BaseMaterial3D).albedo_color if colored else Color.WHITE
+					var base: int = g[0].size()
+					g[0].append_array(xf * vs)
+					var nn := PackedVector3Array()
+					nn.resize(ns.size())
+					for i in ns.size():
+						nn[i] = (basis_n * ns[i]).normalized()
+					g[1].append_array(nn)
+					if colored:
+						var cc := PackedColorArray()
+						cc.resize(vs.size())
+						cc.fill((m as BaseMaterial3D).albedo_color)
+						g[2].append_array(cc)
+					var gi: PackedInt32Array = g[5]
 					if idx.is_empty():
 						for i in vs.size():
-							g[0].append(xf * vs[i])
-							g[1].append((basis_n * ns[i]).normalized())
-							if colored:
-								g[2].append(col)
+							gi.append(base + i)
 					else:
-						for i in idx:
-							g[0].append(xf * vs[i])
-							g[1].append((basis_n * ns[i]).normalized())
-							if colored:
-								g[2].append(col)
+						var off := idx.duplicate()
+						for i in off.size():
+							off[i] += base
+						gi.append_array(off)
+					g[5] = gi
 			elif mi == null and (mode == 1 or (mode == 2 and _static_holder(n3) and not skip.has(c))):
 				stack.append([c, xf])
 	var res := MeshInstance3D.new()
-	res.mesh = _build(groups, order, true)
+	res.mesh = _build(groups, order, GeometryInstance3D.SHADOW_CASTING_SETTING_ON)
 	node.add_child(res)
-	var off := _build(groups, order, false)
-	if off.get_surface_count() > 0:
-		var res_off := MeshInstance3D.new()
-		res_off.mesh = off
-		res_off.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		node.add_child(res_off)
+	for cast in [GeometryInstance3D.SHADOW_CASTING_SETTING_OFF, GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY]:
+		var more := _build(groups, order, cast)
+		if more.get_surface_count() > 0:
+			var r2 := MeshInstance3D.new()
+			r2.mesh = more
+			r2.cast_shadow = cast
+			node.add_child(r2)
 	for p in parts:
 		p.get_parent().remove_child(p)
 		p.free()
 	return res
 
 
-## 모은 조각으로 도형 하나 (shadow: 그림자 드리우는 것만 / 안 드리우는 것만)
-static func _build(groups: Dictionary, order: Array, shadow: bool) -> ArrayMesh:
+## 모은 조각으로 도형 하나 (cast: 이 그림자 설정인 것만)
+static func _build(groups: Dictionary, order: Array, cast: int) -> ArrayMesh:
 	var out := ArrayMesh.new()
 	for key in order:
 		var g: Array = groups[key]
-		if g[4] != shadow:
+		if g[4] != cast:
 			continue
 		var a := []
 		a.resize(Mesh.ARRAY_MAX)
 		a[Mesh.ARRAY_VERTEX] = g[0]
 		a[Mesh.ARRAY_NORMAL] = g[1]
+		a[Mesh.ARRAY_INDEX] = g[5]
 		var m: Material = g[3]
 		if g[2] != null:
 			a[Mesh.ARRAY_COLOR] = g[2]

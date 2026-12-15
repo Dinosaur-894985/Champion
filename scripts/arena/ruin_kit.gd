@@ -16,6 +16,9 @@ const DOOR_OFF := 0.0     # 문 자리 (경기장 가운데를 보는 면의 가
 
 static var _src := {}     # 조각 이름 -> 원본 메시
 static var _made := {}    # [이름, 재질들] -> 경기장 재질을 입힌 메시
+static var _shadow := {}  # [이름, 재질] -> 그림자 전용 간단한 메시 (없으면 null)
+## 그림자 전용 모양은 세밀한 조각의 삼각형을 이만큼(이상)만 남긴 단계를 쓴다 (가져올 때 만든 LOD)
+const SHADOW_KEEP := 0.2
 
 
 ## 이 경기장 재질로 쓸 수 있나 (A 하늘의 흰 돌 모양에만)
@@ -60,12 +63,92 @@ static func mesh(name: String, M: Dictionary, band: Material = null) -> Mesh:
 	return out
 
 
+## 그림자 전용 간단한 모양 (렉 줄이기, 2026-12-16).
+## 해 그림자는 화면 한 장에 경기장을 여러 번(그림자 단계마다) 다시 그리는데, 세밀한 조각을 그대로 쓰면
+## 웹(크롬)에서 그리는 삼각형이 두 배가 넘었다. 그림자 모양은 멀리서 보는 실루엣이라
+## 가져올 때 미리 만든 간단한 단계(LOD)로 그려도 겉모습은 같다. 간단한 단계가 없는 작은 조각은 null.
+static func shadow_mesh(name: String, M: Dictionary) -> Mesh:
+	var key := "%s|%d" % [name, M.get("stone").get_instance_id()]
+	if _shadow.has(key):
+		return _shadow[key]
+	var src: Mesh = _source().get(name)
+	var vs := PackedVector3Array()
+	var idx := PackedInt32Array()
+	var full := 0
+	for s in src.get_surface_count():
+		var d: Dictionary = RenderingServer.mesh_get_surface(src.get_rid(), s)
+		var n0: int = d.get("index_count", 0)
+		full += n0
+		var pick := PackedInt32Array()
+		var lods: Array = d.get("lods", [])
+		var arr := src.surface_get_arrays(s)
+		var sv: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+		var ib: PackedByteArray = d.get("index_data", PackedByteArray())
+		var wide: bool = n0 > 0 and ib.size() / n0 == 4   # 꼭짓점이 많으면 번호가 4바이트
+		for lod in lods:
+			var bytes: PackedByteArray = lod.get("index_data", PackedByteArray())
+			var cnt := bytes.size() / (4 if wide else 2)
+			if cnt < n0 and cnt >= int(n0 * SHADOW_KEEP):
+				pick = bytes.to_int32_array() if wide else _u16(bytes)
+		if pick.is_empty():
+			pick = arr[Mesh.ARRAY_INDEX]
+		var base := vs.size()
+		vs.append_array(sv)
+		for i in pick:
+			idx.append(base + i)
+	var out: Mesh = null
+	if idx.size() < full:
+		var a := []
+		a.resize(Mesh.ARRAY_MAX)
+		a[Mesh.ARRAY_VERTEX] = vs
+		# 법선은 그림자 그리기에 안 쓰지만 합치기(merge_static)가 꼭짓점마다 하나씩 원한다
+		var nn := PackedVector3Array()
+		nn.resize(vs.size())
+		nn.fill(Vector3.UP)
+		a[Mesh.ARRAY_NORMAL] = nn
+		a[Mesh.ARRAY_INDEX] = idx
+		out = ArrayMesh.new()
+		out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a)
+		out.surface_set_material(0, M.get("stone"))
+	_shadow[key] = out
+	return out
+
+
+static func _u16(b: PackedByteArray) -> PackedInt32Array:
+	var out := PackedInt32Array()
+	out.resize(b.size() / 2)
+	for i in out.size():
+		out[i] = b.decode_u16(i * 2)
+	return out
+
+
 static func _put(p: Node3D, name: String, M: Dictionary, xf: Transform3D, band: Material = null) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
 	mi.mesh = mesh(name, M, band)
 	mi.transform = xf
 	p.add_child(mi)
+	# 그림자는 간단한 모양이 대신 드리운다 (보이는 건 세밀한 조각 그대로)
+	var sm := shadow_mesh(name, M)
+	if sm:
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var sh := MeshInstance3D.new()
+		sh.mesh = sm
+		sh.transform = xf
+		sh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
+		p.add_child(sh)
+		mi.set_meta("shadow_proxy", sh)
 	return mi
+
+
+## 이 조각은 그림자를 아예 드리우지 않게 (그림자 전용 모양도 지운다)
+static func no_shadow(mi: MeshInstance3D) -> void:
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	if mi.has_meta("shadow_proxy"):
+		var sh: Node = mi.get_meta("shadow_proxy")
+		mi.remove_meta("shadow_proxy")
+		if is_instance_valid(sh):
+			sh.get_parent().remove_child(sh)
+			sh.free()
 
 
 ## 바깥 방향 d 를 보는 면에 놓는 틀 (조각의 +Z 가 d, +X 가 면을 따라)

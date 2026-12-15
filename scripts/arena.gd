@@ -999,6 +999,8 @@ func _build_floor() -> void:
 		var mi := MeshInstance3D.new()
 		mi.mesh = (sts[r] as SurfaceTool).commit()
 		mi.material_override = _mats.floor
+		# 바닥은 맨 위 땅이라 그림자를 드리워도 보이는 곳이 없다: 그림자 그리기에서 빼서 가볍게 (렉 줄이기)
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		_rings[r].add_child(mi)
 		_floor_under(r)
 	_floor_tail()
