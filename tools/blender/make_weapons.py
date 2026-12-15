@@ -685,7 +685,7 @@ def fists(b):
     # 팔 덮개: 손목에서 팔꿈치 쪽으로, 위가 조금 넓다. 단면은 둥근 팔각
     rings = []
     for y, r in ((-0.012, 0.04), (0.0, 0.044), (0.07, 0.047), (0.13, 0.05), (0.142, 0.046)):
-        rings.append([V(math.cos(TAU * k / 10) * r * 1.08, y, math.sin(TAU * k / 10) * r) for k in range(10)])
+        rings.append([V(math.cos(TAU * k / 10) * r * 1.16, y, math.sin(TAU * k / 10) * r * 1.07) for k in range(10)])
     b.loft(rings, "ivory", caps=False)
     # 청동 테 (위·아래) + 가죽 끈
     for y in (-0.008, 0.135):
@@ -703,10 +703,10 @@ def fists(b):
     b.prism((0.04, -0.045, 0), 'x', 0.036, 0.01, "ivory", rot=0.0)
     b.badge((0.046, -0.045, 0), 'x', 0.022, 0.006, rot=0.0)
     # 너클 띠: 손가락 뿌리를 감싸는 청동 막대 + 징 넷
-    b.box((0.026, -0.092, 0), (0.026, 0.024, 0.088), "brass")
+    b.box((0.03, -0.092, 0), (0.026, 0.024, 0.09), "brass")
     for i in range(4):
         z = -0.033 + i * 0.022
-        b.at((0.04, -0.092, z), 'x')
+        b.at((0.044, -0.092, z), 'x')
         b.lathe([(0.0, 0.009), (0.006, 0.008), (0.012, 0.0)], "brass", seg=6)
         b.reset()
 
