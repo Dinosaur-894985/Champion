@@ -952,7 +952,8 @@ func _squad_wait_move() -> void:
 	to.y = 0
 	var l := to.length()
 	if l > 0.6:
-		var spd := _speed() if l < 4.0 else maxf(_speed(), RUN_SPEED * 0.8 * build.speed_mult())
+		# 자리가 멀거나, 차례를 막 마치고 내 코앞에 있으면 재빨리 물러난다 (다음 AI 와 엉키지 않게)
+		var spd := _speed() if l < 2.5 and _dist > 3.5 else maxf(_speed(), RUN_SPEED * 0.8 * build.speed_mult())
 		_move = to / l * minf(spd, l * 2.5)
 	else:
 		var side := Vector3(-_dir.z, 0, _dir.x)
@@ -964,6 +965,9 @@ func _squad_wait_move() -> void:
 func _start_attack(kind: String) -> void:
 	if spar and not _spar_engaged():
 		_back_to_neutral()   # 대련 상대는 (반격을 켜지 않으면) 때리지 않는다
+		return
+	if squad and not squad.may_attack(self) and not tutor:
+		_back_to_neutral()   # 여럿이 싸울 때 차례가 아니면 반격·연속기도 참는다 (막기·피하기는 한다)
 		return
 	if _mv(kind).has("projectile") and ammo_max > 0 and ammo <= 0:
 		kind = "slash1"   # 수리검이 떨어졌다: 손에 쥔 칼날로 벤다
