@@ -2031,6 +2031,11 @@ func _process(delta: float) -> void:
 	_ult.queue_redraw()
 	_gauge_label.modulate = Color(1.0, 0.85, 0.4) if _gauge_ready else Color(1, 1, 1, 0.75)
 	_hp_bar.warn = 0.35 + 0.55 * _heartbeat() if _low_hp else 0.0
+	# 심장 소리: 화면 깜빡임과 같은 박자 (한 박자마다 한 번). 메뉴가 열려 있으면 안 낸다
+	var beat_i := int(Time.get_ticks_msec() / 950)
+	if _low_hp and _fight.visible and beat_i != _beat_i:
+		Audio.play("heartbeat")
+	_beat_i = beat_i
 	_hp_num.modulate = Color(1.0, 0.5, 0.45) if _low_hp else Color.WHITE
 	_pulse = maxf(_pulse - delta * 5.0, 0.0)
 	var ch := _crosshair as Crosshair
@@ -2053,6 +2058,8 @@ func _process(delta: float) -> void:
 		target_a = 0.75 + sin(Time.get_ticks_msec() / 1000.0 * 18.0) * 0.25
 	_counter_vignette.modulate.a = move_toward(_counter_vignette.modulate.a, target_a, delta * 6.0)
 
+
+var _beat_i := 0
 
 ## 체력이 낮을 때 심장 박동: 쿵-쿵 두 번 뛰고 쉰다 (0~1)
 func _heartbeat() -> float:

@@ -147,9 +147,23 @@ func loop_start(key: String, sound: String, follow: Node3D, vol_db := 0.0) -> vo
 	p.bus = info.bus
 	p.unit_size = 7.0
 	p.volume_db = float(info.vol) + vol_db + SFX_DB
+	p.set_meta("sound", sound)
 	follow.add_child(p)
 	p.play()
 	_loops[key] = p
+
+
+## 계속 나는 소리의 크기를 바꾼다 (기본 음량에서 더할 dB). 없으면 아무 일도 안 한다
+func loop_volume(key: String, vol_db: float) -> void:
+	var p = _loops.get(key)
+	if p == null or not is_instance_valid(p):
+		return
+	var info: Dictionary = SoundBank.SFX.get(str(p.get_meta("sound", "")), {})
+	p.volume_db = float(info.get("vol", 0.0)) + vol_db + SFX_DB
+
+
+func is_looping(key: String) -> bool:
+	return _loops.has(key) and is_instance_valid(_loops[key])
 
 
 func loop_stop(key: String) -> void:
