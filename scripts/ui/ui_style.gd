@@ -201,7 +201,7 @@ static func _bounce(b: BaseButton, s: float, t: float) -> void:
 	if not is_instance_valid(b) or not b.is_inside_tree():
 		return
 	b.pivot_offset = b.size / 2.0
-	var old: Tween = b.get_meta("ui_tween", null)
+	var old: Tween = b.get_meta("ui_tween") if b.has_meta("ui_tween") else null   # 기본값 null 은 없을 때 오류를 낸다
 	if old and old.is_valid():
 		old.kill()
 	var tw := b.create_tween().set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)

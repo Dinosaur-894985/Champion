@@ -198,7 +198,8 @@ func show_build(b: CharacterBuild, slots: Array, active: int) -> void:
 	for i in slots.size():
 		var s: CharacterBuild = slots[i]
 		var btn := Button.new()
-		btn.text = s.name if s else "+ 새로 만들기"
+		# 처음 켠 사람: 지금 칸이 비어 있어도 기본 캐릭터로 싸우므로 그 이름을 보여 준다 (위 이름과 맞게)
+		btn.text = s.name if s else (b.name if i == active and b else "+ 새로 만들기")
 		btn.custom_minimum_size = Vector2(150, 42)
 		btn.add_theme_font_size_override("font_size", 16)
 		style_button(btn, "primary" if i == active else ("ghost" if s == null else "plain"), 0.18)
