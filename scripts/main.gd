@@ -698,11 +698,11 @@ func _countdown() -> void:
 		var final: bool = match_wins[0] == need - 1 and match_wins[1] == need - 1
 		sub = ("결승 라운드" if final else "%d 라운드" % match_round) + "   %d : %d" % [match_wins[0], match_wins[1]]
 	hud.versus(sub)
-	Audio.ui("countdown")
+	Audio.ui("versus")
 	await get_tree().create_timer(1.35, false).timeout
 	for t in ["3", "2", "1"]:
 		hud.count(t)
-		Audio.ui("countdown")
+		Audio.ui("count_" + t)
 		await get_tree().create_timer(0.7, false).timeout
 	hud.fight()
 	Audio.ui("fight")
@@ -921,11 +921,12 @@ func _cine_update() -> void:
 		var col := Color(1.0, 0.85, 0.3) if _cine_won else Color(1.0, 0.35, 0.3)
 		if _match_over:
 			_start_pose()   # 경기 끝: 이긴 쪽을 앞에서 비추며 승리 포즈
+			Audio.play("pose")
 			hud.show_big("승리!" if _cine_won else "패배", col, 2.2)
 			Audio.stinger("victory" if _cine_won else "defeat", "menu")
 		else:
 			hud.show_big("라운드 승리" if _cine_won else "라운드 패배", col, 1.0)
-			Audio.ui("fight" if _cine_won else "ui_back")
+			Audio.ui("round_win" if _cine_won else "round_lose")
 		if wins_needed() > 1:
 			hud.show_big_sub("%d : %d" % [match_wins[0], match_wins[1]], Color(1, 1, 1, 0.95), 1.2)
 	if _cine_step == 1 and not _match_over and _cine_t >= SLOW + 1.7:

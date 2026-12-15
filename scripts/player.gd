@@ -3188,6 +3188,7 @@ func _swing_release(boost: bool) -> void:
 	_flying = Vector2(velocity.x, velocity.z).length() > 6.0
 	_fly_grace = 0.25
 	_swing = false
+	Audio.loop_stop("swing_wind")
 	sm.go("free")
 
 
@@ -3236,6 +3237,10 @@ func _swing_update(delta: float) -> void:
 		_rope.slack = _swing_slack
 	if velocity.length() > SWING_TOP_SPEED:
 		velocity = velocity.normalized() * SWING_TOP_SPEED
+	# 흔들릴 때 귀를 스치는 바람: 빠를수록 크게
+	if not Audio.is_looping("swing_wind"):
+		Audio.loop_start("swing_wind", "swing_wind", self, -30.0)
+	Audio.loop_volume("swing_wind", lerpf(-24.0, 0.0, clampf(velocity.length() / SWING_TOP_SPEED, 0.0, 1.0)))
 	# 화면은 흔들리는 옆 방향으로 기운다 (_update_camera 가 _swing_roll 을 쓴다)
 	var side_v := (global_transform.basis.inverse() * velocity).x
 	_swing_roll = -clampf(side_v / 14.0, -1.0, 1.0) * deg_to_rad(9.0)
@@ -3250,6 +3255,7 @@ func _swing_update(delta: float) -> void:
 		_swing_release(false)   # 걸린 곳 높이를 넘어 휙 올라가면 그대로 놓고 날아간다
 	elif landed or (sm.time > 0.3 and get_real_velocity().length() < 1.0):
 		_swing = false
+		Audio.loop_stop("swing_wind")
 		sm.go("free")
 
 
@@ -3330,6 +3336,7 @@ func _grapple_exit() -> void:
 	_rope.slack = 0.0
 	_rope.release()
 	_swing = false
+	Audio.loop_stop("swing_wind")
 	_swing_slack = 0.0
 	_orbit = false
 	_ground = false

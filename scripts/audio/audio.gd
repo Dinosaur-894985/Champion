@@ -47,6 +47,14 @@ static func loop_start(key: String, sound: String, follow: Node3D, vol_db := 0.0
 	director().loop_start(key, sound, follow, vol_db)
 
 
+static func loop_volume(key: String, vol_db: float) -> void:
+	director().loop_volume(key, vol_db)
+
+
+static func is_looping(key: String) -> bool:
+	return director().is_looping(key)
+
+
 static func loop_stop(key: String) -> void:
 	director().loop_stop(key)
 

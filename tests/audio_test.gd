@@ -133,7 +133,7 @@ func _process(_delta: float) -> bool:
 			if _f >= 60 * 9:
 				var c: Dictionary = Audio.director().counts
 				var need := {
-					"countdown": c.has("countdown"), "fight": c.has("fight"),
+					"countdown": c.has("count_3") or c.has("countdown"), "fight": c.has("fight"),
 					"step": c.has("step"),
 					"warn": c.keys().any(func(k): return str(k).begins_with("warn_")),
 					"swing": c.keys().any(func(k): return str(k).begins_with("swing_") or k == "grab_whoosh"),

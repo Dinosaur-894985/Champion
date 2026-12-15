@@ -624,6 +624,17 @@ def build():
     SOUNDS_LOOP.append("zip_loop")
     add_loop("zip_loop", zip_loop, vol=-12.0)
 
+    def swing_wind(r, i):
+        # 웹스윙 중 귀를 스치는 바람 (빠를수록 크게 — 크기는 게임에서 정한다). 1.5초를 이어 붙여도 티가 안 나게 끝을 처음에 겹친다
+        d, xf = 1.5, 0.3
+        x = lp(hp(noise(d + xf, r), 250), 2200) + bp(noise(d + xf, r), 1500, 4500) * 0.25
+        x *= 0.8 + 0.2 * np.sin(2 * np.pi * np.arange(n_of(d + xf)) / SR / (d / 2))
+        body = x[:n_of(d)].copy()
+        a = np.linspace(0, 1, n_of(xf))
+        body[:n_of(xf)] = body[:n_of(xf)] * np.sqrt(a) + x[n_of(d):] * np.sqrt(1 - a)
+        return body
+    add_loop("swing_wind", swing_wind, vol=-10.0)
+
     add("plunge_dive", lambda r, i: mix(svf(noise(0.55, r), np.linspace(500, 3500, n_of(0.55)), 1.0) * bell(0.55, 0.9, 1.2),
                                         norm(rec("SWSH_Swoosh_OS", 5, 0.7)) * 0.5), 1, vol=-4.0)
     add("plunge_impact", lambda r, i: reverb(mix(norm(rec("FGHTImpt_PunchHardest_OS", 1, 0.62 + 0.06 * i)) * 1.2,
@@ -770,6 +781,98 @@ def build():
     add("bullet_ricochet", lambda r, i: mix(norm(kn("impactMetal_light", i + 1, 1.3)), norm(rec("WHSH_WhooshSmall_OS", i + 1, 1.6)) * 0.5), 2, vol=-8.0)
 
 
+    # ------------------------------------------------------------------
+    # 무기별 필살기 11종 (2026-12-15): 다른 소리를 빌려 쓰던 것을 저마다 진짜 녹음으로
+    # ------------------------------------------------------------------
+    def seq_(*parts):
+        return mix(*(at(x, t) for t, x in parts))
+
+    # 검 '맹세의 반격': 방패처럼 세운 칼에 '철컹' + 칼 뽑기 + 앞으로 퍼지는 바람
+    add("sp_vow", lambda r, i: reverb(seq_((0.0, norm(kn("impactPlate_heavy", 1, 0.85)) * 0.9), (0.02, norm(ken("drawKnife2")) * 0.7),
+                                           (0.18, norm(rec("SWSH_Swoosh_OS", 1, 0.8)) * 0.8)), 0.9, 0.25, r), 1, vol=-1.0)
+    # 대검 '거인의 칼': 낮게 '스르릉' 커지는 칼 + 큰 휘두르기 + 땅이 울리는 '쾅'
+    add("sp_colossus", lambda r, i: reverb(seq_((0.0, norm(vs(ken("drawKnife3"), 0.6)) * 0.8), (0.05, norm(rec("CLOTHMvmt_MovementWithGear_OS", 4, 0.8)) * 0.5),
+                                                (0.35, norm(rec("SWSH_Swoosh_OS", 6, 0.55)) * 1.0),
+                                                (0.62, norm(rec("FGHTImpt_PunchHardest_OS", 1, 0.55)) * 1.1), (0.62, norm(kn("impactMetal_heavy", 4, 0.6)) * 0.6),
+                                                (0.64, norm(rec("WOODImpt_LargeWoodDrop_OS", 1, 0.55)) * 0.7)), 1.6, 0.3, r), 1, vol=3.0)
+    # 쌍검 '그림자 연무': 뛰어오르는 옷자락 + 다섯 번 '쉭쉭' 베기, 마지막은 세게
+    add("sp_dance", lambda r, i: reverb(seq_((0.0, norm(rec("CLOTHMvmt_ClothingMovement_OS", 2, 1.2)) * 0.6), (0.0, norm(rec("WHSH_WhooshMedium_OS", 2, 0.9)) * 0.6),
+                                             *((0.16 + k * 0.1, mix(norm(rec("WHSH_WhooshSmall_OS", k + 1, 1.15 + 0.04 * k, 3)) * 0.6,
+                                                                    norm(ken("knifeSlice" if k % 2 == 0 else "knifeSlice2")) * (0.5 + 0.1 * k))) for k in range(5))),
+                                        0.8, 0.25, r), 1, vol=-1.0)
+    # 창 '비상 투창': 몸을 젖히는 '끼익' + 묵직하게 던지는 '후웅' + 멀리 꽂히는 '쿵'
+    add("sp_javelin", lambda r, i: reverb(seq_((0.0, norm(seg(vs(ken("creak3"), 1.3), 0.0, 0.3, 0.005, 0.1)) * 0.5),
+                                               (0.15, norm(rec("SWSH_Swoosh_OS", 3, 0.7)) * 1.0), (0.17, norm(rec("WHSH_WhooshMedium_OS", 3, 1.15)) * 0.6),
+                                               (0.7, norm(kn("impactWood_heavy", 2, 0.7)) * 0.8), (0.7, norm(rec("FGHTImpt_PunchHarder_OS", 2, 0.7)) * 0.7)), 1.2, 0.3, r), 1, vol=-0.5)
+    # 봉 '회전 방벽': 봉이 빠르게 돌며 '휭휭휭' (점점 빨라짐)
+    def spinwall(r, i):
+        parts, t, gap = [], 0.0, 0.2
+        for k in range(7):
+            parts.append((t, norm(rec("SWSH_Swoosh_OS", k % 6 + 1, 0.85 + 0.03 * k)) * (0.6 + 0.05 * k)))
+            t += gap
+            gap = max(0.11, gap * 0.85)
+        parts.append((0.0, norm(ken("clothBelt")) * 0.4))
+        return reverb(seq_(*parts), 0.8, 0.2, r)
+    add("sp_spinwall", spinwall, 1, vol=0.0)
+    # 수리검 '칼날 궤도': 여섯 장이 '촥' 펼쳐지며 쇠끼리 '차라락' + 도는 바람
+    def orbit(r, i):
+        parts = [(0.0, norm(ken("drawKnife1")) * 0.6)]
+        for k in range(6):
+            parts.append((0.06 + k * 0.05, norm(kn("impactMetal_light", k, 1.3 + 0.04 * k)) * 0.45))
+        spin = bp(noise(1.0, r), 2500, 8000) * (0.5 + 0.5 * np.abs(np.sin(2 * np.pi * 9 * T(1.0)))) * bell(1.0, 0.3, 1.2) * 0.35
+        parts.append((0.3, spin))
+        return reverb(seq_(*parts), 0.8, 0.25, r)
+    add("sp_orbit", orbit, 1, vol=-1.0)
+    # 맨몸 '백열 연권': 달려드는 바람 + 다섯 번 '퍽퍽퍽퍽' 마지막 한 방은 크게
+    add("sp_meteor", lambda r, i: reverb(seq_((0.0, norm(rec("SWSH_Swoosh_OS", 4, 0.75)) * 0.8), (0.0, norm(rec("FEETHmn_ShoeConcreteRun_OS", 2)) * 0.5),
+                                              *((0.3 + k * 0.12, norm(kn("impactPunch_medium" if k < 4 else "impactPunch_heavy", k, 1.0 - 0.04 * k)) * (0.6 + 0.08 * k)) for k in range(5)),
+                                              (0.78, norm(rec("FGHTImpt_PunchHardest_OS", 1, 0.9)) * 0.9)), 0.9, 0.2, r), 1, vol=2.0)
+    # 사슬낫 '사슬 소용돌이': 사슬이 길게 '차르르르' 돌고 바람이 빨려 든다
+    add("sp_vortex", lambda r, i: reverb(mix(chain_rattle(r, 1.2, 1.0, 1) * 0.8, at(chain_rattle(r, 0.8, 1.2, 2) * 0.5, 0.3),
+                                             svf(noise(1.4, r), 800 + 2500 * np.abs(np.sin(np.linspace(0, 6 * np.pi, n_of(1.4)))), 1.5) * bell(1.4, 0.4, 1.2) * 0.5,
+                                             norm(rec("SWSH_Swoosh_OS", 2, 0.7))[::-1] * 0.5), 1.0, 0.3, r), 1, vol=-0.5)
+    # 활 '별빛 저격': 시위를 길게 '끼이익' 당겼다가 '퉁' + 날카롭게 가르는 '쉬익'
+    add("sp_snipe", lambda r, i: reverb(seq_((0.0, norm(seg(vs(ken("creak1"), 0.9), 0.0, 0.7, 0.05, 0.1)) * 0.6), (0.0, norm(ken("handleSmallLeather")) * 0.4),
+                                             (0.7, lp(modal(0.25, [120, 240], [22, 35], [1, 0.3], r), 900) * 0.8),
+                                             (0.7, norm(rec("WHSH_WhooshMedium_OS", 1, 1.35)) * 0.9), (0.72, norm(rec("WHSH_WhooshSmall_OS", 3, 1.6)) * 0.6)),
+                                        0.9, 0.25, r), 1, vol=-1.0)
+    # 망치 '천둥 낙하': 높이 뛰는 '후웅' + 떨어지는 바람 + 땅을 찍는 '콰앙' + 돌가루
+    add("sp_leap", lambda r, i: reverb(seq_((0.0, norm(rec("CLOTHMvmt_MovementWithGear_OS", 1, 0.85)) * 0.6), (0.0, norm(rec("SWSH_Swoosh_OS", 5, 0.65)) * 0.8),
+                                            (0.35, svf(noise(0.45, r), np.linspace(600, 3500, n_of(0.45)), 1.0) * bell(0.45, 0.9, 1.2) * 0.6),
+                                            (0.8, norm(rec("FGHTImpt_PunchHardest_OS", 1, 0.5)) * 1.2), (0.8, norm(kn("impactMining", 1, 0.6)) * 0.8),
+                                            (0.82, rubble(r, 0.9, 90, 4, 250, 3000) * 0.8)), 1.5, 0.3, r), 1, vol=2.0)
+    # 권총 '총잡이의 춤': 세 번 구르는 옷자락·발 디딤 (총소리는 쏠 때 따로 난다)
+    add("sp_gundance", lambda r, i: reverb(seq_(*((k * 0.3, mix(norm(rec("CLOTHMvmt_MovementWithGear_OS", k + 1, 1.15)) * 0.7,
+                                                                at(norm(rec("FEETHmn_ShoeConcreteLand_OS", k % 2 + 1, 1.1)) * 0.6, 0.2))) for k in range(3)),
+                                                (0.0, norm(ken("metalClick")) * 0.4)), 0.7, 0.2, r), 1, vol=-2.0)
+
+    # ------------------------------------------------------------------
+    # 경기 연출 (2026-12-15): VS 소개, 3·2·1, 라운드 결과, 승리 포즈, 위급 심장 박동, 웹스윙 바람
+    # ------------------------------------------------------------------
+    # "나 VS 상대" 판이 양쪽에서 날아와 '쾅' 부딪힌다
+    add("versus", lambda r, i: reverb(seq_((0.0, norm(rec("WHSH_WhooshMedium_OS", 2, 0.75)) * 0.7), (0.05, norm(rec("WHSH_WhooshMedium_OS", 3, 0.8)) * 0.6),
+                                           (0.22, norm(kn("impactPlate_heavy", 2, 0.7)) * 1.0), (0.22, norm(rec("WEAPSwrd_SwordClash_OS", 1, 0.8)) * 0.7),
+                                           (0.23, lp(drop_sine(0.6, 140, 45, 18), 400) * expenv(0.6, 6) * 0.8)), 1.4, 0.3, r), 1, vol=-2.0, bus="UI")
+    # 3·2·1: 큰 나무북, 숫자가 줄수록 조금 높고 세게
+    for n_, (ratio, take) in {"count_3": (0.55, 1), "count_2": (0.62, 2), "count_1": (0.7, 3)}.items():
+        add(n_, (lambda ratio, take: lambda r, i: reverb(mix(norm(kn("impactWood_heavy", take, ratio)) * 0.9,
+                                                             lp(drop_sine(0.35, 160 * ratio / 0.55, 60, 25), 450) * expenv(0.35, 10) * 0.7), 0.8, 0.2, r))(ratio, take),
+            1, vol=-5.0 + (take - 1) * 1.0, bus="UI")
+    # 라운드 결과: 이기면 칼을 털어 '챙', 지면 낮게 '쿵' 하고 옷자락
+    add("round_win", lambda r, i: reverb(seq_((0.0, norm(rec("WHSH_WhooshSmall_OS", 1, 1.0)) * 0.6), (0.08, norm(rec("WEAPSwrd_SwordClash_OS", 1, 1.05)) * 0.9),
+                                              (0.08, norm(kn("impactWood_heavy", 4, 0.6)) * 0.7)), 1.2, 0.3, r), 1, vol=-3.0, bus="UI")
+    add("round_lose", lambda r, i: reverb(seq_((0.0, norm(kn("impactSoft_heavy", 1, 0.6)) * 0.9), (0.0, lp(drop_sine(0.6, 110, 40, 12), 300) * expenv(0.6, 5) * 0.7),
+                                               (0.1, norm(rec("CLOTHMvmt_ClothingMovement_OS", 3, 0.85)) * 0.5)), 1.4, 0.3, r), 1, vol=-4.0, bus="UI")
+    # 승리 포즈: 무기를 두 번 휘둘러 멈추는 '휙-휙-척'
+    add("pose", lambda r, i: reverb(seq_((0.0, norm(rec("CLOTHMvmt_MovementWithGear_OS", 3, 1.0)) * 0.6), (0.1, norm(rec("SWSH_Swoosh_OS", 1, 0.95)) * 0.7),
+                                         (0.38, norm(rec("SWSH_Swoosh_OS", 4, 1.05)) * 0.6), (0.62, norm(kn("impactPlate_medium", 1, 0.9)) * 0.6),
+                                         (0.62, norm(ken("beltHandle1")) * 0.4)), 0.9, 0.25, r), 1, vol=-5.0)
+    # 위급할 때 심장 박동: '쿵-쿵' (먹먹하게, 화면 깜빡임과 박자가 같다)
+    add("heartbeat", lambda r, i: lp(mix(norm(kn("impactSoft_heavy", 3, 0.45)), drop_sine(0.2, 70, 40, 20) * expenv(0.2, 14) * 0.8,
+                                         at(norm(kn("impactSoft_heavy", 4, 0.5)) * 0.7, 0.22), at(drop_sine(0.2, 65, 38, 20) * expenv(0.2, 14) * 0.55, 0.22)), 500),
+        1, vol=-12.0, bus="UI")
+
+
 
 SOUNDS_LOOP = []
 
@@ -784,19 +887,7 @@ def add_loop(name, fn, vol=0.0, bus="SFX"):
 
 # 다른 소리를 그대로 다시 쓰는 이름: 이름 -> (원래 소리, 원래 소리보다 더할 음량 dB)
 # (무기별 필살기 2026-12 개편 때 결이 맞는 소리를 다시 쓰기로 한 것)
-ALIASES = {
-    "sp_vow": ("reflect", 4.0),
-    "sp_colossus": ("sp_quake", 0.0),
-    "sp_dance": ("sp_shadow", 0.0),
-    "sp_javelin": ("sp_rush", 0.0),
-    "sp_spinwall": ("sp_flurry", 0.0),
-    "sp_orbit": ("sp_storm", 0.0),
-    "sp_meteor": ("sp_takedown", 0.0),
-    "sp_vortex": ("sp_yank", 0.0),
-    "sp_snipe": ("sp_volley", 0.0),
-    "sp_leap": ("sp_rush", 0.0),
-    "sp_gundance": ("sp_shadow", -1.0),
-}
+ALIASES = {}  # 2026-12-15: 무기별 필살기 11종은 이제 저마다 소리가 있다 (아래 build 의 '무기별 필살기')
 
 
 def write_bank():
