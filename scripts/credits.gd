@@ -15,6 +15,7 @@ const MAKER := "오이지 스튜디오 (Oiji Studio)"
 const ENTRIES := [
 	["기획 · 개발", [MAKER, "코드 작성 도움: Claude (Anthropic)"]],
 	["캐릭터 모델", ["Quaternius (quaternius.com)", "Universal Base Characters, Modular Character Outfits - Fantasy", "CC0 1.0 퍼블릭 도메인"]],
+	["무기 · 옷 장식 모델", [MAKER + " 오리지널 (Blender 로 직접 만듦)"]],
 	["나무 · 덤불 · 바위 모델", ["Quaternius (quaternius.com) — Ultimate Stylized Nature, CC0 1.0 퍼블릭 도메인", "블렌더로 이 게임에 맞게 다듬어 사용"]],
 	["몸 동작", ["Mixamo (Adobe, mixamo.com) 의 동작을 이 게임 몸에 맞게 바꿔 사용", "게임 안에서만 사용 (동작 자료를 따로 떼어 쓰거나 나눠 줄 수 없음)",
 			"Quaternius (quaternius.com) — Universal Animation Library 1·2, CC0 1.0 퍼블릭 도메인"]],
