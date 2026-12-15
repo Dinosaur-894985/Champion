@@ -22,7 +22,7 @@ const CLEAR := 1.7              # 계단·승강기·발판 둘레 비우는 거
 
 ## 테마마다 소품 묶음: foot = 발치 소품 종류, post = 등 기둥 모양, flags = 깃발 색 재질 이름
 const KIT := {
-	"sky": {"foot": ["urn", "crate", "amphora", "bench", "urn"], "post": "brazier", "flags": ["teal", "coral", "gold"]},
+	"sky": {"foot": ["urn", "lantern", "ruin_wall", "bench", "urn", "crate"], "post": "brazier", "flags": ["paper", "teal"]},
 	"train": {"foot": ["crate", "urn", "bench"], "post": "brazier", "flags": ["coral", "gold", "teal"]},
 	"city": {"foot": ["cargo", "barrel", "bollard", "cargo"], "post": "lightpole", "flags": []},
 	"garden": {"foot": ["stone_lantern", "pot", "bamboo", "pot"], "post": "paper_lantern", "flags": ["coral", "paper", "gold"]},
@@ -56,6 +56,8 @@ static func dress(arena: Arena) -> void:
 				if roll > FOOT_RATE or not _free(arena, at, avoid) or (door != Vector3.INF and at.distance_to(door) < 1.8):
 					continue
 				_cluster(arena, M, kit, rng, at, d, along)
+				if arena.theme == "sky":
+					_moss(arena, M, rng, at - d * 0.3, along)
 	# 2. 가장자리 등과 깃발 줄
 	var e: float = arena.edge_half - EDGE_INSET
 	var k: float = arena.edge_half / Arena.HALF
@@ -63,12 +65,22 @@ static func dress(arena: Arena) -> void:
 		var d := Vector3(cos(side * PI * 0.5), 0, sin(side * PI * 0.5)).snapped(Vector3.ONE * 0.001)
 		var along := Vector3(-d.z, 0, d.x)
 		var prev := Vector3.INF
+		# 하늘 신전: 두 변 가운데에 종 사당 (그 사이 깃발 줄은 건너뜀)
+		var shrine := false
+		if arena.theme == "sky" and side % 2 == 1 and RuinKit.ok(M):
+			var sp: Vector3 = d * (e - 0.3)
+			if _free(arena, sp, avoid, 1.4):
+				RuinKit.prop(_parent_at(arena, sp), "bell_shrine", sp, -d, M)
+				shrine = true
 		for tp in EDGE_POSTS:
 			var at: Vector3 = d * e + along * (float(tp) * k)
 			if not _free(arena, at, avoid, 0.6):
 				prev = Vector3.INF
 				continue
 			var top := _post(arena, M, kit, at, -d)
+			if shrine and absf(float(tp) - float(EDGE_POSTS[2])) < 0.01:
+				prev = top
+				continue
 			if prev != Vector3.INF and not (kit.flags as Array).is_empty() and prev.distance_to(top) < 15.0:
 				_bunting(arena, M, kit, prev, top)
 			prev = top
@@ -85,6 +97,10 @@ static func _avoid_points(arena: Arena) -> Array:
 		out.append([Vector3(l.c.x, 0, l.c.y)])
 	for p in arena._lay.pads:
 		out.append([Vector3(p.c.x, 0, p.c.y)])
+	for u in arena._lay.get("updrafts", []):
+		out.append([Vector3(u.c.x, 0, u.c.y)])
+		out.append([Vector3(u.c.x + 1.2, 0, u.c.y)])
+		out.append([Vector3(u.c.x - 1.2, 0, u.c.y)])
 	for z in arena._lay.ziplines:
 		out.append([Vector3(z.a.x, 0, z.a.z)])
 		out.append([Vector3(z.b.x, 0, z.b.z)])
@@ -124,7 +140,8 @@ static func _door_point(arena: Arena, b: Dictionary, size: Vector3) -> Vector3:
 	var f := Arena._face_in(b.c, size)
 	var face: Vector3 = f.dir
 	var along := Vector3.BACK if face.x != 0.0 else Vector3.RIGHT
-	return Vector3(b.c.x, 0, b.c.y) + face * float(f.half) - along * 1.3
+	var off := -RuinKit.DOOR_OFF if RuinKit.ok(arena._mats) else 1.3   # 블렌더 조각 집은 문이 가운데
+	return Vector3(b.c.x, 0, b.c.y) + face * float(f.half) - along * off
 
 
 # ---------------- 소품 ----------------
@@ -145,6 +162,17 @@ static func _p(p: Node3D, mesh: Mesh, m: Material, pos: Vector3, rot := Vector3.
 	return LowPoly.part(p, mesh, m, pos, rot)
 
 
+## 하늘 신전: 벽 밑 그늘에 낀 이끼 몇 덩이 (오래된 곳이라는 표시)
+static func _moss(arena: Arena, M: Dictionary, rng: RandomNumberGenerator, at: Vector3, along: Vector3) -> void:
+	var p := _parent_at(arena, at)
+	for k in 3:
+		var q := at + along * rng.randf_range(-0.9, 0.9)
+		var r := rng.randf_range(0.14, 0.26)
+		var m := _p(p, LowPoly.sphere(r, 7, 4), M.moss, q + Vector3.UP * 0.02)
+		m.scale = Vector3(1.4, 0.32, 1.0)
+		m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+
 ## 벽에 붙인 소품 무리 (1~3개). d: 벽 바깥 방향, along: 벽을 따라
 static func _cluster(arena: Arena, M: Dictionary, kit: Dictionary, rng: RandomNumberGenerator, at: Vector3, d: Vector3, along: Vector3) -> void:
 	var p := _parent_at(arena, at)
@@ -156,13 +184,21 @@ static func _cluster(arena: Arena, M: Dictionary, kit: Dictionary, rng: RandomNu
 		var off := along * ((i - (count - 1) * 0.5) * 0.75 + rng.randf_range(-0.12, 0.12)) + d * rng.randf_range(-0.12, 0.12)
 		var yaw := rad_to_deg(atan2(d.x, d.z)) + rng.randf_range(-25.0, 25.0)
 		var sc := 1.0 if i == 0 else rng.randf_range(0.72, 0.9)   # 무리의 첫째가 가장 크다
-		if kind == "bench" and i > 0:
+		if kind in ["bench", "ruin_wall"] and i > 0:
 			kind = "urn"
+		if main == "ruin_wall" and i > 0:
+			break
 		_prop(p, M, kind, at + off, yaw, sc, d)
 
 
 static func _prop(p: Node3D, M: Dictionary, kind: String, at: Vector3, yaw: float, sc: float, d: Vector3) -> void:
 	var r := Vector3(0, yaw, 0)
+	if kind in ["lantern", "ruin_wall"]:
+		if RuinKit.ok(M):
+			# 블렌더 조각 (돌등: 옥빛 창, 무너진 낮은 담: 벽을 따라)
+			RuinKit.prop(p, kind, at, d, M, sc if kind == "lantern" else 1.0)
+			return
+		kind = "stone_lantern" if kind == "lantern" else "bench"
 	match kind:
 		"urn":
 			# 돌 항아리: 불룩한 몸, 좁은 목, 금 테
