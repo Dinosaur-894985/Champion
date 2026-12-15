@@ -350,6 +350,9 @@ func _setup_buses() -> void:
 		var lim: AudioEffect = ClassDB.instantiate("AudioEffectHardLimiter")
 		lim.set("ceiling_db", -0.5)
 		AudioServer.add_bus_effect(0, lim)
+	# 버스(Music/SFX/UI)는 default_bus_layout.tres 에 미리 만들어 둔다.
+	# 실행 중에 add_bus 로 만들면 웹(Godot 4.7)에서 브라우저 쪽 통로가 꼬여서(Master→SFX→UI 돌기만 함)
+	# 스피커까지 소리가 하나도 안 간다. 아래는 그 파일이 없을 때만 쓰는 대비책.
 	for b in BUSES:
 		if AudioServer.get_bus_index(b) == -1:
 			AudioServer.add_bus()
