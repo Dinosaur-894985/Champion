@@ -70,6 +70,11 @@ jobs:
           godot --headless --fixed-fps 60 -s res://tests/vertical_test.gd 2>&1 | grep -vE 'Parameter "m" is null|mesh_get_surface_count' | tee vertical.log
           grep -q "VERTICAL => OK" vertical.log
 
+      - name: 자동 점검 (A 맵 움직이는 장치: 바람 기둥, 떠다니는 돌판, 하늘 고리)
+        run: |
+          godot --headless --fixed-fps 60 -s res://tests/sky_motion_test.gd 2>&1 | grep -vE 'Parameter "m" is null|mesh_get_surface_count' | tee skymotion.log
+          grep -q "SKY_MOTION => OK" skymotion.log
+
       - name: 자동 점검 (달리기, 슬라이딩, 연속기 갈래, 상황별 공격, 상자, 기둥)
         run: |
           godot --headless --fixed-fps 60 -s res://tests/free_move_test.gd 2>&1 | grep -vE 'Parameter "m" is null|mesh_get_surface_count' | tee free.log
