@@ -98,13 +98,47 @@ def save(out, name, a, n):
 
 
 def make_stone(out):
-    H, tone, _ = blocks(rows=4, cols_per_row=3, mortar=0.006, bevel=0.022)
+    """다듬은 돌 쌓기: 줄 높이·돌 길이가 제각각, 모서리가 군데군데 이 빠지고, 돌마다 결과 밝기가 조금씩 다르다.
+    (모든 돌이 같은 크기면 타일 붙인 것처럼 보인다)"""
+    r = np.random.default_rng(1213)
+    y = (np.arange(N) + 0.5) / N
+    x = (np.arange(N) + 0.5) / N
+    H = np.zeros((N, N))
+    tone = np.zeros((N, N))
+    hs = r.uniform(0.7, 1.3, 5)
+    hs = hs / hs.sum()
+    yedges = np.concatenate([[0], np.cumsum(hs)])
+    chip = noise(40, 3)
+    mortar, bevel = 0.005, 0.02
+    for ri in range(5):
+        y0, y1 = yedges[ri], yedges[ri + 1]
+        ys = (y >= y0) & (y < y1)
+        c = int(r.integers(2, 5))
+        widths = r.uniform(0.6, 1.4, c)
+        widths = widths / widths.sum()
+        edges = np.concatenate([[0], np.cumsum(widths)])
+        off = r.uniform(0, 1)
+        for i in range(c):
+            a = (edges[i] + off) % 1.0
+            w = widths[i]
+            xr = (x - a) % 1.0
+            xs = xr < w
+            m = ys[:, None] & xs[None, :]
+            dy = np.minimum(y - y0, y1 - y)[:, None]
+            dxx = np.minimum(xr, w - xr)[None, :]
+            d = np.minimum(dy, dxx)
+            # 이 빠진 모서리: 가장자리 깎임 폭을 얼룩으로 흔든다
+            hb = np.clip((d - mortar - chip * 0.012) / bevel, 0, 1)
+            hb = np.sin(hb * np.pi / 2)
+            H = np.where(m, hb, H)
+            tone = np.where(m, r.uniform(0, 1), tone)
     grain = noise(24, 5)
-    chips = noise(60, 3)
-    h = H * 0.85 + grain * 0.12 + chips * 0.05 * H
-    v = 0.55 + tone * 0.3 + (grain - 0.5) * 0.35
-    v = np.where(H < 0.05, 0.15, v * (0.75 + 0.25 * H))   # 줄눈은 어둡게
-    save(out, "stone", albedo(v, 0.72, 1.0), normal_map(h, 7.0))
+    pits = noise(90, 2)
+    pits = np.clip((pits - 0.72) * 6, 0, 1)          # 작은 구멍 (석회암 결)
+    h = H * 0.85 + grain * 0.1 - pits * 0.06 * H
+    v = 0.6 + tone * 0.26 + (grain - 0.5) * 0.3 - pits * 0.12
+    v = np.where(H < 0.05, 0.2, v * (0.8 + 0.2 * H))  # 줄눈은 어둡게
+    save(out, "stone", albedo(v, 0.74, 1.0), normal_map(h, 7.0))
 
 
 def make_rock(out):
@@ -193,6 +227,46 @@ def make_metal(out):
     save(out, "metal", albedo(v, 0.74, 1.0), normal_map(h, 6.0))
 
 
+def make_bronze(out):
+    """하늘 결투 신전 청동판 (Aicron 시안 참고, 오리지널): 큰 판 이음매 + 둘레 리벳 + 이음매·아래로 흘러내린 녹청.
+    다른 무늬와 달리 색이 있다 (녹청 자리는 붉은빛을 덜어 곱하면 초록으로 기운다)."""
+    r2 = np.random.default_rng(1215)
+    x = np.arange(N)[None, :] / N
+    y = np.arange(N)[:, None] / N
+    cols, rows = 2, 3
+    fx = (x * cols) % 1.0
+    fy = (y * rows) % 1.0
+    ex = np.minimum(fx, 1 - fx) / cols
+    ey = np.minimum(fy, 1 - fy) / rows
+    e = np.minimum(np.broadcast_to(ex, (N, N)), np.broadcast_to(ey, (N, N)))
+    seam = np.sin(np.clip((e - 0.003) / 0.014, 0, 1) * np.pi / 2)
+    bolt = np.zeros((N, N))
+    for i in range(cols):
+        for j in range(rows):
+            x0, x1 = i / cols, (i + 1) / cols
+            y0, y1 = j / rows, (j + 1) / rows
+            pts = [(x0 + 0.03, y0 + 0.03), (x1 - 0.03, y0 + 0.03), (x0 + 0.03, y1 - 0.03), (x1 - 0.03, y1 - 0.03),
+                   ((x0 + x1) / 2, y0 + 0.03), ((x0 + x1) / 2, y1 - 0.03)]
+            for (cx, cy) in pts:
+                d = np.sqrt(((x - cx + 0.5) % 1.0 - 0.5) ** 2 + ((y - cy + 0.5) % 1.0 - 0.5) ** 2)
+                bolt = np.maximum(bolt, np.clip(1 - d / 0.012, 0, 1))
+    wear = noise(8, 4)
+    dent = noise(30, 2)
+    tone = r2.uniform(0, 1, (rows, cols))[(np.floor(y * rows).astype(int) % rows), (np.floor(x * cols).astype(int) % cols)]
+    # 녹청: 이음매 가까이 + 아래로 흘러내린 줄
+    near = np.clip(1 - e / 0.05, 0, 1)
+    drip = np.clip(noise(48, 2) * 1.6 - 0.6, 0, 1) * np.clip(1 - fy, 0, 1) ** 0.5
+    patina = np.clip(near * (0.5 + wear * 0.8) + drip * 0.5 * (wear > 0.45), 0, 1) ** 1.2
+    v = 0.86 + tone * 0.1 + (wear - 0.5) * 0.14 + (dent - 0.5) * 0.06
+    v = v * (0.5 + 0.5 * seam) + bolt * 0.1
+    rgb = np.stack([v * (1 - 0.42 * patina), v * (1 + 0.05 * patina), v * (1 + 0.1 * patina)], -1)
+    a = (np.clip(rgb, 0, 1) * 255).astype(np.uint8)
+    h = seam * 0.8 + np.sqrt(bolt) * 0.6 + dent * 0.05 - patina * 0.04
+    Image.fromarray(a, "RGB").save(os.path.join(out, "bronze_a.png"))
+    Image.fromarray(normal_map(h, 6.0), "RGB").save(os.path.join(out, "bronze_n.png"))
+    print("wrote bronze")
+
+
 def main():
     root = sys.argv[1] if len(sys.argv) > 1 else "."
     out = os.path.join(root, "assets", "surfaces")
@@ -202,6 +276,7 @@ def main():
     make_marble(out)
     make_wood(out)
     make_metal(out)
+    make_bronze(out)
 
 
 if __name__ == "__main__":

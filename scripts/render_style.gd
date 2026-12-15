@@ -30,8 +30,8 @@ static func finish(m: StandardMaterial3D) -> StandardMaterial3D:
 ## 표면 무늬 (돌 블록, 바위 결, 대리석, 나무 판, 금속 판). 그림은 tools/make_surfaces.py 가 만든 오리지널.
 ## 흑백 얼룩을 색에 곱하고 법선 그림으로 홈·결이 빛에 보이게 한다. 무늬 좌표 없이 세 방향에서 비춰 입힌다
 ## (triplanar: 합친 조각에도 그대로 쓰인다). tile: 무늬 한 장이 덮는 길이(m). 화질 '낮음'에선 안 씀.
-const SURFACE_TILE := {"stone": 2.4, "rock": 4.0, "marble": 4.0, "wood": 2.2, "metal": 3.0}
-const SURFACE_BUMP := {"stone": 0.9, "rock": 1.0, "marble": 0.5, "wood": 0.6, "metal": 0.7}
+const SURFACE_TILE := {"stone": 2.4, "rock": 4.0, "marble": 4.0, "wood": 2.2, "metal": 3.0, "bronze": 1.8}
+const SURFACE_BUMP := {"stone": 0.9, "rock": 1.0, "marble": 0.5, "wood": 0.6, "metal": 0.7, "bronze": 0.6}
 static var _surf := {}
 static func surface(m: StandardMaterial3D, kind: String, tile := 0.0) -> StandardMaterial3D:
 	if not _detail_on() or not SURFACE_TILE.has(kind):

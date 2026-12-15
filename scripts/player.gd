@@ -2932,6 +2932,8 @@ func _grapple_aim(max_range := -1.0) -> Dictionary:
 		hit = near
 	if hit.is_empty():
 		return {}
+	if hit.collider is Object and (hit.collider as Object).has_meta("no_grapple"):
+		return {}   # 떠다니는 돌판처럼 움직이는 곳 (줄이 허공에 남는다)
 	var body: Node3D = hit.collider if hit.collider is Duelist else null
 	if (hit.position as Vector3).distance_to(from) < 2.5:
 		return {}
