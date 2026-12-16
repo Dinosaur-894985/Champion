@@ -66,14 +66,7 @@ static func pieces(style: String, part: String) -> Array:
 					_plate(LEATHER, GOLD, 0.006, Vector3.UP, 0.0, 0.0, 0.0, 0.6)))
 		"guard:arms":
 			out.append(_pc("suit_arms", _arm_clip(0.2, 0.69), 0.006, _cloth("acc_dark"), true))
-			# 왼쪽 어깨만 큰 어깨 갑옷 (두 겹), 오른쪽은 작은 것
-			# (영웅 실루엣: 어깨 갑옷을 크고 두껍게 해서 어깨가 넓어 보이게)
-			out.append(_pc("guard_pauldron_l", func(p, _r): return minf(_sphere(p, Vector3(0.23, 1.47, -0.05), 0.2), p.y - 1.31 - (p.x - 0.2) * 0.25) if p.x > 0.0 else -1.0,
-					func(p): return 0.04 + 0.045 * clampf((p.y - 1.31) / 0.2, 0.0, 1.0), _plate(WHITE, GOLD, 0.014, Vector3(0.2, 1, 0), 0.06)))
-			out.append(_pc("guard_pauldron_l2", func(p, _r): return minf(_sphere(p, Vector3(0.25, 1.5, -0.05), 0.12), p.y - 1.42) if p.x > 0.0 else -1.0,
-					0.105, _plate(WHITE, GOLD, 0.012, Vector3.UP, 0.0)))
-			out.append(_pc("guard_pauldron_r", func(p, _r): return minf(_sphere(p, Vector3(-0.23, 1.48, -0.05), 0.15), p.y - 1.38) if p.x < 0.0 else -1.0,
-					0.05, _plate(WHITE, GOLD, 0.012, Vector3.UP, 0.0)))
+			# 어깨 갑옷(날개 달린 상아 판)은 블렌더 모델 (OutfitHard: guard_pauldron)
 			# 팔뚝 갑옷 (금 테)
 			out.append(_pc("guard_vambrace", _arm_clip(0.5, 0.675), func(p): return 0.016 + 0.012 * clampf((absf(p.x) - 0.5) / 0.17, 0, 1),
 					_plate(WHITE, GOLD, 0.01, Vector3.RIGHT, 0.0), true))
@@ -124,9 +117,7 @@ static func pieces(style: String, part: String) -> Array:
 			# 위팔 바깥 색 줄
 			out.append(_pc("gale_stripe", func(p, _r): return minf(_arm_clip(0.24, 0.44).call(p, _r), 0.022 - absf(p.y - 1.49)), 0.009,
 					_plate("acc", "acc", 0.0, Vector3.UP, 0.0, 0.0, 0.0, 0.55, 0), true))
-			# 왼쪽 어깨 가죽 받이 (색 테) — 날렵한 옷에도 눈에 띄는 어깨 실루엣
-			out.append(_pc("gale_shoulder", func(p, _r): return minf(_sphere(p, Vector3(0.23, 1.48, -0.04), 0.14), p.y - 1.38) if p.x > 0.0 else -1.0,
-					0.04, _plate(LEATHER, "acc", 0.014, Vector3(0.2, 1, 0), 0.045, 0.0, 0.0, 0.6, 0)))
+			# 어깨 겹판·깃털은 블렌더 모델 (OutfitHard: gale_pauldron)
 			# 팔뚝 감개
 			out.append(_pc("gale_wrap_arm", _arm_clip(0.5, 0.7), 0.012, _wrap(LIGHT, Vector3.RIGHT, 0.024), true))
 			out.append(_pc("gale_glove", _arm_clip(0.7, 1.0), 0.004, _cloth(CHAR, 0.8), true))
@@ -152,9 +143,7 @@ static func pieces(style: String, part: String) -> Array:
 			# 팔꿈치 쪽으로 넓어지는 소매
 			out.append(_pc("pilgrim_sleeve", _arm_clip(0.19, 0.53), func(p): return 0.012 + 0.03 * clampf((absf(p.x) - 0.3) / 0.23, 0, 1),
 					_plate(RUST, CREAM, 0.016, Vector3.UP, 0.0, 0.0, 0.0, 0.85, 0), true, 4))
-			# 어깨를 덮는 짧은 숄 (겉자락과 같은 천, 모래색 테)
-			out.append(_pc("pilgrim_shoulder", func(p, _r): return minf(_sphere(p, Vector3(signf(p.x) * 0.2, 1.47, -0.03), 0.16), p.y - 1.35),
-					0.04, _plate(RUST, CREAM, 0.02, Vector3.UP, 0.0, 0.0, 0.0, 0.85, 0), false, 4))
+			# 어깨(두드린 청동 판 + 감은 천)는 블렌더 모델 (OutfitHard: pilgrim_pauldron)
 			out.append(_pc("pilgrim_wrist", _arm_clip(0.55, 0.71), 0.011, _wrap(LEATHER, Vector3.RIGHT, 0.022), true))
 		"pilgrim:legs":
 			# 아래로 갈수록 넉넉한 바지 (다리 안쪽은 덜 부풀린다)
@@ -172,13 +161,10 @@ static func pieces(style: String, part: String) -> Array:
 			out.append(_pc("mech_back", func(p, _r): return minf(minf(_slab(p.y, 1.17, 1.47), 0.15 - absf(p.x)), -0.02 - p.z),
 					0.03, _glow_plate(STEEL, Vector3.UP, 0.1, 0.02)))
 			out.append(_pc("mech_abs", func(p, _r): return minf(_slab(p.y, 0.98, 1.15), 0.13 - absf(p.x)), 0.018, _glow_plate(GRAPHITE, Vector3.UP, 0.056, 0.0)))
-			# 가슴 가운데 빛나는 핵
-			out.append(_pc("mech_core", func(p, _r): return _sphere(p, Vector3(0, 1.33, 0.14), 0.045), 0.05, _core()))
+			# 가슴 핵·등 동력통은 블렌더 모델 (OutfitHard: mech_reactor)
 			out.append(_pc("mech_collar", func(p, _r): return minf(_slab(p.y, 1.46, 1.55), 0.12 - absf(p.x)), 0.026, _glow_plate(GRAPHITE, Vector3.UP, 0.0, 0.0)))
 		"mech:arms":
 			out.append(_pc("suit_arms_black", _arm_clip(0.2, 0.69), 0.005, _cloth(SUIT, 0.78), true))
-			out.append(_pc("mech_shoulder", func(p, _r): return minf(_sphere(p, Vector3(signf(p.x) * 0.24, 1.48, -0.04), 0.16), p.y - 1.38), 0.065,
-					_glow_plate(GRAPHITE, Vector3.RIGHT, 0.07, 0.25)))
 			out.append(_pc("mech_upper", _arm_clip(0.3, 0.43), 0.02, _glow_plate(STEEL, Vector3.RIGHT, 0.0, 0.0), true))
 			out.append(_pc("mech_gauntlet", _arm_clip(0.49, 0.69), func(p): return 0.022 + 0.014 * clampf((absf(p.x) - 0.49) / 0.2, 0, 1),
 					_glow_plate(GRAPHITE, Vector3.RIGHT, 0.08, 0.5), true))
@@ -836,3 +822,6 @@ static func dress(sm: SkinModel, body: Mesh, skin: Skin, looks: Dictionary, acc:
 				mi.mesh = cut
 			mi.material_override = material(pc.mat, acc)
 			sm.meshes.append(mi)
+		# 단단한 장식 (블렌더 모델: 어깨 갑옷·가슴 보석·등 짐 등). 1인칭에선 눈앞을 가려 뺀다
+		if not arms_only and only.is_empty():
+			OutfitHard.dress(sm, skin, style, part, acc)

@@ -276,12 +276,14 @@ class Builder:
         path = [V(x, y0 + (y1 - y0) * i / n, z) + d * (r + 0.0003) for i in range(n + 1)]
         self.ribbon(path, w, 0.0016, m, nrm=d)
 
-    def finish(self, out_dir):
+    def finish(self, out_dir, bevel_mats=None):
         bm = self.bm
         bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=1e-6)
         bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
-        # 날카로운 모서리를 아주 조금 깎아 빛이 맺히게 (모서리 깎기)
-        sharp = [e for e in bm.edges if e.is_manifold and e.calc_face_angle(0.0) > math.radians(40)]
+        # 날카로운 모서리를 아주 조금 깎아 빛이 맺히게 (모서리 깎기). bevel_mats: 이 재질 면끼리만 깎는다
+        keep = None if bevel_mats is None else [self.mats.index(m) for m in bevel_mats if m in self.mats]
+        sharp = [e for e in bm.edges if e.is_manifold and e.calc_face_angle(0.0) > math.radians(40)
+                 and (keep is None or all(f.material_index in keep for f in e.link_faces))]
         if sharp:
             bmesh.ops.bevel(bm, geom=sharp, offset=0.0009, segments=1, profile=0.5, affect='EDGES', clamp_overlap=True)
         me = bpy.data.meshes.new(self.name)
