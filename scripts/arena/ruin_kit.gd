@@ -69,9 +69,15 @@ static func mesh(name: String, M: Dictionary, band: Material = null) -> Mesh:
 ## 가져올 때 미리 만든 간단한 단계(LOD)로 그려도 겉모습은 같다. 간단한 단계가 없는 작은 조각은 null.
 static func shadow_mesh(name: String, M: Dictionary) -> Mesh:
 	var key := "%s|%d" % [name, M.get("stone").get_instance_id()]
-	if _shadow.has(key):
-		return _shadow[key]
-	var src: Mesh = _source().get(name)
+	if not _shadow.has(key):
+		_shadow[key] = lod_shadow(_source().get(name), M.get("stone"))
+	return _shadow[key]
+
+
+## 가져올 때 만든 간단한 단계(LOD)로 그림자 전용 메시를 만든다 (다른 조각 묶음도 쓴다: HarborKit 등).
+## 간단한 단계가 없으면 null (whole=true 면 그대로의 모양을 한 덩어리·한 재질로 돌려준다:
+## 재질마다 따로 그림자를 그리지 않고, 고리마다 그림자 덩어리 하나에 합쳐진다)
+static func lod_shadow(src: Mesh, mat: Material, whole := false) -> Mesh:
 	var vs := PackedVector3Array()
 	var idx := PackedInt32Array()
 	var full := 0
@@ -96,21 +102,20 @@ static func shadow_mesh(name: String, M: Dictionary) -> Mesh:
 		vs.append_array(sv)
 		for i in pick:
 			idx.append(base + i)
-	var out: Mesh = null
-	if idx.size() < full:
-		var a := []
-		a.resize(Mesh.ARRAY_MAX)
-		a[Mesh.ARRAY_VERTEX] = vs
-		# 법선은 그림자 그리기에 안 쓰지만 합치기(merge_static)가 꼭짓점마다 하나씩 원한다
-		var nn := PackedVector3Array()
-		nn.resize(vs.size())
-		nn.fill(Vector3.UP)
-		a[Mesh.ARRAY_NORMAL] = nn
-		a[Mesh.ARRAY_INDEX] = idx
-		out = ArrayMesh.new()
-		out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a)
-		out.surface_set_material(0, M.get("stone"))
-	_shadow[key] = out
+	if idx.size() >= full and not whole:
+		return null
+	var a := []
+	a.resize(Mesh.ARRAY_MAX)
+	a[Mesh.ARRAY_VERTEX] = vs
+	# 법선은 그림자 그리기에 안 쓰지만 합치기(merge_static)가 꼭짓점마다 하나씩 원한다
+	var nn := PackedVector3Array()
+	nn.resize(vs.size())
+	nn.fill(Vector3.UP)
+	a[Mesh.ARRAY_NORMAL] = nn
+	a[Mesh.ARRAY_INDEX] = idx
+	var out := ArrayMesh.new()
+	out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a)
+	out.surface_set_material(0, mat)
 	return out
 
 

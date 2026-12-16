@@ -167,6 +167,17 @@ const B_ZIPLINES := [
 	{"id": "zip_s", "a": Vector3(-1.0, B_TOP + 2.45, 9.0), "b": Vector3(-7.6, 1.2 + 2.3, 1.4), "from": "tower_s", "to": "deck_w"},
 ]
 const B_JUMP_LINKS := [["step_n1", "step_n2"], ["step_s1", "step_s2"]]
+## 항구 기중기 (경기장 남북 끝 바다 위): 팔 끝에 매달린 짐 캡슐(윗면 y, 탑 꼭대기와 거의 같은 높이)이 반지름 r 호를 그리며 swing 도만큼 오간다
+## (HarborMotion). 북쪽 캡슐은 북쪽 탑 앞(가운데) ↔ 북동쪽 단 / 북서쪽 벽 쪽을 지난다. 두 기중기는 반대로 휘두른다.
+const B_CRANES := [
+	{"pivot": Vector2(0, -33), "r": 19.2, "y": 6.6, "swing": 46.0, "period": 20.0, "phase": 0.0},
+	{"pivot": Vector2(0, 33), "r": 19.2, "y": 6.6, "swing": 46.0, "period": 20.0, "phase": 0.5},
+]
+## 짐 컨베이어: a 에서 b 쪽으로 실어 나른다 (끝에 바람 발판 pad_w / pad_e)
+const B_BELTS := [
+	{"a": Vector2(-24.5, -15.0), "b": Vector2(-24.5, -4.4), "speed": 4.5},
+	{"a": Vector2(24.5, 15.0), "b": Vector2(24.5, 4.4), "speed": 4.5},
+]
 const B_PADS := [
 	{"id": "pad_nw", "c": Vector2(-12.5, -6.5), "to": Vector3(-0.6, B_TOP, -10.0), "apex": 9.4, "area": "tower_n"},
 	{"id": "pad_se", "c": Vector2(12.5, 6.5), "to": Vector3(0.6, B_TOP, 10.0), "apex": 9.4, "area": "tower_s"},
@@ -297,7 +308,8 @@ const LAYOUTS := {
 		"jump_links": JUMP_LINKS, "top_links": TOP_LINKS, "pads": LAUNCH_PADS, "safe_spots": SAFE_SPOTS,
 		"ferries": FERRIES, "updrafts": UPDRAFTS, "sky_ring": SKY_RING},
 	"b": {"name": "B 미래 경기장", "blocks": B_BLOCKS, "ramps": B_RAMPS, "lifts": B_LIFTS, "ziplines": B_ZIPLINES,
-		"jump_links": B_JUMP_LINKS, "top_links": [], "pads": B_PADS, "safe_spots": SAFE_SPOTS},
+		"jump_links": B_JUMP_LINKS, "top_links": [], "pads": B_PADS, "safe_spots": SAFE_SPOTS,
+		"cranes": B_CRANES, "belts": B_BELTS},
 	"c": {"name": "C 수정 숲", "blocks": C_BLOCKS, "ramps": C_RAMPS, "lifts": [], "ziplines": C_ZIPLINES,
 		"jump_links": C_JUMP_LINKS, "top_links": C_TOP_LINKS, "pads": C_PADS, "safe_spots": SAFE_SPOTS},
 	"d": {"name": "D 설산 사원", "blocks": D_BLOCKS, "ramps": D_RAMPS, "lifts": [], "ziplines": D_ZIPLINES,
@@ -462,6 +474,7 @@ func _ready() -> void:
 		_obstacles.append(Rect2(c - Vector2.ONE * LaunchPad.RADIUS, Vector2.ONE * LaunchPad.RADIUS * 2.0))
 	_build_ice()
 	motion = SkyMotion.build(self)   # 떠다니는 돌판·바람 기둥·하늘 고리 (A 하늘 결투 신전)
+	harbor = HarborMotion.build(self)   # 항구 기중기·짐 컨베이어 (B 미래 항구)
 	for u in _lay.get("updrafts", []):
 		_obstacles.append(Rect2(u.c - Vector2.ONE * Updraft.RADIUS, Vector2.ONE * Updraft.RADIUS * 2.0))
 	ArenaDressing.dress(self)   # 벽 밑 소품 무리·가장자리 화로·깃발 줄 (scripts/arena/set_dressing.gd)
@@ -488,6 +501,8 @@ func set_fighters(list: Array) -> void:
 		pd.fighters = list
 	if motion:
 		motion.set_fighters(list)
+	if harbor:
+		harbor.set_fighters(list)
 
 
 ## 경기장 종류에 맞게 색과 표를 준비한다. 표는 가운데를 축으로 90도씩 돌린다 (turn).
@@ -546,13 +561,24 @@ func _setup_theme() -> void:
 		var nu: Dictionary = u.duplicate()
 		nu.c = _xf2(u.c)
 		drafts.append(nu)
+	var cranes := []
+	for c in lay.get("cranes", []):
+		var nc: Dictionary = c.duplicate()
+		nc.pivot = _xf2(c.pivot)
+		cranes.append(nc)
+	var belts := []
+	for bt in lay.get("belts", []):
+		var nbt: Dictionary = bt.duplicate()
+		nbt.a = _xf2(bt.a)
+		nbt.b = _xf2(bt.b)
+		belts.append(nbt)
 	var ice := []
 	for ic in lay.get("ice", []):
 		var sz: Vector2 = ic.s if turn % 2 == 0 else Vector2(ic.s.y, ic.s.x)
 		ice.append(Rect2(_xf2(ic.c) - sz * 0.5, sz))
 	_lay.merge({"blocks": blocks, "ramps": ramps, "lifts": lifts_t, "ziplines": zips, "pads": pads_t,
 		"safe_spots": safe, "jump_links": lay.jump_links, "top_links": lay.top_links, "ice": ice,
-		"updrafts": drafts, "ferries": lay.get("ferries", [])})
+		"updrafts": drafts, "ferries": lay.get("ferries", []), "cranes": cranes, "belts": belts})
 	if lay.has("sky_ring"):
 		_lay.sky_ring = lay.sky_ring
 	if mix_seed != 0:
@@ -613,6 +639,7 @@ const MIX_REACH := 21.0     # 가운데에서 이 거리 안에만 (맨 바깥 �
 const MIX_PAIRS := Vector2i(2, 4)
 
 var motion: SkyMotion = null   # 움직이는 장치 (없는 배치는 null)
+var harbor: HarborMotion = null # 항구 기중기·짐 컨베이어 (B 미래 항구, 없는 배치는 null)
 var mix_seed := 0               # 0 이면 바꾸지 않는다 (튜토리얼, 점검). Game 이 add_child 전에 정한다
 var mirrored := false           # 이번 판 좌우를 뒤집었나
 var mix_ids: Array[String] = [] # 이번 판에 새로 세운 것 (점검용)
@@ -681,6 +708,10 @@ func _mix_free(c: Vector2, sz: Vector2) -> bool:
 			return false
 	for u in _lay.get("updrafts", []):
 		if r.grow(Updraft.RADIUS + 0.6).has_point(u.c):
+			return false
+	# 짐 컨베이어 위와 그 둘레
+	for bt in _lay.get("belts", []):
+		if r.intersects(Rect2(bt.a, Vector2.ZERO).expand(bt.b).grow(HarborMotion.BELT_W * 0.5 + 0.6)):
 			return false
 	# 바람 발판과 날아가는 길 (낮게 나는 처음과 끝)
 	for pd in _lay.pads:
@@ -777,6 +808,8 @@ func _make_materials() -> void:
 	_mats.white2 = LowPoly.mat(Color(0.78, 0.80, 0.84) if not garden else Color(0.86, 0.80, 0.78), 0.4)
 	_mats.metal = LowPoly.mat(Color(0.22, 0.24, 0.30) if not garden else Color(0.30, 0.22, 0.30), 0.45, 0.4)
 	_mats.glass = LowPoly.mat(Color(0.10, 0.14, 0.20), 0.15, 0.3)
+	_mats.glass_light = LowPoly.mat(Color(0.55, 0.78, 0.86), 0.08, 0.35)   # 미래 항구 유리벽 (밝은 옥빛 유리)
+	_mats.rubber = LowPoly.mat(Color(0.12, 0.13, 0.16), 0.8)              # 미래 항구 귀 고무·문
 	var tech_col := Color(0.30, 0.92, 1.0) if not garden else Color(1.0, 0.62, 0.48)
 	var tg := StandardMaterial3D.new()
 	tg.albedo_color = tech_col
@@ -984,10 +1017,11 @@ func _build_floor() -> void:
 	var edge: SurfaceTool = sts[rings.size() - 1]
 	if temple:
 		o = 0.0   # 신전은 돌 띠가 대신한다 (아래 칠은 크기 0)
-	_quad(edge, Vector3(-o, 0.012, -o), Vector3(o, 0.012, -o + 0.35), _pal.gold)
-	_quad(edge, Vector3(-o, 0.012, o - 0.35), Vector3(o, 0.012, o), _pal.gold)
-	_quad(edge, Vector3(-o, 0.012, -o), Vector3(-o + 0.35, 0.012, o), _pal.gold)
-	_quad(edge, Vector3(o - 0.35, 0.012, -o), Vector3(o, 0.012, o), _pal.gold)
+	var edge_c: Color = _pal.teal.lightened(0.25) if theme == "city" else _pal.gold   # 항구: 노란 대신 옥빛 (색 하나를 주인공으로)
+	_quad(edge, Vector3(-o, 0.012, -o), Vector3(o, 0.012, -o + 0.35), edge_c)
+	_quad(edge, Vector3(-o, 0.012, o - 0.35), Vector3(o, 0.012, o), edge_c)
+	_quad(edge, Vector3(-o, 0.012, -o), Vector3(-o + 0.35, 0.012, o), edge_c)
+	_quad(edge, Vector3(o - 0.35, 0.012, -o), Vector3(o, 0.012, o), edge_c)
 	# 가운데 결투 원
 	var core: SurfaceTool = sts[0]
 	if temple:
@@ -1007,6 +1041,9 @@ func _build_floor() -> void:
 
 
 func _paint_core(core: SurfaceTool) -> void:
+	if theme == "city":
+		_paint_core_harbor(core)
+		return
 	_ring_mesh(core, 0.0, 8.0, 0.012, _pal.floor_a, 48)
 	_ring_mesh(core, 7.4, 8.0, 0.024, _pal.coral, 48)
 	_ring_mesh(core, 6.9, 7.05, 0.024, _pal.navy, 48)
@@ -1024,6 +1061,29 @@ func _paint_core(core: SurfaceTool) -> void:
 	_ring_mesh(core, 0.0, 0.5, 0.036, _pal.gold, 8)
 
 
+## 미래 항구 결투 원: 겹겹이 놓인 육각 (착륙장 표시, Aicron 시안 참고). 주황 둘레, 옥빛 육각 셋, 짙은 가운데
+func _paint_core_harbor(core: SurfaceTool) -> void:
+	var y1 := Vector3.UP * 0.024
+	var glow: Color = _pal.teal.lightened(0.25)
+	_ring_mesh(core, 0.0, 8.0, 0.012, _pal.floor_a, 48)
+	_ring_mesh(core, 7.4, 8.0, 0.024, _pal.coral, 48)
+	_ring_mesh(core, 6.15, 6.45, 0.024, glow, 6)
+	_ring_mesh(core, 4.9, 5.0, 0.024, _pal.navy, 6)
+	_ring_mesh(core, 2.9, 3.2, 0.024, glow, 6)
+	# 바깥 육각의 꼭짓점에서 안쪽 육각으로 이어지는 옥빛 줄 여섯
+	for k in 6:
+		var a := TAU * k / 6.0
+		var dd := Vector3(cos(a), 0, sin(a))
+		var side := Vector3(-dd.z, 0, dd.x) * 0.07
+		var p1 := dd * 3.2
+		var p2 := dd * 6.15
+		_tri(core, p1 - side + y1, p2 - side + y1, p2 + side + y1, glow)
+		_tri(core, p1 - side + y1, p2 + side + y1, p1 + side + y1, glow)
+	_ring_mesh(core, 0.0, 1.7, 0.024, _pal.navy, 6)
+	_ring_mesh(core, 1.25, 1.4, 0.036, glow, 6)
+	_ring_mesh(core, 0.0, 0.55, 0.036, _pal.coral, 6)
+
+
 ## 고리 하나의 충돌, 바닥 밑 바위, 무너지기 전 경고 줄무늬
 func _floor_under(r: int) -> void:
 	if true:
@@ -1034,7 +1094,7 @@ func _floor_under(r: int) -> void:
 			var body := _static_box_in(_rings[r], Vector3(c.x, -0.5, c.y), Vector3(sz.x, 1.0, sz.y))
 			_ring_bodies[r].append(body)
 			var rock := LowPoly.part(_rings[r], LowPoly.box(Vector3(sz.x - 0.1, 2.4, sz.y - 0.1), ), _mats.white2 if theme == "city" else _mats.rock,
-					Vector3(c.x, -1.22, c.y), Vector3.ZERO, 0.12, r * 10 + int(c.x + c.y))
+					Vector3(c.x, -1.33, c.y), Vector3.ZERO, 0.12, r * 10 + int(c.x + c.y))   # 울퉁불퉁(0.12)해도 바닥 위로 튀어나오지 않게
 			rock.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		if r > 0:
 			# 무너지기 전 경고 줄무늬 (평소엔 숨김)
@@ -1519,7 +1579,7 @@ func _build_ramp(r: Dictionary) -> void:
 	var steps := int(ceil(rise / 0.25)) if r.stairs else 1
 	# 배치 모양에 따른 재질: [칸1, 칸2, 맨 위 칸, 옆면, 가장자리]
 	var rm: Array = {"a": [_mats.stone, _mats.stone2, _mats.teal, _mats.stone2, _mats.teal],
-		"b": [_mats.white, _mats.white2, _mats.tech_glow, _mats.metal, _mats.tech_glow],
+		"b": [_mats.white, _mats.white2, _mats.tech_glow, _mats.white2 if theme == "city" else _mats.metal, _mats.tech_glow],
 		"c": [_mats.stone2, _mats.rock, _mats.moss, _mats.rock2, _mats.moss],
 		"d": [_mats.stone, _mats.stone2, _mats.coral, _mats.wood_dark, _mats.coral],
 		"p": [_mats.stone, _mats.sand, _mats.teal, _mats.stone2, _mats.coral]}[layout]
