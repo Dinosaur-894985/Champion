@@ -317,8 +317,7 @@ static func bridge(p: Node3D, center: Vector3, size: Vector3, M: Dictionary) -> 
 				for k in [-1, 1]:
 					if RuinKit.ok(M):
 						# 문장 깃발 (블렌더 조각): 다리 밑 들보에 매단다, 양쪽 같은 디자인
-						var bn := RuinKit.banner(p, c0 + long_ax * (k * 2.4) + Vector3.UP * (bottom - 0.28), short_ax, M)
-						bn.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+						RuinKit.no_shadow(RuinKit.banner(p, c0 + long_ax * (k * 2.4) + Vector3.UP * (bottom - 0.28), short_ax, M))
 						_box(p, ax.call(Vector3(1.3, 0.08, 0.08)), M.brass, c0 + long_ax * (k * 2.4) + Vector3.UP * (bottom - 0.25))
 						continue
 					var m: Material = M.teal if k < 0 else M.coral
