@@ -80,6 +80,11 @@ jobs:
           godot --headless --fixed-fps 60 -s res://tests/harbor_motion_test.gd 2>&1 | grep -vE 'Parameter "m" is null|mesh_get_surface_count' | tee harbormotion.log
           grep -q "HARBOR_MOTION => OK" harbormotion.log
 
+      - name: 자동 점검 (C 맵 움직이는 장치 - 그네 통나무, 튀어 오르는 버섯)
+        run: |
+          godot --headless --fixed-fps 60 -s res://tests/forest_motion_test.gd 2>&1 | grep -vE 'Parameter "m" is null|mesh_get_surface_count' | tee forestmotion.log
+          grep -q "FOREST_MOTION => OK" forestmotion.log
+
       - name: 자동 점검 (달리기, 슬라이딩, 연속기 갈래, 상황별 공격, 상자, 기둥)
         run: |
           godot --headless --fixed-fps 60 -s res://tests/free_move_test.gd 2>&1 | grep -vE 'Parameter "m" is null|mesh_get_surface_count' | tee free.log

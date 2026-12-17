@@ -185,7 +185,7 @@ const B_PADS := [
 	{"id": "pad_e", "c": Vector2(24.5, 2.0), "to": Vector3(2.4, 0.0, 2.0), "apex": 9.0, "area": "ground"},
 ]
 
-# ---------------- 배치 C: 수정 숲 ----------------
+# ---------------- 배치 C: 노을 숲 (예전 수정 숲) ----------------
 ## 가운데 위로 통나무 다리가 지나가고, 그 양 끝은 바위 기둥이다 (돌계단 셋을 밟고 오른다).
 ## 기둥에서 짚라인을 타면 남북의 무너진 옛 건물 지붕으로 간다. 엄폐물(바위·덤불)이 많고 길이 꼬불꼬불하다.
 ## 점대칭.
@@ -206,10 +206,10 @@ const C_BLOCKS := [
 	{"id": "bush_2", "c": Vector2(3.5, 6.5), "s": Vector2(1.6, 1.6), "base": 0.0, "h": 1.1, "style": "planter"},
 	{"id": "runwall_w", "c": Vector2(-14.5, -6), "s": Vector2(0.6, 6), "base": 0.0, "h": 4.0, "style": "runwall", "no_climb": true},
 	{"id": "runwall_e", "c": Vector2(14.5, 6), "s": Vector2(0.6, 6), "base": 0.0, "h": 4.0, "style": "runwall", "no_climb": true},
-	{"id": "crystal_nw", "c": Vector2(-12.5, -12.5), "s": Vector2(1.6, 1.6), "base": 0.0, "h": 4.6, "style": "obelisk", "pickup": "수정 위"},
-	{"id": "crystal_se", "c": Vector2(12.5, 12.5), "s": Vector2(1.6, 1.6), "base": 0.0, "h": 4.6, "style": "obelisk", "pickup": "수정 위"},
-	{"id": "crystal_w", "c": Vector2(-20, -8), "s": Vector2(1.6, 1.6), "base": 0.0, "h": 4.6, "style": "obelisk", "pickup": "수정 위"},
-	{"id": "crystal_e", "c": Vector2(20, 8), "s": Vector2(1.6, 1.6), "base": 0.0, "h": 4.6, "style": "obelisk", "pickup": "수정 위"},
+	{"id": "crystal_nw", "c": Vector2(-12.5, -12.5), "s": Vector2(1.6, 1.6), "base": 0.0, "h": 4.6, "style": "obelisk", "pickup": "비석 위"},
+	{"id": "crystal_se", "c": Vector2(12.5, 12.5), "s": Vector2(1.6, 1.6), "base": 0.0, "h": 4.6, "style": "obelisk", "pickup": "비석 위"},
+	{"id": "crystal_w", "c": Vector2(-20, -8), "s": Vector2(1.6, 1.6), "base": 0.0, "h": 4.6, "style": "obelisk", "pickup": "비석 위"},
+	{"id": "crystal_e", "c": Vector2(20, 8), "s": Vector2(1.6, 1.6), "base": 0.0, "h": 4.6, "style": "obelisk", "pickup": "비석 위"},
 	{"id": "bush_3", "c": Vector2(-19, 4), "s": Vector2(2, 2), "base": 0.0, "h": 1.1, "style": "planter"},
 	{"id": "bush_4", "c": Vector2(19, -4), "s": Vector2(2, 2), "base": 0.0, "h": 1.1, "style": "planter"},
 	{"id": "bush_5", "c": Vector2(4, -19.5), "s": Vector2(2, 2), "base": 0.0, "h": 1.1, "style": "planter"},
@@ -237,6 +237,16 @@ const C_PADS := [
 	{"id": "pad_sw", "c": Vector2(-10.5, 8.0), "to": Vector3(2.0, C_TOP, 0.0), "apex": 8.2, "area": "log"},
 	{"id": "pad_w", "c": Vector2(-24.5, -3.0), "to": Vector3(-2.4, 0.0, -3.0), "apex": 9.0, "area": "ground"},
 	{"id": "pad_e", "c": Vector2(24.5, 3.0), "to": Vector3(2.4, 0.0, 3.0), "apex": 9.0, "area": "ground"},
+]
+## 그네 통나무 (ForestMotion): 남북 바깥 고리 위에서 동서로 흔들린다. 두 끝 윗면 5.1m, 가운데 3.0m.
+## 경기장 밖 큰 가지 나무가 매달고, 둘은 서로 반대로 흔들린다. 튀어 오르는 버섯이 그네 바깥 밑과 북서·남동 비석 옆에 있다.
+const C_SWINGS := [
+	{"a": Vector2(-5.8, -21.5), "b": Vector2(5.8, -21.5), "top": 3.0, "rope": 9.0, "period": 7.0, "phase": 0.0},
+	{"a": Vector2(5.8, 21.5), "b": Vector2(-5.8, 21.5), "top": 3.0, "rope": 9.0, "period": 7.0, "phase": 0.5},
+]
+const C_MUSHROOMS := [
+	{"c": Vector2(0, -25.2), "h": 6.5}, {"c": Vector2(0, 25.2), "h": 6.5},
+	{"c": Vector2(-16.0, -16.5), "h": 6.5}, {"c": Vector2(16.0, 16.5), "h": 6.5},
 ]
 
 # ---------------- 배치 D: 설산 사원 (설산 사원 경기장 전용) ----------------
@@ -310,8 +320,9 @@ const LAYOUTS := {
 	"b": {"name": "B 미래 경기장", "blocks": B_BLOCKS, "ramps": B_RAMPS, "lifts": B_LIFTS, "ziplines": B_ZIPLINES,
 		"jump_links": B_JUMP_LINKS, "top_links": [], "pads": B_PADS, "safe_spots": SAFE_SPOTS,
 		"cranes": B_CRANES, "belts": B_BELTS},
-	"c": {"name": "C 수정 숲", "blocks": C_BLOCKS, "ramps": C_RAMPS, "lifts": [], "ziplines": C_ZIPLINES,
-		"jump_links": C_JUMP_LINKS, "top_links": C_TOP_LINKS, "pads": C_PADS, "safe_spots": SAFE_SPOTS},
+	"c": {"name": "C 노을 숲", "blocks": C_BLOCKS, "ramps": C_RAMPS, "lifts": [], "ziplines": C_ZIPLINES,
+		"jump_links": C_JUMP_LINKS, "top_links": C_TOP_LINKS, "pads": C_PADS, "safe_spots": SAFE_SPOTS,
+		"swings": C_SWINGS, "mushrooms": C_MUSHROOMS},
 	"d": {"name": "D 설산 사원", "blocks": D_BLOCKS, "ramps": D_RAMPS, "lifts": [], "ziplines": D_ZIPLINES,
 		"jump_links": D_JUMP_LINKS, "top_links": [], "pads": D_PADS, "safe_spots": SAFE_SPOTS, "ice": D_ICE},
 	# 연습장 전용 (scripts/arena/practice_layout.gd). 맵 고르기에는 나오지 않는다
@@ -347,11 +358,12 @@ const THEMES := {
 			"stone": Color(0.90, 0.86, 0.78), "stone2": Color(0.77, 0.71, 0.62), "rock": C_ROCK,
 			"leaf": Color(0.36, 0.60, 0.38), "sand": Color(0.86, 0.76, 0.60), "window": Color(0.12, 0.17, 0.19)}},
 	"garden": {"name": "노을 정원", "turn": 1,
-		"pal": {"floor_a": Color(0.89, 0.81, 0.72), "floor_b": Color(0.85, 0.77, 0.68), "grout": Color(0.68, 0.56, 0.52),
-			"teal": Color(0.38, 0.58, 0.46), "coral": Color(0.97, 0.58, 0.42), "navy": Color(0.34, 0.22, 0.40),
-			"gold": Color(0.98, 0.80, 0.42), "stone": Color(0.95, 0.90, 0.85), "stone2": Color(0.82, 0.74, 0.70),
-			"rock": Color(0.55, 0.45, 0.50), "leaf": Color(0.95, 0.62, 0.70), "sand": Color(0.92, 0.82, 0.70),
-			"window": Color(0.30, 0.20, 0.30)}},
+		# C 노을 숲 (Aicron 시안 참고): 이끼 낀 회갈색 옛 돌, 따뜻한 나무, 옥빛 등. 분홍은 떨어지는 꽃잎에만
+		"pal": {"floor_a": Color(0.71, 0.68, 0.57), "floor_b": Color(0.66, 0.63, 0.52), "grout": Color(0.48, 0.46, 0.37),
+			"teal": Color(0.30, 0.62, 0.52), "coral": Color(0.95, 0.56, 0.38), "navy": Color(0.30, 0.24, 0.30),
+			"gold": Color(0.98, 0.80, 0.42), "stone": Color(0.74, 0.71, 0.63), "stone2": Color(0.62, 0.59, 0.52),
+			"rock": Color(0.52, 0.47, 0.42), "leaf": Color(0.50, 0.62, 0.32), "sand": Color(0.88, 0.80, 0.66),
+			"window": Color(0.20, 0.17, 0.16)}},
 	"train": TRAIN_THEME,
 	"snow": {"name": "설산 사원", "turn": 3,
 		"pal": {"floor_a": Color(0.80, 0.81, 0.85), "floor_b": Color(0.75, 0.76, 0.81), "grout": Color(0.56, 0.57, 0.64),
@@ -384,9 +396,10 @@ const ENV := {
 		"fog_density": 0.004, "sun_rot": Vector3(-33, -38, 0), "sun": Color(1.0, 0.86, 0.66), "sun_energy": 1.18,
 		"saturation": 1.05, "fill": Color(0.52, 0.64, 0.92),
 		"grade_lo": Color(-0.035, -0.005, 0.06), "grade_hi": Color(0.05, 0.025, -0.03)},
-	"garden": {"top": Color(0.30, 0.44, 0.82), "horizon": Color(1.0, 0.82, 0.62), "ground_h": Color(0.98, 0.78, 0.62),
-		"ground_b": Color(0.50, 0.42, 0.58), "ambient": Color(0.90, 0.86, 0.84), "fog": Color(0.98, 0.86, 0.76),
-		"fog_density": 0.0025, "sun_rot": Vector3(-34, 115, 0), "sun": Color(1.0, 0.86, 0.68), "sun_energy": 1.1,
+	# 노을 숲: 낮게 비치는 금빛 해, 숲 사이 옅은 안개
+	"garden": {"top": Color(0.34, 0.44, 0.76), "horizon": Color(1.0, 0.76, 0.50), "ground_h": Color(0.96, 0.72, 0.50),
+		"ground_b": Color(0.36, 0.34, 0.30), "ambient": Color(0.90, 0.84, 0.78), "fog": Color(0.98, 0.80, 0.60),
+		"fog_density": 0.0045, "sun_rot": Vector3(-28, 115, 0), "sun": Color(1.0, 0.80, 0.58), "sun_energy": 1.12,
 		"saturation": 1.16, "exposure_web": 0.52,
 		"grade_lo": Color(0.03, -0.015, 0.05), "grade_hi": Color(0.05, 0.02, -0.035)},
 	"snow": {"top": Color(0.20, 0.42, 0.84), "horizon": Color(0.84, 0.91, 0.98), "ground_h": Color(0.88, 0.92, 0.97),
@@ -475,6 +488,7 @@ func _ready() -> void:
 	_build_ice()
 	motion = SkyMotion.build(self)   # 떠다니는 돌판·바람 기둥·하늘 고리 (A 하늘 결투 신전)
 	harbor = HarborMotion.build(self)   # 항구 기중기·짐 컨베이어 (B 미래 항구)
+	forest = ForestMotion.build(self)   # 그네 통나무·튀어 오르는 버섯 (C 노을 숲)
 	for u in _lay.get("updrafts", []):
 		_obstacles.append(Rect2(u.c - Vector2.ONE * Updraft.RADIUS, Vector2.ONE * Updraft.RADIUS * 2.0))
 	ArenaDressing.dress(self)   # 벽 밑 소품 무리·가장자리 화로·깃발 줄 (scripts/arena/set_dressing.gd)
@@ -503,6 +517,8 @@ func set_fighters(list: Array) -> void:
 		motion.set_fighters(list)
 	if harbor:
 		harbor.set_fighters(list)
+	if forest:
+		forest.set_fighters(list)
 
 
 ## 경기장 종류에 맞게 색과 표를 준비한다. 표는 가운데를 축으로 90도씩 돌린다 (turn).
@@ -572,13 +588,25 @@ func _setup_theme() -> void:
 		nbt.a = _xf2(bt.a)
 		nbt.b = _xf2(bt.b)
 		belts.append(nbt)
+	var swings := []
+	for sw in lay.get("swings", []):
+		var nsw: Dictionary = sw.duplicate()
+		nsw.a = _xf2(sw.a)
+		nsw.b = _xf2(sw.b)
+		swings.append(nsw)
+	var shrooms := []
+	for mu in lay.get("mushrooms", []):
+		var nmu: Dictionary = mu.duplicate()
+		nmu.c = _xf2(mu.c)
+		shrooms.append(nmu)
 	var ice := []
 	for ic in lay.get("ice", []):
 		var sz: Vector2 = ic.s if turn % 2 == 0 else Vector2(ic.s.y, ic.s.x)
 		ice.append(Rect2(_xf2(ic.c) - sz * 0.5, sz))
 	_lay.merge({"blocks": blocks, "ramps": ramps, "lifts": lifts_t, "ziplines": zips, "pads": pads_t,
 		"safe_spots": safe, "jump_links": lay.jump_links, "top_links": lay.top_links, "ice": ice,
-		"updrafts": drafts, "ferries": lay.get("ferries", []), "cranes": cranes, "belts": belts})
+		"updrafts": drafts, "ferries": lay.get("ferries", []), "cranes": cranes, "belts": belts,
+		"swings": swings, "mushrooms": shrooms})
 	if lay.has("sky_ring"):
 		_lay.sky_ring = lay.sky_ring
 	if mix_seed != 0:
@@ -640,6 +668,7 @@ const MIX_PAIRS := Vector2i(2, 4)
 
 var motion: SkyMotion = null   # 움직이는 장치 (없는 배치는 null)
 var harbor: HarborMotion = null # 항구 기중기·짐 컨베이어 (B 미래 항구, 없는 배치는 null)
+var forest: ForestMotion = null # 그네 통나무·튀어 오르는 버섯 (C 노을 숲, 없는 배치는 null)
 var mix_seed := 0               # 0 이면 바꾸지 않는다 (튜토리얼, 점검). Game 이 add_child 전에 정한다
 var mirrored := false           # 이번 판 좌우를 뒤집었나
 var mix_ids: Array[String] = [] # 이번 판에 새로 세운 것 (점검용)
@@ -712,6 +741,13 @@ func _mix_free(c: Vector2, sz: Vector2) -> bool:
 	# 짐 컨베이어 위와 그 둘레
 	for bt in _lay.get("belts", []):
 		if r.intersects(Rect2(bt.a, Vector2.ZERO).expand(bt.b).grow(HarborMotion.BELT_W * 0.5 + 0.6)):
+			return false
+	# 그네가 흔들리는 자리 (발판 크기만큼 넓게)와 튀어 오르는 버섯
+	for sw in _lay.get("swings", []):
+		if r.intersects(Rect2(sw.a, Vector2.ZERO).expand(sw.b).grow(ForestSwing.SIZE.x * 0.5 + 0.8)):
+			return false
+	for mu in _lay.get("mushrooms", []):
+		if r.grow(BounceMushroom.CAP_R + 1.0).has_point(mu.c):
 			return false
 	# 바람 발판과 날아가는 길 (낮게 나는 처음과 끝)
 	for pd in _lay.pads:
@@ -835,6 +871,10 @@ func _make_materials() -> void:
 	_mats.bamboo = LowPoly.mat(Color(0.60, 0.68, 0.34), 0.7)
 	_mats.paper = LowPoly.mat(Color(0.96, 0.92, 0.82), 0.9)
 	_mats.rope = LowPoly.mat(Color(0.62, 0.50, 0.34), 0.95)
+	# 노을 숲 조각 (scripts/arena/forest_kit.gd): 잎 덩어리, 튀어 오르는 버섯
+	_mats.canopy = LowPoly.mat(Color(0.36, 0.48, 0.22), 0.95)
+	_mats.mush_cap = LowPoly.mat(Color(0.90, 0.42, 0.28), 0.7)
+	_mats.mush_stem = LowPoly.mat(Color(0.94, 0.89, 0.78), 0.85)
 	_mats.petal = LowPoly.mat(Color(0.98, 0.70, 0.80) if garden else Color(0.96, 0.62, 0.72), 0.8)
 	# 기둥·벽·바위에 표면 무늬 (돌 블록, 바위 결, 대리석, 나무 판, 금속 판)
 	for k in ["stone", "stone2"]:
@@ -852,6 +892,11 @@ func _make_materials() -> void:
 		RenderStyle.surface(_mats[k], "marble")
 	for k in ["wood", "wood2", "wood_dark"]:
 		RenderStyle.surface(_mats[k], "wood")
+	if garden:
+		# 노을 숲: 나무껍질·이끼에도 거친 결 (블렌더 조각 고목·통나무·뿌리 벽)
+		_mats.bark = LowPoly.mat(Color(0.42, 0.31, 0.22), 0.95)
+		RenderStyle.surface(_mats.bark, "rock", 1.2)
+		RenderStyle.surface(_mats.moss, "rock", 1.6)
 	RenderStyle.surface(_mats.metal, "metal")
 	var warn := StandardMaterial3D.new()
 	warn.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
@@ -1044,6 +1089,9 @@ func _paint_core(core: SurfaceTool) -> void:
 	if theme == "city":
 		_paint_core_harbor(core)
 		return
+	if ForestKit.ok(_mats):
+		_paint_core_forest(core)
+		return
 	_ring_mesh(core, 0.0, 8.0, 0.012, _pal.floor_a, 48)
 	_ring_mesh(core, 7.4, 8.0, 0.024, _pal.coral, 48)
 	_ring_mesh(core, 6.9, 7.05, 0.024, _pal.navy, 48)
@@ -1082,6 +1130,30 @@ func _paint_core_harbor(core: SurfaceTool) -> void:
 	_ring_mesh(core, 0.0, 1.7, 0.024, _pal.navy, 6)
 	_ring_mesh(core, 1.25, 1.4, 0.036, glow, 6)
 	_ring_mesh(core, 0.0, 0.55, 0.036, _pal.coral, 6)
+
+
+## 노을 숲 결투 원: 이끼 낀 돌 원판 위 옥빛 팔각 (Aicron 시안 참고). 바깥 이끼 테, 옥빛 팔각 둘, 짙은 돌 가운데
+func _paint_core_forest(core: SurfaceTool) -> void:
+	var y1 := Vector3.UP * 0.024
+	var jade := Color(0.46, 0.92, 0.72)
+	var moss: Color = (_mats.moss as StandardMaterial3D).albedo_color
+	_ring_mesh(core, 0.0, 8.0, 0.012, _pal.floor_a, 48)
+	_ring_mesh(core, 7.3, 8.0, 0.024, moss, 48)
+	_ring_mesh(core, 6.9, 7.05, 0.024, _pal.coral, 48)
+	_ring_mesh(core, 4.55, 4.95, 0.024, _pal.stone2, 8)
+	_ring_mesh(core, 4.25, 4.45, 0.024, jade, 8)
+	_ring_mesh(core, 0.0, 4.25, 0.018, _pal.floor_b, 8)
+	# 팔각 꼭짓점에서 바깥 테로 뻗는 돌 이음 여덟 (걷는 길처럼)
+	for k in 8:
+		var a := TAU * k / 8.0
+		var dd := Vector3(cos(a), 0, sin(a))
+		var side := Vector3(-dd.z, 0, dd.x) * 0.08
+		var p1 := dd * 4.95
+		var p2 := dd * 6.9
+		_tri(core, p1 - side + y1, p2 - side + y1, p2 + side + y1, _pal.grout)
+		_tri(core, p1 - side + y1, p2 + side + y1, p1 + side + y1, _pal.grout)
+	_ring_mesh(core, 1.6, 1.78, 0.036, jade, 8)
+	_ring_mesh(core, 0.0, 0.6, 0.036, _pal.gold, 8)
 
 
 ## 고리 하나의 충돌, 바닥 밑 바위, 무너지기 전 경고 줄무늬
@@ -1716,7 +1788,11 @@ func _build_backdrop() -> void:
 		_build_harbor()
 		return
 	if theme == "garden":
-		_build_lake()
+		if ForestKit.ok(_mats):
+			ForestKit.backdrop(self, _mats, _flora_at(self))   # 노을 숲: 절벽 위 공터를 둘러싼 고목 숲
+			_flush_flora()
+		else:
+			_build_lake()
 		return
 	if theme == "snow":
 		_build_peaks()
@@ -2295,6 +2371,8 @@ func _build_lanterns() -> void:
 		var bob := create_tween().set_loops().set_trans(Tween.TRANS_SINE)
 		bob.tween_property(l, "position:y", l.position.y + rng.randf_range(1.5, 3.0), rng.randf_range(4.0, 7.0))
 		bob.tween_property(l, "position:y", l.position.y, rng.randf_range(4.0, 7.0))
+	if ForestKit.ok(_mats):
+		return   # 노을 숲은 떠 있는 꽃나무 섬 대신 둘레의 고목 숲 (ForestKit.backdrop)
 	var bark := LowPoly.mat(Color(0.40, 0.28, 0.26), 0.95)
 	var moss := LowPoly.mat(Color(0.58, 0.70, 0.50), 0.95)
 	var petals := [LowPoly.mat(Color(0.98, 0.70, 0.78), 0.9), LowPoly.mat(Color(1.0, 0.86, 0.88), 0.9)]
