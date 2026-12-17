@@ -275,33 +275,66 @@ func _add_map(bone: String, src) -> void:
 		_map.append([i, src])
 
 
-## 손가락을 말아 쥔 주먹 (무기 자루를 감싼다). 쉬는 자세(T 자세)에서 손바닥은 아래(-Y)를 본다.
-## 손가락은 손바닥 쪽(아래)으로, 엄지는 가운뎃손가락 쪽으로 굽힌다. 축을 뼈마다 계산하니 양손 모두 맞다.
+## 손 모양 (HandShapes 표 이름). 무기를 들면 BodyRig/Player 가 set_hand_shape 로 바꾼다
+var hand_shape := {"r": "wrap", "l": "wrap"}
+
+
+## 처음 손 모양: 두 손 모두 자루를 감아쥔 손
 func _setup_grip() -> void:
 	for side in ["l", "r"]:
-		var palm := _rest_pos("middle_01_" + side) + Vector3(0, -0.05, 0)
-		for f in ["index", "middle", "ring", "pinky", "thumb"]:
-			for j in [1, 2, 3]:
-				var bi := skeleton.find_bone("%s_0%d_%s" % [f, j, side])
-				var ci := skeleton.find_bone("%s_0%d_%s" % [f, j + 1, side]) if j < 3 else -1
-				if bi < 0:
-					continue
-				var p := _rest_pos(skeleton.get_bone_name(bi))
-				var d: Vector3
-				if ci >= 0:
-					d = (_rest_pos(skeleton.get_bone_name(ci)) - p).normalized()
-				else:
-					d = skeleton.get_bone_global_rest(bi).basis.y.normalized()
-				var to := Vector3.DOWN if f != "thumb" else (palm - p).normalized()
-				var axis := d.cross(to)
-				if axis.length() < 0.01:
-					continue
-				var g := skeleton.get_bone_global_rest(bi).basis.orthonormalized()
-				var local_axis := (g.inverse() * axis).normalized()
-				var ang := 70.0 if j == 1 else 80.0
-				if f == "thumb":
-					ang = 25.0 if j == 1 else 30.0
-				_grip[bi] = _local_rest[bi] * Basis(local_axis, deg_to_rad(ang))
+		set_hand_shape(side, hand_shape[side])
+
+
+## 손가락 뼈 회전을 HandShapes 표대로 만든다. 쉬는 자세(T 자세)에서 손바닥은 아래(-Y)를 본다.
+## 손가락은 손바닥 쪽(아래)으로, 엄지는 손바닥 가운데 쪽으로 굽힌다. 축을 뼈마다 계산하니 양손 모두 맞다.
+func set_hand_shape(side: String, shape_name: String) -> void:
+	if skeleton == null:
+		return
+	hand_shape[side] = shape_name
+	var sh := HandShapes.shape(shape_name)
+	var mid := _rest_pos("middle_01_" + side)
+	var palm := mid + Vector3(0, -0.05, 0)
+	for f in HandShapes.FINGERS:
+		var angs: Array = sh[f]
+		var b1 := skeleton.find_bone("%s_01_%s" % [f, side])
+		if b1 < 0:
+			continue
+		# 벌리기: 가운뎃손가락에서 멀어지는 쪽으로 (뿌리 마디만)
+		var spread_axis := Vector3.ZERO
+		if f != "middle" and f != "thumb":
+			var p1 := _rest_pos("%s_01_%s" % [f, side])
+			var d1 := (_rest_pos("%s_02_%s" % [f, side]) - p1).normalized()
+			var lat := (p1 - mid)
+			lat = (lat - d1 * lat.dot(d1)).normalized()
+			spread_axis = d1.cross(lat)
+		for j in [1, 2, 3]:
+			var bi := skeleton.find_bone("%s_0%d_%s" % [f, j, side])
+			var ci := skeleton.find_bone("%s_0%d_%s" % [f, j + 1, side]) if j < 3 else -1
+			if bi < 0:
+				continue
+			var p := _rest_pos(skeleton.get_bone_name(bi))
+			var d: Vector3
+			if ci >= 0:
+				d = (_rest_pos(skeleton.get_bone_name(ci)) - p).normalized()
+			else:
+				d = skeleton.get_bone_global_rest(bi).basis.y.normalized()
+			var to := Vector3.DOWN if f != "thumb" else (palm - p).normalized()
+			var axis := d.cross(to)
+			if axis.length() < 0.01:
+				continue
+			var g := skeleton.get_bone_global_rest(bi).basis.orthonormalized()
+			var local := _local_rest[bi] as Basis
+			if j == 1 and spread_axis.length() > 0.01 and float(sh.spread) != 0.0:
+				local = local * Basis((g.inverse() * spread_axis).normalized(), deg_to_rad(float(sh.spread)))
+			local = local * Basis((g.inverse() * axis).normalized(), deg_to_rad(float(angs[j - 1])))
+			_grip[bi] = local
+			skeleton.set_bone_pose_rotation(bi, local.get_rotation_quaternion())
+
+
+## 무기에 맞는 손 모양으로 두 손을 바꾼다
+func set_weapon_hands(weapon: String) -> void:
+	for side in ["r", "l"]:
+		set_hand_shape(side, HandShapes.for_weapon(weapon, side))
 
 
 func _rest_pos(bone: String) -> Vector3:
@@ -376,8 +409,6 @@ func setup_arms(build: CharacterBuild) -> void:
 	for i in count:
 		_local_rest.append(skeleton.get_bone_rest(i).basis.orthonormalized())
 	_setup_grip()
-	for bi in _grip:
-		skeleton.set_bone_pose_rotation(bi, (_grip[bi] as Basis).get_rotation_quaternion())
 
 
 ## 1인칭 발차기 다리: 오른다리(허벅지·정강이·발)만 잘라 입힌 모델 (옷·신발은 3인칭과 같다).
