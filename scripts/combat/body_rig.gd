@@ -1364,6 +1364,7 @@ func _use_skin(body_parts: Array) -> void:
 		"arm_l": _arm_l, "arm_r": _arm_r, "elbow_l": _elbow_l, "elbow_r": _elbow_r,
 		"wrist_l": _wrist_l, "wrist_r": _wrist,
 	})
+	_skin.set_weapon_hands(weapon)   # 무기마다 손가락 쥐는 모양 (HandShapes)
 	if MocapLayer.available():
 		_mo = MocapLayer.new(_skin.mocap_geometry())
 		_mo_nodes = [_hips, _torso, _head, _leg_l, _knee_l, _ankle_l, _leg_r, _knee_r, _ankle_r,
@@ -1984,6 +1985,10 @@ func _bow_arms(delta: float) -> void:
 		_bow_holder.get_parent().remove_child(_bow_holder)
 		(_hand_l if left else _hand_r).add_child(_bow_holder)
 		_bow_holder.transform = xf
+		if _skin != null:   # 손가락: 당길 때는 오른손 시위 걸기 + 왼손 활 쥐기
+			var hs: Array = HandShapes.BOW_DRAW if left else HandShapes.WEAPON.bow
+			_skin.set_hand_shape("r", hs[0])
+			_skin.set_hand_shape("l", hs[1])
 	if _bow_amt <= 0.001:
 		if not bow_model.is_empty():
 			bow_model.bow.erase("pull_to")

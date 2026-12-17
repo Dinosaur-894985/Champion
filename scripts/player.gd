@@ -326,6 +326,10 @@ func _build_sword() -> void:
 		_fp_arms = FpArms.new()
 		camera.add_child(_fp_arms)
 		_fp_arms.setup(build)
+		_fp_arms.model.set_weapon_hands(weapon)   # 무기마다 손가락 쥐는 모양 (HandShapes)
+		if weapon == "bow":   # 1인칭 활은 늘 왼손에 활, 오른손은 시위
+			_fp_arms.model.set_hand_shape("r", HandShapes.BOW_DRAW[0])
+			_fp_arms.model.set_hand_shape("l", HandShapes.BOW_DRAW[1])
 
 	if weapon == "fists":
 		# 맨몸: 두 주먹. 오른 주먹은 칼 자리(_weapon_pivot)를 따르고, 왼 주먹은 거울 자리에서 손에 따라 움직인다
