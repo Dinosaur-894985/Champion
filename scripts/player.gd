@@ -32,7 +32,7 @@ const JUMP_VELOCITY := 5.4
 const COYOTE_TIME := 0.12      # 발이 떨어진 직후에도 잠깐 점프 가능
 const JUMP_BUFFER := 0.12      # 착지 직전에 누른 점프도 받아줌
 const MOUSE_SENS := 0.0022
-const WEAPON_REST := Vector3(0.29, -0.27, -0.5)   # 화면에서 칼이 놓이는 자리 (손과 무기가 잘 보이게 조금 높게)
+const WEAPON_REST := Vector3(0.24, -0.2, -0.35)   # 화면에서 칼이 놓이는 자리 (손과 무기가 잘 보이게 조금 높게)
 
 # --- 방향 대시 (Shift + 방향키: 그쪽으로 튀어나감. 방향키 없으면 뒤로) ---
 const DASH_SPEED := 15.0
@@ -460,11 +460,11 @@ func _build_sword() -> void:
 
 	if skinned and weapon != "bow":
 		_fp_arms.set_target("r", sword)
-		if weapon in ["spear", "greatsword"]:
+		if weapon in ["spear", "greatsword", "hammer"]:
 			# 창: 1인칭에선 왼손을 덜 앞으로 (너무 멀면 어깨가 화면으로 밀려 나와 잘린 팔 끝이 보인다)
-			# 대검: 왼손이 오른손 바로 아래를 잡아 두 손이 다 화면에 보이게
+			# 대검·망치: 왼손이 오른손 바로 아래를 잡아 두 손이 다 화면에 보이게
 			var g2 := Node3D.new()
-			g2.position = Vector3(0, 0.3 if weapon == "spear" else -0.13, 0)
+			g2.position = Vector3(0, {"spear": 0.3, "greatsword": -0.1, "hammer": -0.2}[weapon], 0)
 			model.root.add_child(g2)
 			_fp_arms.set_target("l", g2)
 		elif model.grip2 != null:
@@ -1095,9 +1095,9 @@ func _can_act() -> bool:
 func _rest_pos() -> Vector3:
 	match weapon:
 		"greatsword":
-			return WEAPON_REST + Vector3(0.02, -0.06, 0.02)
+			return WEAPON_REST + Vector3(0.0, 0.0, 0.02)
 		"spear":
-			return WEAPON_REST + Vector3(0.0, -0.02, 0.06)
+			return WEAPON_REST + Vector3(-0.02, 0.04, 0.06)
 		"staff":
 			return WEAPON_REST + Vector3(-0.02, -0.04, 0.04)
 		"fists":
@@ -1109,7 +1109,7 @@ func _rest_pos() -> Vector3:
 		"pistol":
 			return WEAPON_REST + Vector3(-0.06, 0.04, -0.02)
 		"magic":
-			return WEAPON_REST + Vector3(0.0, 0.02, 0.03)
+			return WEAPON_REST + Vector3(0.0, 0.02, -0.08)   # 긴 지팡이를 휘두를 때 화면을 덮지 않게 조금 멀리
 	return WEAPON_REST
 
 
