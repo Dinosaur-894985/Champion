@@ -31,7 +31,7 @@ extends RefCounted
 const STYLES := {
 	# 한손검: 칼끝을 상대에게 겨누고 몸을 옆으로 튼 자세. 깔끔하고 날카로운 동작
 	"sword": {
-		"fp_rest": [Vector3(4, 4, 22), Vector3(-0.03, -0.01, 0.0)],
+		"fp_rest": [Vector3(30, 2, 26), Vector3(-0.03, 0.0, 0.0)],
 		"fp_run": [Vector3(-10, 0, -14), Vector3(0.03, -0.02, 0.05)],
 		"fp_air": [Vector3(18, -6, 14), Vector3(0.0, 0.07, 0.02)],
 		"idle": [0.006, 1.6], "pump": 0.035, "alt": false,
@@ -45,7 +45,7 @@ const STYLES := {
 	# 대검: 큰 칼을 어깨 위로 비스듬히 메고 낮게 버틴다. 크게 당겨서 무겁게 내리친다
 	"greatsword": {
 		"show": "heave",   # 가만히 있으면 보여 주는 전투 대기 동작 (BodyRig._idle_show)
-		"fp_rest": [Vector3(6, 4, 18), Vector3(-0.1, 0.1, 0.0)],   # 두 손이 다 보이게 조금 위·가운데로
+		"fp_rest": [Vector3(32, 4, 20), Vector3(-0.1, 0.14, 0.0)],   # 두 손이 다 보이게 조금 위·가운데로
 		"fp_run": [Vector3(-14, 0, 18), Vector3(0.0, -0.03, 0.06)],
 		"fp_air": [Vector3(25, 0, -8), Vector3(0.0, 0.1, 0.04)],
 		"idle": [0.008, 1.1], "pump": 0.02, "alt": false,
@@ -75,7 +75,7 @@ const STYLES := {
 	# 창: 낮게 깔고 창끝을 길게 앞으로. 길게 뻗었다가 끌어당긴다
 	"spear": {
 		"show": "spin",   # 가만히 있으면 보여 주는 전투 대기 동작 (BodyRig._idle_show)
-		"fp_rest": [Vector3(-4, 6, -8), Vector3(-0.02, -0.02, 0.02)],
+		"fp_rest": [Vector3(16, 6, 20), Vector3(-0.02, 0.01, 0.02)],
 		"fp_run": [Vector3(-20, 0, 0), Vector3(0.0, -0.08, 0.12)],
 		"fp_air": [Vector3(20, 0, 10), Vector3(0.0, 0.06, 0.0)],
 		"idle": [0.006, 1.4], "pump": 0.025, "alt": false,
@@ -90,7 +90,7 @@ const STYLES := {
 	# 봉: 봉을 비스듬히 몸 앞에 세우고 다리를 넓게 벌린다. 빙글빙글 돌리며 친다
 	"staff": {
 		"show": "spin",   # 가만히 있으면 보여 주는 전투 대기 동작 (BodyRig._idle_show)
-		"fp_rest": [Vector3(28, 0, 70), Vector3(0.0, -0.05, 0.03)],
+		"fp_rest": [Vector3(28, 0, 62), Vector3(0.02, 0.02, 0.05)],
 		"fp_run": [Vector3(-12, 10, 40), Vector3(0.0, -0.03, 0.06)],
 		"fp_air": [Vector3(0, 0, 60), Vector3(-0.04, 0.06, 0.0)],
 		"idle": [0.007, 1.3], "pump": 0.03, "alt": false,
@@ -161,7 +161,7 @@ const STYLES := {
 	# 망치: 두 손으로 자루를 쥐고 머리를 비스듬히 세워 든다. 크게 돌려 휘두르고 무겁게 내리찍는다
 	"hammer": {
 		"show": "heave",   # 가만히 있으면 보여 주는 전투 대기 동작 (BodyRig._idle_show)
-		"fp_rest": [Vector3(-6, 10, 34), Vector3(-0.04, -0.06, 0.05)],
+		"fp_rest": [Vector3(24, 8, 30), Vector3(-0.1, 0.05, 0.05)],
 		"fp_run": [Vector3(-16, 0, 20), Vector3(0.0, -0.04, 0.06)],
 		"fp_air": [Vector3(28, 0, -6), Vector3(0.0, 0.1, 0.04)],
 		"idle": [0.008, 1.0], "pump": 0.02, "alt": false,
