@@ -93,6 +93,9 @@ static func pillar(p: Node3D, center: Vector3, size: Vector3, M: Dictionary) -> 
 	var c0 := Vector3(center.x, 0, center.z)
 	match str(M.get("deco", "a")):
 		"b":
+			if HarborKit.ok(M) and HarborKit.pillar(p, center, size, M):   # 짐 캡슐 탑 (scripts/arena/harbor_kit.gd)
+				holds(p, center, size, bottom + 0.8, maxi(1, int(size.y) - 1), M)
+				return
 			# 하얀 판 기둥: 아래 어두운 받침, 판 사이 홈, 네 모서리 빛 줄, 꼭대기 빛 테두리
 			_box(p, Vector3(size.x - 0.06, size.y, size.z - 0.06), M.white, center)
 			_box(p, Vector3(size.x + 0.24, 0.6, size.z + 0.24), M.metal, c0 + Vector3.UP * (bottom + 0.3))
@@ -335,6 +338,8 @@ static func plinth(p: Node3D, center: Vector3, size: Vector3, M: Dictionary) -> 
 	var c0 := Vector3(center.x, 0, center.z)
 	match str(M.get("deco", "a")):
 		"b":
+			if HarborKit.ok(M) and HarborKit.plinth(p, center, size, M):   # 짐 썰매
+				return
 			_box(p, size - Vector3(0.06, 0.0, 0.06), M.white, center)
 			_box(p, Vector3(size.x + 0.1, 0.25, size.z + 0.1), M.metal, c0 + Vector3.UP * (bottom + 0.125))
 			_box(p, Vector3(size.x + 0.12, 0.04, size.z + 0.12), M.tech_glow, c0 + Vector3.UP * (bottom + 0.27))
@@ -388,6 +393,9 @@ static func step(p: Node3D, center: Vector3, size: Vector3, M: Dictionary, idx: 
 	var c0 := Vector3(center.x, 0, center.z)
 	match str(M.get("deco", "a")):
 		"b":
+			if HarborKit.ok(M):
+				HarborKit.step(p, center, size, M, idx)   # 주황 짐 상자 쌓기
+				return
 			_box(p, size - Vector3(0.1, 0.0, 0.1), M.metal, center)
 			var y := 0.55
 			while y < size.y - 0.2:
@@ -433,9 +441,12 @@ static func runwall(p: Node3D, center: Vector3, size: Vector3, M: Dictionary) ->
 	var deco := str(M.get("deco", "a"))
 	match deco:
 		"b":
-			_box(p, size - Vector3(0.04, 0.0, 0.04), M.metal, center)
-			_box(p, Vector3(size.x + 0.06, 0.2, size.z + 0.06), M.white, c0 + Vector3.UP * (top - 0.1 + LIFT))
-			_box(p, Vector3(size.x + 0.06, 0.3, size.z + 0.06), M.white, c0 + Vector3.UP * 0.15)
+			if HarborKit.ok(M):
+				HarborKit.runwall(p, center, size, M)   # 유리벽
+			else:
+				_box(p, size - Vector3(0.04, 0.0, 0.04), M.metal, center)
+				_box(p, Vector3(size.x + 0.06, 0.2, size.z + 0.06), M.white, c0 + Vector3.UP * (top - 0.1 + LIFT))
+				_box(p, Vector3(size.x + 0.06, 0.3, size.z + 0.06), M.white, c0 + Vector3.UP * 0.15)
 		"c":
 			# 대나무 울타리: 세로 대나무 + 묶은 끈
 			_box(p, (size - Vector3(0.1, 0.3, 0.1)) * (l_ax.abs() + Vector3.UP) + n_ax.abs() * 0.2, M.wood_dark, center - Vector3.UP * 0.15)
@@ -480,6 +491,10 @@ static func planter(p: Node3D, center: Vector3, size: Vector3, M: Dictionary, se
 	var pot_h := size.y - 0.4
 	match str(M.get("deco", "a")):
 		"b":
+			if HarborKit.ok(M):
+				HarborKit.planter(p, c0 + Vector3.UP * bottom, size, pot_h, M)   # 육각 화분
+				bush(p, c0 + Vector3.UP * (bottom + pot_h - 0.06), size * 0.92, M, seed_v, "bush_1")
+				return
 			# 하얀 화분 + 빛 테 + 다듬은 둥근 나무
 			_box(p, Vector3(size.x - 0.1, pot_h, size.z - 0.1), M.white, c0 + Vector3.UP * (bottom + pot_h * 0.5))
 			_box(p, Vector3(size.x, 0.08, size.z), M.metal, c0 + Vector3.UP * (bottom + pot_h - 0.04))
@@ -533,6 +548,10 @@ static func obelisk(v: Node3D, s: Vector3, M: Dictionary) -> void:
 	var h := s.y
 	match str(M.get("deco", "a")):
 		"b":
+			if HarborKit.ok(M):
+				HarborKit.beacon(v, s, M)   # 작은 등대
+				holds(v, Vector3(0, h * 0.5, 0), s * Vector3(0.84, 1, 0.84), 0.7, int(h / 1.0) - 2, M)
+				return
 			_box(v, Vector3(s.x - 0.06, h, s.z - 0.06), M.white, Vector3(0, h * 0.5, 0))
 			_box(v, Vector3(s.x + 0.25, 0.4, s.z + 0.25), M.metal, Vector3(0, 0.2, 0))
 			# 부서진다는 표시: 비스듬한 경고 빛 줄
@@ -765,7 +784,9 @@ static func building(p: Node3D, center: Vector3, size: Vector3, M: Dictionary, f
 	var span := (size.z if x_face else size.x)
 	var fp := c0 + face * (face_half + 0.02)
 	var ax := func(v: Vector3) -> Vector3: return v if x_face else Vector3(v.z, v.y, v.x)
-	if str(M.get("deco", "a")) == "b":
+	if HarborKit.ok(M):
+		HarborKit.building(p, center, size, M, face, face_half)   # 부두 사무소
+	elif str(M.get("deco", "a")) == "b":
 		_box(p, size - Vector3(0.06, 0.0, 0.06), M.white, center)
 		_box(p, Vector3(size.x + 0.1, 0.5, size.z + 0.1), M.metal, c0 + Vector3.UP * (bottom + 0.25))
 		_box(p, Vector3(size.x + 0.12, 0.04, size.z + 0.12), M.tech_glow, c0 + Vector3.UP * (bottom + 0.52))

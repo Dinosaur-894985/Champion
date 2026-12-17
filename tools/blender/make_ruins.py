@@ -1183,4 +1183,5 @@ def main():
     print("wrote", path)
 
 
-main()
+if __name__ == "__main__":   # 다른 조각 스크립트(make_harbor.py 등)가 도우미만 가져다 쓸 수 있게
+    main()

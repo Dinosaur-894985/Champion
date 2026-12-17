@@ -24,7 +24,7 @@ const CLEAR := 1.7              # 계단·승강기·발판 둘레 비우는 거
 const KIT := {
 	"sky": {"foot": ["urn", "lantern", "ruin_wall", "bench", "urn", "crate"], "post": "brazier", "flags": ["paper", "teal"]},
 	"train": {"foot": ["crate", "urn", "bench"], "post": "brazier", "flags": ["coral", "gold", "teal"]},
-	"city": {"foot": ["cargo", "barrel", "bollard", "cargo"], "post": "lightpole", "flags": []},
+	"city": {"foot": ["cargo", "barrel", "bollard", "cargo", "bollard"], "post": "lightpole", "flags": []},
 	"garden": {"foot": ["stone_lantern", "pot", "bamboo", "pot"], "post": "paper_lantern", "flags": ["coral", "paper", "gold"]},
 	"snow": {"foot": ["stone_lantern", "crate", "ice", "pot"], "post": "paper_lantern", "flags": ["coral", "gold", "teal", "paper"]},
 }
@@ -72,6 +72,16 @@ static func dress(arena: Arena) -> void:
 			if _free(arena, sp, avoid, 1.4):
 				RuinKit.prop(_parent_at(arena, sp), "bell_shrine", sp, -d, M)
 				shrine = true
+		# 미래 항구: 네 변 가운데에 육각 표지판 (우리 문장) + 계류 말뚝 둘
+		if HarborKit.ok(M):
+			var sp: Vector3 = d * (e - 0.1)
+			if _free(arena, sp, avoid, 1.0):
+				var pp := _parent_at(arena, sp)
+				HarborKit.prop(pp, "sign_hex", sp, -d, M)
+				for s2 in [-1.0, 1.0]:
+					var bp: Vector3 = sp + along * s2 * 1.4 - d * 0.1
+					if _free(arena, bp, avoid, 0.4):
+						HarborKit.prop(pp, "bollard", bp, -d, M, 1.0, false)
 		for tp in EDGE_POSTS:
 			var at: Vector3 = d * e + along * (float(tp) * k)
 			if not _free(arena, at, avoid, 0.6):
@@ -101,6 +111,8 @@ static func _avoid_points(arena: Arena) -> Array:
 		out.append([Vector3(u.c.x, 0, u.c.y)])
 		out.append([Vector3(u.c.x + 1.2, 0, u.c.y)])
 		out.append([Vector3(u.c.x - 1.2, 0, u.c.y)])
+	for bt in arena._lay.get("belts", []):
+		out.append([Vector3(bt.a.x, 0, bt.a.y), Vector3(bt.b.x, 0, bt.b.y)])
 	for z in arena._lay.ziplines:
 		out.append([Vector3(z.a.x, 0, z.a.z)])
 		out.append([Vector3(z.b.x, 0, z.b.z)])
@@ -193,6 +205,12 @@ static func _cluster(arena: Arena, M: Dictionary, kit: Dictionary, rng: RandomNu
 
 static func _prop(p: Node3D, M: Dictionary, kind: String, at: Vector3, yaw: float, sc: float, d: Vector3) -> void:
 	var r := Vector3(0, yaw, 0)
+	if kind in ["cargo", "bollard"] and HarborKit.ok(M):
+		# 블렌더 조각 (작은 짐 캡슐, 계류 말뚝)
+		var fd := Vector3(sin(deg_to_rad(yaw)), 0, cos(deg_to_rad(yaw)))
+		# 작은 소품은 그림자를 끈다 (그림자 단계마다 다시 그려져 삼각형이 몇 배로 는다: 웹 렉)
+		HarborKit.prop(p, "cargo_small" if kind == "cargo" else "bollard", at, fd, M, sc * (1.0 if kind == "cargo" else 0.85), false)
+		return
 	if kind in ["lantern", "ruin_wall"]:
 		if RuinKit.ok(M):
 			# 블렌더 조각 (돌등: 옥빛 창, 무너진 낮은 담: 벽을 따라)
@@ -268,6 +286,9 @@ static func _post(arena: Arena, M: Dictionary, kit: Dictionary, at: Vector3, inw
 	var p := _parent_at(arena, at)
 	match str(kit.post):
 		"lightpole":
+			if HarborKit.ok(M):
+				HarborKit.prop(p, "light_post", at, inward, M, 1.0, false)
+				return at + Vector3.UP * 2.9
 			_p(p, LowPoly.cyl(0.12, 0.16, 0.3, 12), M.metal, at + Vector3.UP * 0.15)
 			_p(p, LowPoly.cyl(0.05, 0.06, 2.8, 10), M.white, at + Vector3.UP * 1.6)
 			_p(p, LowPoly.rounded_box(Vector3(0.18, 0.5, 0.18), 0.05, 1), M.white, at + Vector3.UP * 3.05)
