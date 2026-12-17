@@ -152,6 +152,7 @@ func _process(_delta: float) -> bool:
 					"swing": c.keys().any(func(k): return str(k).begins_with("swing_") or k == "grab_whoosh"),
 					"impact": c.keys().any(func(k): return str(k).begins_with("hit_") or str(k).begins_with("clash_") or k == "hurt" or k == "grab"),
 					"arena_music": Audio.director().current_music() == "arena",
+					"epic_layer": Audio.director()._layer_on and Audio.director()._layer.stream == SoundBank.MUSIC["arena_epic"],
 					"ambience": Audio.director().current_ambience() == _game.arena.theme,
 				}
 				var bad := need.keys().filter(func(k): return not need[k])

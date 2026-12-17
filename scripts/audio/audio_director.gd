@@ -45,6 +45,15 @@ var _amb_name := ""
 var _amb_tween: Tween
 ## 배경 소리는 효과음 음량을 따르고, 아주 작게 깔린다
 const AMBIENCE_DB := -9.0
+## 겹쳐 트는 '긴박한 층' (곡 이름 + "_epic", 예: arena_epic). 조용한 층과 길이·박자가 같아서 같이 틀어 두고 크기만 바꾼다
+var _layer: AudioStreamPlayer
+var _layer_on := false
+var _layer_tween: Tween
+var _int_now := 0.0
+var _int_target := 0.0
+## 긴박한 층이 차오르는/가라앉는 빠르기 (1초에 이만큼). 차오를 땐 천천히, 다음 라운드 앞에선 빨리 가라앉는다
+const INTENSITY_UP := 0.1
+const INTENSITY_DOWN := 0.45
 
 
 ## 소리 고르기·음높이 흔들기에만 쓰는 난수. 게임 판단(AI)에 쓰는 전역 난수를 건드리지 않게 따로 둔다
@@ -78,6 +87,10 @@ func _ready() -> void:
 	_stinger = AudioStreamPlayer.new()
 	_stinger.bus = "Music"
 	add_child(_stinger)
+	_layer = AudioStreamPlayer.new()
+	_layer.bus = "Music"
+	_layer.volume_db = -80.0
+	add_child(_layer)
 	_amb = AudioStreamPlayer.new()
 	_amb.bus = "SFX"
 	_amb.volume_db = -80.0
@@ -223,14 +236,66 @@ func music(track: String, fade := 1.2, keep_stinger := false) -> void:
 		return
 	_music_name = track
 	_fade(_music_i, -80.0, fade, true)
+	_layer_stop(fade)
 	if track == "":
 		return
 	_music_i = 1 - _music_i
 	var m := _music[_music_i]
 	m.stream = SoundBank.MUSIC[track]
 	m.volume_db = -40.0
-	m.play()
+	# 긴박한 층이 있는 곡이면 같은 순간에 같이 틀어 둔다 (처음엔 소리 없이)
+	var epic: String = track + "_epic"
+	if SoundBank.MUSIC.has(epic):
+		if _layer_tween and _layer_tween.is_valid():
+			_layer_tween.kill()   # 앞 곡의 층을 줄이다 멈추는 트윈이 새 층을 멈추지 않게
+		_layer.stop()
+		_layer.stream = SoundBank.MUSIC[epic]
+		_layer.volume_db = -80.0
+		_int_now = 0.0
+		_int_target = 0.0
+		_layer_on = true
+		m.play()
+		_layer.play()
+	else:
+		m.play()
 	_fade(_music_i, _music_db(), fade, false)
+
+
+## 긴박한 층을 얼마나 깔지 (0 = 조용한 층만, 1 = 웅장하게 전부). 서서히 따라간다.
+## 경기 화면(main.gd)이 싸운 시간·체력을 보고 정한다
+func intensity(value: float) -> void:
+	_int_target = clampf(value, 0.0, 1.0)
+
+
+func current_intensity() -> float:
+	return _int_now
+
+
+func _process(delta: float) -> void:
+	if not _layer_on:
+		return
+	var rate := INTENSITY_UP if _int_target > _int_now else INTENSITY_DOWN
+	_int_now = move_toward(_int_now, _int_target, rate * delta)
+	_layer.volume_db = _layer_db()
+
+
+func _layer_db() -> float:
+	if _int_now <= 0.001:
+		return -80.0
+	# 귀가 느끼는 크기로 자연스럽게 (막대 값의 제곱 → dB)
+	return _music_db() + linear_to_db(_int_now * _int_now)
+
+
+func _layer_stop(fade: float) -> void:
+	if not _layer_on:
+		return
+	_layer_on = false
+	_int_target = 0.0
+	if _layer_tween and _layer_tween.is_valid():
+		_layer_tween.kill()
+	_layer_tween = create_tween()
+	_layer_tween.tween_property(_layer, "volume_db", -80.0, maxf(fade, 0.05))
+	_layer_tween.tween_callback(_layer.stop)
 
 
 ## 짧은 음악(승리/패배). 배경음악은 잠깐 끄고, 끝나면 then 곡을 천천히 튼다.
@@ -282,7 +347,7 @@ func current_ambience() -> String:
 
 ## 일시정지 메뉴가 열리면 음악을 살짝 줄인다
 func duck(on: bool) -> void:
-	_duck = -7.0 if on else 0.0
+	_duck = -7.0 if on else 0.0   # 긴박한 층은 _process 에서 _music_db() 를 따라 같이 줄어든다
 	if _music_name != "":
 		_fade(_music_i, _music_db(), 0.3, false)
 
@@ -378,7 +443,7 @@ func _prepare_streams() -> void:
 	for track in SoundBank.MUSIC:
 		var ogg := SoundBank.MUSIC[track] as AudioStreamOggVorbis
 		if ogg:
-			ogg.loop = track in ["menu", "arena"]
+			ogg.loop = track in ["menu", "arena", "arena_epic"]
 	for a in SoundBank.AMBIENCE:
 		var amb := SoundBank.AMBIENCE[a] as AudioStreamOggVorbis
 		if amb:
