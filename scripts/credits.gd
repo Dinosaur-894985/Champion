@@ -21,7 +21,7 @@ const ENTRIES := [
 			"Quaternius (quaternius.com) — Universal Animation Library 1·2, CC0 1.0 퍼블릭 도메인"]],
 	["글꼴", ["Pretendard — Kil Hyung-jin (SIL Open Font License 1.1)", "Black Han Sans — The Black Han Sans Project Authors (SIL Open Font License 1.1)"]],
 	["효과음 · 음악", ["\"Oculus Audio Pack 01\" by Oculus VR, LLC — CC BY 4.0", "(developers.meta.com/vr/downloads/package/oculus-audio-pack-1) — 잘라 붙이고 합성 소리와 섞어 사용",
-			"Meta Piano, Meta Steel Guitar, Meta Nylon Guitar — Meta, CC0 1.0",
+			"VS Chamber Orchestra: Community Edition — Versilian Studios, CC0 1.0 (배경음악 오케스트라 녹음)",
 			"Kenney (www.kenney.nl) — Impact Sounds, RPG Audio, CC0 1.0", "작곡과 나머지 합성 소리: 이 게임의 오리지널"]],
 	["게임 엔진", ["Godot Engine (godotengine.org) — MIT 라이선스", "© 2014-present Godot Engine contributors, © 2007-2014 Juan Linietsky, Ariel Manzur"]],
 	["온라인 연결 (Windows)", ["godot webrtc-native — MIT 라이선스", "libdatachannel, libjuice (MPL 2.0), libsrtp, usrsctp (BSD), Mbed TLS (Apache 2.0), plog (MIT)"]],

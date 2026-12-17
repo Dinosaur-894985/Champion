@@ -166,6 +166,7 @@ const SFX := {
 
 const MUSIC := {
 	"arena": preload("res://audio/music/arena.ogg"),
+	"arena_epic": preload("res://audio/music/arena_epic.ogg"),
 	"defeat": preload("res://audio/music/defeat.ogg"),
 	"menu": preload("res://audio/music/menu.ogg"),
 	"victory": preload("res://audio/music/victory.ogg"),

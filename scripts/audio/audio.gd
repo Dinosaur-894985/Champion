@@ -64,6 +64,11 @@ static func music(track: String, fade := 1.2) -> void:
 	director().music(track, fade)
 
 
+## 경기장 음악의 긴박한 층을 얼마나 깔지 (0 조용히 ~ 1 웅장하게). 서서히 따라간다
+static func music_intensity(value: float) -> void:
+	director().intensity(value)
+
+
 ## 경기장 배경 소리: "sky", "garden", "" (끄기). 없는 이름이면 끈다.
 static func ambience(name: String, fade := 1.5) -> void:
 	director().ambience(name, fade)

@@ -699,6 +699,10 @@ func _countdown() -> void:
 		sub = ("결승 라운드" if final else "%d 라운드" % match_round) + "   %d : %d" % [match_wins[0], match_wins[1]]
 	hud.versus(sub)
 	Audio.ui("versus")
+	# 배경음악: 라운드는 조용한 층으로 시작한다. 결승 라운드는 처음부터 조금 깔고 시작
+	_music_t = 0.0
+	_music_base = 0.35 if need > 1 and match_wins[0] == need - 1 and match_wins[1] == need - 1 else 0.0
+	Audio.music_intensity(_music_base)
 	await get_tree().create_timer(1.35, false).timeout
 	for t in ["3", "2", "1"]:
 		hud.count(t)
@@ -721,14 +725,33 @@ func _on_enemy_hp(v: int, _m: int) -> void:
 	_enemy_hp_seen = v
 
 
+## 경기 음악이 조용하다가 웅장해지는 때 (싸운 초). 누가 위급해지면 바로 끝까지 올린다
+const EPIC_START := 15.0
+const EPIC_RAMP := 15.0
+var _music_t := 0.0
+var _music_base := 0.0
+
+
 func _process(delta: float) -> void:
 	if mode == "duel" and not round_over and duelist and duelist.active:
 		round_time += delta
+	if mode == "duel" and not round_over and player and player.controls_enabled:
+		_music_t += delta
+		Audio.music_intensity(_music_target())
 	if squad and not round_over:
 		_update_focus()
 	if _cine_t >= 0.0:
 		_cine_t += delta / maxf(Engine.time_scale, 0.01)   # 실제 흐른 시간
 		_cine_update()
+
+
+func _music_target() -> float:
+	var v := maxf(_music_base, clampf((_music_t - EPIC_START) / EPIC_RAMP, 0.0, 1.0))
+	var danger: bool = player.hp <= player.max_hp * 0.35
+	for d in (duelists if not duelists.is_empty() else [duelist]):
+		if is_instance_valid(d) and not d.dead and d.hp <= d.max_hp * 0.35:
+			danger = true
+	return 1.0 if danger else v
 
 
 ## 라운드가 끝났다: 점수를 올리고, 경기가 끝났으면 전적을 남긴다.

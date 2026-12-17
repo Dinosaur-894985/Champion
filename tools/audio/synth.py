@@ -203,14 +203,15 @@ def trim_tail(x, thresh_db=-48.0):
 
 
 def write_wav(path, x, peak_db=-1.0, stereo=False, rate=SR):
-    """최고 음량을 peak_db 에 맞춰 16비트 WAV 로 저장. rate 를 낮추면 파일이 작아진다."""
+    """최고 음량을 peak_db 에 맞춰 16비트 WAV 로 저장 (None 이면 크기 그대로). rate 를 낮추면 파일이 작아진다."""
     x = np.asarray(x, dtype=float)
     if rate != SR:
         from math import gcd
         g = gcd(rate, SR)
         x = sg.resample_poly(x, rate // g, SR // g, axis=-1)
-    m = np.max(np.abs(x)) + 1e-12
-    x = x / m * 10 ** (peak_db / 20)
+    if peak_db is not None:
+        m = np.max(np.abs(x)) + 1e-12
+        x = x / m * 10 ** (peak_db / 20)
     os.makedirs(os.path.dirname(path), exist_ok=True)
     data = np.clip(x * 32767, -32768, 32767).astype("<i2")
     with wave.open(path, "wb") as w:
