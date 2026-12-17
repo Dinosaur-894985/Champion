@@ -110,8 +110,9 @@ const STYLES := {
 		"idle": [0.008, 2.2], "pump": 0.05, "alt": true,
 		"antic": 0.3, "follow": 0.24, "snap": "expo", "flourish": "twirl", "land": 0.7,
 		"guard": [Vector3(130, -10, -25), Vector3(0, 0, 0), -0.4, 0.12, 2.0],
-		"hold": {"hand": Vector3(0.2, 0.55, -0.1), "dir": Vector3(0, 0.8, 0.3), "side": Vector3(0, 0, -1), "twist": -0.4, "lean": 0.12},
-		"lhold": {"hand": Vector3(-0.15, 0.3, -0.4), "dir": Vector3(0.1, 0.6, -0.8), "side": Vector3(0, 1, 0)},
+		# 두 손 모두 가슴 앞에서 별을 끼워 든다 (예전엔 오른손이 얼굴 앞을 가렸다)
+		"hold": {"hand": Vector3(0.22, 0.24, -0.32), "dir": Vector3(0.2, 0.7, -0.7), "side": Vector3(0, 0, -1), "twist": -0.35, "lean": 0.12},
+		"lhold": {"hand": Vector3(-0.13, 0.3, -0.38), "dir": Vector3(0.1, 0.6, -0.8), "side": Vector3(0, 1, 0)},
 		"left": [Vector3(55, 0, 25), 0.4],
 		"stance": {"spread": 0.2, "stagger": 0.26, "crouch": 0.1, "bounce": 0.02},
 		"run": "back", "lean": 0.5, "amp": 1.3, "air_flip": 1.0,
@@ -152,9 +153,9 @@ const STYLES := {
 		"idle": [0.005, 1.4], "pump": 0.025, "alt": false,
 		"antic": 0.08, "follow": 0.1, "snap": "cubic", "flourish": "none", "land": 0.8,
 		"guard": [Vector3(70, 10, 0), Vector3(0, 0, 0), -0.3, 0.05, 0.25],
-		"hold": {"hand": Vector3(0.12, 0.05, -0.38), "dir": Vector3(-0.5, 0.8, -0.2), "side": Vector3(0, 0, -1), "twist": -0.3, "lean": 0.05},
-		"lhold": {"hand": Vector3(-0.02, 0.12, -0.25), "dir": Vector3(0.3, 0, -1), "side": Vector3(0, 1, 0)},
-		"left": [Vector3(80, 0, 10), 0.3],
+		# 활은 오른손으로 허벅지 옆에 세워 들고, 왼손은 힘을 뺀다 (당기면 활이 왼손으로 넘어간다)
+		"hold": {"hand": Vector3(0.22, -0.02, -0.18), "dir": Vector3(0.15, 1.0, -0.25), "side": Vector3(0, 0, -1), "twist": -0.3, "lean": 0.05},
+		"left": [Vector3(20, 0, -14), 0.45],
 		"stance": {"spread": 0.18, "stagger": 0.28, "crouch": 0.06, "bounce": 0.0},
 		"run": "back", "lean": 0.3, "amp": 1.0, "air_flip": 0.0,
 	},
@@ -183,7 +184,7 @@ const STYLES := {
 		"guard": [Vector3(80, 10, 0), Vector3(0, 0, 0), -0.3, 0.05, 0.3],
 		"hold": {"hand": Vector3(0.14, 0.16, -0.42), "dir": Vector3(0, 1, 0.15), "side": Vector3(1, 0, 0), "twist": -0.3, "lean": 0.06},
 		"run_hold": {"hand": Vector3(0.2, 0.25, -0.2), "dir": Vector3(0, 0.3, 1), "side": Vector3(1, 0, 0)},
-		"left": [Vector3(45, 0, 20), 1.1],
+		"left": [Vector3(20, 0, -14), 0.45],   # 빈 왼손은 힘을 빼고 조금 앞으로
 		"stance": {"spread": 0.16, "stagger": 0.26, "crouch": 0.05, "bounce": 0.0},
 		"run": "back", "lean": 0.32, "amp": 1.0, "air_flip": 1.0,
 	},
@@ -196,7 +197,7 @@ const STYLES := {
 		"antic": 0.16, "follow": 0.16, "snap": "cubic", "flourish": "twirl", "land": 0.9,
 		"guard": [Vector3(60, 0, 0), Vector3(-80, 0, 0), -0.2, 0.0, 1.3],
 		"hold": {"hand": Vector3(0.26, 0.1, -0.2), "dir": Vector3(0.04, 1, -0.05), "free_side": true, "twist": -0.15, "lean": 0.02},
-		"lhold": {"hand": Vector3(-0.25, 0.0, -0.1), "dir": Vector3(0.1, -0.2, -1)},
+		"lhold": {"hand": Vector3(-0.22, 0.12, -0.3), "dir": Vector3(0.2, 0.2, -1)},   # 마력을 모으듯 손을 앞으로
 		"run_hold": {"hand": Vector3(0.22, 0.12, -0.12), "dir": Vector3(0.1, 0.55, 0.83), "side": Vector3(1, 0, 0)},
 		"left": [Vector3(70, 0, 30), 0.9],
 		"stance": {"spread": 0.14, "stagger": 0.2, "crouch": 0.03, "bounce": 0.0},

@@ -41,13 +41,15 @@ func _pose_for(scene: String, w: String) -> Array:
 	match scene:
 		"slash":
 			return Weapons.move(w, "slash1").body.strike
+		"slash2w":
+			return Weapons.move(w, "slash2").body.windup
 		"windup":
 			return Weapons.move(w, "slash1").body.windup
 		"thrust":
 			return Weapons.move(w, "thrust").body.strike if Weapons.move(w, "thrust").has("body") else MoveSet.BODY_POSES.guard
 		"block":
 			return Weapons.body_pose(w, "block")
-		"cleave", "sweep", "overhead":
+		"cleave", "sweep", "overhead", "heavy", "charge":
 			return Weapons.move(w, scene).body.strike
 	return MoveSet.BODY_POSES.guard
 

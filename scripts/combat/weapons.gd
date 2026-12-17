@@ -52,6 +52,12 @@ const F_TUCK := {"windup": [Vector3(12, 0, 10), Vector3(-0.03, 0.08, 0.08)],
 const F_GRAB := {"windup": [Vector3(-20, 30, 0), Vector3(0.0, 0.0, 0.06)],
 		"strike": [Vector3(-35, 40, 0), Vector3(-0.12, 0.06, -0.42)]}
 # 3인칭 몸 [어깨, 손목, 허리 비틀기, 숙이기]
+## 원거리 무기(권총·수리검·활·마법)의 가까이 치기: 칼처럼 팔을 옆으로 쭉 펴지 않고, 팔꿈치를 굽혀 짧고 날카롭게
+## (공격 방향은 칼과 같다: slash1 은 오른쪽에서, slash2 는 왼쪽에서 들어온다)
+const B_CLOSE1 := {"windup": [Vector3(50, -45, 25), Vector3(0, 90, 0), -0.45, -0.1, 1.7],
+		"strike": [Vector3(85, 55, 0), Vector3(0, 90, 0), 0.4, 0.22, 0.5]}
+const B_CLOSE2 := {"windup": [Vector3(50, 45, -25), Vector3(0, 90, 0), 0.4, -0.1, 1.7],
+		"strike": [Vector3(85, -55, 0), Vector3(0, 90, 0), -0.45, 0.22, 0.5]}
 const B_STRAIGHT := {"windup": [Vector3(50, 0, 10), Vector3(0, 0, 0), -0.35, 0.0, 1.8],
 		"strike": [Vector3(92, 0, -10), Vector3(0, 0, 0), 0.45, 0.25, 0.08]}
 const B_HOOK := {"windup": [Vector3(70, 0, 45), Vector3(0, 0, 0), -0.5, 0.0, 1.9],
@@ -195,6 +201,8 @@ const WEAPONS := {
 		"time": 0.78, "damage": 0.74, "cost": 0.72, "reach": -0.45, "lunge": 1.15,
 		"speed": 1.06, "block_cost": 1.3, "pressure": 0.75, "parry": 1.2, "armor": false,
 		"moves": {
+			"slash1": {"body": B_CLOSE1},
+			"slash2": {"body": B_CLOSE2},
 			# 강공격 키 = 던지기 (한 장 쓴다). 찌르기 막기(가운데)로 막는다. 맞기 직전에 막으면 튕겨 돌려보낸다
 			"heavy": {"windup": 0.09, "active": 0.06, "recover": 0.22, "ai_windup": 0.34, "ai_recover": 0.42,
 					"damage": 7, "cost": 3.0, "reach": 18.0, "lunge": 0.0, "dir": "mid", "react": "flinch",
@@ -322,6 +330,8 @@ const WEAPONS := {
 		"time": 1.0, "damage": 0.68, "cost": 0.85, "reach": -0.25, "lunge": 0.8,
 		"speed": 1.0, "block_cost": 1.5, "pressure": 0.6, "parry": 0.85, "armor": false,
 		"moves": {
+			"slash1": {"body": B_CLOSE1},
+			"slash2": {"body": B_CLOSE2},
 			# 강공격 키 = 빠른 한 발 (화살 하나)
 			"heavy": {"name": "속사", "windup": 0.16, "active": 0.06, "recover": 0.3, "ai_windup": 0.45, "ai_recover": 0.5,
 					"damage": 9, "cost": 5.0, "reach": 40.0, "lunge": 0.0, "dir": "mid", "react": "flinch",
@@ -423,8 +433,8 @@ const WEAPONS := {
 		"time": 0.9, "damage": 0.7, "cost": 0.8, "reach": -0.45, "lunge": 1.1,
 		"speed": 1.04, "block_cost": 1.4, "pressure": 0.7, "parry": 1.0, "armor": false,
 		"moves": {
-			"slash1": {"name": "총자루 치기"},
-			"slash2": {"name": "되받아 치기"},
+			"slash1": {"name": "총자루 치기", "body": B_CLOSE1},
+			"slash2": {"name": "되받아 치기", "body": B_CLOSE2},
 			"slash3": {"name": "발차기", "limb": "kick", "reach_add": 0.35, "damage_mult": 1.1, "push_add": 2.5,
 					"fp": F_TUCK, "body": B_KICK},
 			# 강공격 키 = 허리춤 사격 (한 발)
@@ -480,8 +490,8 @@ const WEAPONS := {
 		"time": 0.98, "damage": 0.78, "cost": 0.9, "reach": 0.2, "lunge": 0.9,
 		"speed": 1.0, "block_cost": 1.3, "pressure": 0.8, "parry": 1.0, "armor": false,
 		"moves": {
-			"slash1": {"name": "지팡이 치기"},
-			"slash2": {"name": "되받아 치기"},
+			"slash1": {"name": "지팡이 치기", "body": B_CLOSE1},
+			"slash2": {"name": "되받아 치기", "body": B_CLOSE2},
 			"slash3": {"name": "마력 밀쳐내기", "push_add": 4.0, "damage_mult": 0.9},
 			# 강공격 키 = 마력 구슬 (느리게 상대를 따라간다)
 			"heavy": {"name": "마력 구슬", "windup": 0.2, "active": 0.06, "recover": 0.3, "ai_windup": 0.5, "ai_recover": 0.5,
