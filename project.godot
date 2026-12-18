@@ -35,5 +35,6 @@ common/max_physics_steps_per_frame=12
 
 anti_aliasing/quality/msaa_3d=2
 rendering_device/fallback_to_opengl3=true
+rendering_device/driver.windows="vulkan"
 lights_and_shadows/directional_shadow/size=4096
 lights_and_shadows/directional_shadow/soft_shadow_filter_quality=3

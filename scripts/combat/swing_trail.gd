@@ -109,6 +109,10 @@ func _ready() -> void:
 	m.vertex_color_is_srgb = true
 	m.disable_receive_shadows = true
 	m.disable_fog = true
+	# 카메라 바로 앞을 지나는 자취(1인칭에서 망치·대검을 크게 휘두를 때)는 화면을 덮는 큰 얼룩으로 보여서 흐리게 지운다
+	m.distance_fade_mode = BaseMaterial3D.DISTANCE_FADE_PIXEL_ALPHA
+	m.distance_fade_min_distance = 0.25
+	m.distance_fade_max_distance = 0.75
 	material_override = m
 	extra_cull_margin = 16.0
 	if top_level:

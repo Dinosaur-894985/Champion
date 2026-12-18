@@ -385,6 +385,7 @@ func _build_sword() -> void:
 	sword.rotation_degrees = Vector3(-62, 8, -8)
 	_weapon_pivot.add_child(sword)
 	var model := Weapons.build_model(sword, weapon, false, opts)
+	_lens_node = sword
 	_blade_mat = model.mat
 	_blade_tip = model.tip
 	if weapon == "spear":
@@ -624,6 +625,9 @@ func _update_arms(delta: float) -> void:
 		_fp_arms.shoulder_shift.l = lo * 0.5
 	else:
 		_fp_arms.shoulder_shift.l = Vector3(-off.x, off.y, off.z)
+	# 무기를 화면 안쪽으로 민 만큼(_keep_off_lens) 어깨도 거의 같이 민다 (팔이 늘어나 잘린 어깨 끝이 보이지 않게)
+	_fp_arms.shoulder_shift.r.z -= _lens_push * 0.3
+	_fp_arms.shoulder_shift.l.z -= _lens_push * 0.3
 	_fp_arms.update_arms(delta)
 
 
@@ -2400,6 +2404,60 @@ func _update_camera(delta: float, on_floor: bool, sprinting: bool) -> void:
 	var style := _style_layer(delta, on_floor, sprinting, horiz, st)
 	_weapon_root.position = _rest_pos() + Vector3(bob.x * 0.5, -bob.y * 0.6, 0) + tr + _sway_off + style[1] + _feel_pos
 	_weapon_root.rotation = Vector3(sw.y * 0.8, sw.x * 1.0, -_tilt * 1.5) + style[0] + _feel_rot
+	_keep_off_lens(delta)
+
+
+## 큰 무기(망치·대검·창 등)를 휘두를 때 머리·날이 카메라 바로 앞을 스치면 화면 앞면(near)에 잘려
+## 무기 속이 비어 보이고 팔 안쪽이 튀어나와 보였다. 그런 순간에만 무기 전체를 화면 안쪽으로 살짝 밀어 둔다.
+## 보이는 자리만 옮긴다 (공격 판정·방향 읽기는 _weapon_pivot 그대로).
+const LENS_KEEP := 0.3        # 카메라에서 이만큼(m)은 떨어져 있게
+const LENS_SIDE := 0.3        # 카메라 바로 앞에서 이 범위 안의 점만 본다 (옆으로 빠진 건 안 보여서 괜찮다)
+const LENS_MAX_PUSH := 0.45
+var _lens_push := 0.0
+var _lens_node: Node3D        # 손에 든 무기 모양 (손잡이 기준, 날 +Y)
+var _lens_pts := PackedVector3Array()   # 무기 앞쪽(날·머리)의 겉 상자 모서리들 (_lens_node 공간)
+
+
+## 무기 모양의 겉 상자에서 손잡이에서 먼 쪽(날·망치 머리) 모서리들을 한 번 모아 둔다
+func _make_lens_pts() -> void:
+	var box := AABB()
+	var first := true
+	var inv := _lens_node.global_transform.affine_inverse()
+	for mi in _lens_node.find_children("*", "MeshInstance3D", true, false):
+		var m := mi as MeshInstance3D
+		if m.mesh == null:
+			continue
+		var b: AABB = (inv * m.global_transform) * m.get_aabb()
+		box = b if first else box.merge(b)
+		first = false
+	if first or box.end.y <= 0.05:
+		return
+	for f in [0.45, 0.75, 1.0]:
+		var y: float = box.end.y * f
+		for x in [box.position.x, box.end.x]:
+			for z in [box.position.z, box.end.z]:
+				_lens_pts.append(Vector3(x, y, z))
+
+
+func _keep_off_lens(delta: float) -> void:
+	var want := 0.0
+	if _lens_node != null and weapon not in ["fists", "bow"] and _weapon_root.visible:
+		if _lens_pts.is_empty():
+			_make_lens_pts()
+		var xf := camera.global_transform.affine_inverse() * _lens_node.global_transform
+		for pt in _lens_pts:
+			var q: Vector3 = xf * pt
+			# 카메라 뒤로 한참 넘어간 점은 안 보인다. 앞쪽은 화면 가운데 가까울수록 (멀면 시야 안 넓이만큼) 본다
+			if q.z > 0.15:
+				continue
+			var ahead := maxf(-q.z, 0.0)
+			if absf(q.x) < LENS_SIDE + ahead and absf(q.y) < LENS_SIDE * 0.8 + ahead * 0.8:
+				want = maxf(want, LENS_KEEP + q.z)   # q.z 는 앞이 음수
+	want = clampf(want, 0.0, LENS_MAX_PUSH)
+	# 밀 때는 바로, 돌아올 때는 부드럽게
+	_lens_push = want if want > _lens_push else move_toward(_lens_push, want, delta * 2.5)
+	if _lens_push > 0.0:
+		_weapon_root.position.z -= _lens_push
 
 
 ## 손 반동 용수철을 한 걸음 움직인다 (무기마다 빠르기·멈춤이 다르다: 망치는 묵직하게 출렁, 봉·사슬낫은 오래 떨림)

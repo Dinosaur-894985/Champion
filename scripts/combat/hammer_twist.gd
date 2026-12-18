@@ -18,6 +18,10 @@ var _body: Node3D
 
 
 func _ready() -> void:
+	# 되감기 연출(LooseWeapon)이 무기를 통째로 복사하면 이 노드도 복사되는데, 그때는 model/root 가 비어 있다
+	if root == null or model == null:
+		set_process(false)
+		return
 	var n := root.get_parent()
 	while n != null and not (n is CharacterBody3D):
 		n = n.get_parent()

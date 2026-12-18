@@ -47,6 +47,7 @@ static func drop(world: Node, srcs: Array, time: float, away := Vector3.ZERO) ->
 			"spin": Vector3(rng.randf_range(-1, 1), rng.randf_range(-1, 1), rng.randf_range(-1, 1)).normalized() * rng.randf_range(5.0, 8.0),
 		})
 	if lw._items.is_empty():
+		lw._done = true   # 지워지기 전 이번 프레임에 _process 가 돌면 끈(_line)이 없어 오류가 났다
 		lw.queue_free()
 		return null
 	lw._make_line()
