@@ -2141,6 +2141,7 @@ static var loading_carry := false
 var _loading: Control
 var _loading_title: Label
 var _loading_bar: ColorRect
+var _loading_track: Control
 var _loading_tween: Tween
 var _warm_texts := false
 
@@ -2173,6 +2174,7 @@ func show_loading(title := "") -> void:
 		col.add_child(_loading_title)
 		# 금색 줄: 가운데에서 좌우로 천천히 오가는 짧은 빛
 		var track := Control.new()
+		_loading_track = track
 		track.custom_minimum_size = Vector2(260, 4)
 		col.add_child(track)
 		var rail := ColorRect.new()
@@ -2199,6 +2201,17 @@ func show_loading(title := "") -> void:
 	_loading_tween = create_tween().set_loops()
 	_loading_tween.tween_property(_loading_bar, "position:x", 190.0, 0.7).from(0.0).set_trans(Tween.TRANS_SINE)
 	_loading_tween.tween_property(_loading_bar, "position:x", 0.0, 0.7).set_trans(Tween.TRANS_SINE)
+	# 웹: 맵을 만들고 그림 재료를 준비하는 동안엔 게임이 화면을 못 그려 금색 줄이 멈춘다.
+	# 그래서 같은 자리에 같은 줄을 웹 페이지 쪽(export_presets 의 head_include)에 그려, 게임이 바빠도 브라우저가 계속 움직이게 한다.
+	if _web_loading(true):
+		_loading_track.modulate.a = 0.0
+
+
+## 웹 페이지 쪽 불러오는 줄 켜고 끄기. 웹이 아니거나 페이지에 그 줄이 없으면 false
+static func _web_loading(on: bool) -> bool:
+	if not OS.has_feature("web"):
+		return false
+	return bool(JavaScriptBridge.eval("!!(window.bdLoad && window.bdLoad(%s))" % ("true" if on else "false")))
 
 
 func is_loading() -> bool:
@@ -2210,7 +2223,9 @@ func hide_loading(fade := 0.35) -> void:
 	loading_carry = false
 	end_warm_texts()
 	if not is_loading():
+		_web_loading(false)
 		return
+	_web_loading(false)   # 웹 페이지 쪽 줄도 같이 사라진다 (페이지가 스스로 0.35초 동안 흐려짐)
 	var tw := create_tween()
 	tw.tween_property(_loading, "modulate:a", 0.0, fade).set_trans(Tween.TRANS_SINE)
 	tw.tween_callback(func():
