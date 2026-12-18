@@ -160,6 +160,11 @@ jobs:
           godot --headless --fixed-fps 60 -s res://tests/body_limits_test.gd 2>&1 | grep -vE 'Parameter "m" is null|mesh_get_surface_count' | tee limits.log
           grep -q "LIMITS => OK" limits.log
 
+      - name: "자동 점검 (두 손 무기는 공격 중에도 두 손으로)"
+        run: |
+          godot --headless --fixed-fps 60 -s res://tests/two_hand_grip_test.gd 2>&1 | grep -vE 'Parameter "m" is null|mesh_get_surface_count' | tee twohand.log
+          grep -q "TWOHAND .*=> OK" twohand.log
+
       - name: "자동 점검 (캐릭터 3개 저장)"
         run: |
           godot --headless --fixed-fps 60 -s res://tests/roster_test.gd 2>&1 | grep -vE 'Parameter "m" is null|mesh_get_surface_count' | tee roster.log

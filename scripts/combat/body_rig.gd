@@ -182,6 +182,10 @@ var _hand_sm_ok := [false, false]
 const HAND_FOLLOW := 0.2
 # 아래로 내리치며 허리를 숙이는 공격 자세: 숙인 만큼 팔을 몸 기준으로 들고(LOW_RAISE), 팔은 몸 기준 LOW_MIN_X 도 아래로는 안 내린다.
 # 휘두른 끝을 지나가는 것도 LOW_OVER_MIN 도까지만 (그보다 아래면 팔·무기가 몸을 가로질러 막기가 반대편으로 휙 넘어갔다)
+## 두 손 무기 공격: 팔을 옆으로 벌리는 정도 (나머지는 허리 비틀기로), 허리로 옮기는 비율, 팔꿈치 최소 굽힘
+const TWO_HAND_YAW := 0.4
+const TWO_HAND_TWIST := 0.35
+const TWO_HAND_ELBOW := 0.55
 const LOW_RAISE := 1.0
 const LOW_OVER_MIN := 55.0
 const LOW_MIN_X := 45.0
@@ -274,6 +278,20 @@ func set_pose(pose: Array, speed: float = 12.0, hand: String = "") -> void:
 		if hand == "":
 			_hand = "both"
 	_shoulder_target = p[0]
+	if _grip2 != null and is_attack and p.size() < 6:
+		# 두 손 무기 공격: 칼처럼 팔을 옆으로 쭉 펴면 왼손이 자루에 못 닿는다.
+		# 팔은 몸 앞쪽에 두고 (옆으로 벌린 만큼의 일부만), 나머지는 허리를 더 비틀어 같은 쪽으로 휘두른다.
+		# 팔꿈치를 조금 굽혀 두 손이 가슴 앞에 모이게
+		p = p.duplicate()
+		var sh: Vector3 = p[0]
+		var keep_y := sh.y * TWO_HAND_YAW
+		p[2] = float(p[2]) + deg_to_rad(sh.y - keep_y) * TWO_HAND_TWIST
+		sh.y = keep_y
+		p[0] = sh
+		while p.size() < 5:
+			p.append(0.12)
+		p[4] = maxf(float(p[4]), TWO_HAND_ELBOW)
+		_shoulder_target = sh
 	if _grip2 != null and _shoulder_target.x < 150.0 and p.size() < 6:
 		# 두 손 무기: 오른손을 몸 가운데로 당겨 왼손이 자루에 닿게 한다
 		_shoulder_target += Vector3(0, 0, -22)
@@ -751,12 +769,58 @@ func _idle_show(delta: float, speed: float) -> Array:
 	return []
 
 
+## 두 손 무기 왼손이 자루 위에서 미끄러질 수 있는 범위 (무기 길이 방향, 오른손 기준). 봉은 오른손 위·아래 어느 쪽이든
+const GRIP_SLIDE := {"greatsword": [-0.14, -0.1], "hammer": [-0.36, -0.12], "spear": [0.26, 0.76], "staff": [0.28, 0.56]}
+
+
+## 왼손 잡을 자리를 자루 위에서 왼어깨에 가장 가까운 곳으로 옮긴다 (사람처럼 손을 미끄러뜨려 고쳐 쥔다).
+## 칼처럼 크게 휘둘러도 왼손이 자루를 놓지 않게
+func _slide_grip(delta: float) -> void:
+	if _grip2 == null or not GRIP_SLIDE.has(weapon):
+		return
+	var r: Array = GRIP_SLIDE[weapon]
+	var shaft := _grip2.get_parent() as Node3D
+	var y := shaft.to_local(_arm_l.global_position).y
+	var want: float
+	if weapon == "staff":
+		# 쥔 쪽(위/아래)은 반대쪽이 확실히 가까울 때만 바꾼다 (경계에서 왔다 갔다 하면 팔이 떨린다)
+		var sg := signf(_grip2.position.y) if _grip2.position.y != 0.0 else 1.0
+		if y * sg < -0.15:
+			sg = -sg
+		want = clampf(y * sg, float(r[0]), float(r[1])) * sg
+	else:
+		want = clampf(y, float(r[0]), float(r[1]))
+	var cur := _grip2.position.y
+	if weapon == "staff" and signf(want) != signf(cur):
+		cur = want   # 봉: 반대쪽으로 바꿔 쥘 때는 바로
+	_grip2.position.y = cur if delta <= 0.0 else lerpf(cur, want, clampf(delta * 14.0, 0.0, 1.0))
+
+
+## 두 손 무기: 왼손이 자루에 못 닿을 만큼 오른팔이 벌어져 있으면, 오른팔을 어깨를 축으로 왼쪽으로 조금 당긴다
+## (매 프레임 지금 자세에서 새로 계산하니 쌓이지 않는다). 사람이 두 손으로 휘두를 때 두 손이 가까이 모이는 것처럼
+const GRIP_PULL_MAX := 0.32   # 한 프레임에 당기는 거리 한도 (m)
+func _pull_for_grip() -> void:
+	if _grip2 == null or _reach_amt >= 0.5 or _cast_amt >= 0.35 or _show_free_left or frozen:
+		return
+	var reach_len := _upper + _fore + (0.3 if weapon == "greatsword" else 0.14) - 0.04
+	for _i in 3:
+		var g_l := _torso.to_local(_grip2.global_position)
+		var gap := g_l.distance_to(_arm_l.position) - reach_len
+		if gap <= 0.0:
+			return
+		var g := _grip2.global_position
+		var n := (_arm_l.global_position - g).normalized()
+		_turn(_arm_r, _arm_r.global_position, g, n, minf(gap, GRIP_PULL_MAX))
+
+
 ## 왼팔: 두 손 무기는 자루를 잡고, 쌍단검은 오른팔을 거울처럼 따라 하고, 맨몸은 손에 따라 주먹을 낸다
 func _left_arm(delta: float) -> void:
 	var k := clampf(delta * _pose_speed, 0, 1)
 	_reach_amt = lerpf(_reach_amt, reach, clampf(delta * 14.0, 0, 1))
 	_cast_amt = lerpf(_cast_amt, cast, clampf(delta * (18.0 if cast > _cast_amt else 9.0), 0, 1))
 	_gripping = false
+	_slide_grip(delta)
+	_pull_for_grip()
 	if _grip2 != null and _reach_amt < 0.5 and _cast_amt < 0.35 and not _show_free_left \
 			and _torso.to_local(_grip2.global_position).distance_to(_arm_l.position) < _upper + _fore + (0.3 if weapon == "greatsword" else 0.14):
 		_gripping = true
