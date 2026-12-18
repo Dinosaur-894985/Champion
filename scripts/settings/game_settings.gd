@@ -405,8 +405,12 @@ static func apply_graphics() -> void:
 		_outline.visible = outline_on()
 	if is_instance_valid(_sun):
 		# 그림자 단계 수: 가까운 곳을 더 곱게 (보통 이하는 두 단계로 가볍게)
-		_sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS if quality in ["high", "ultra"] \
+		_sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS if quality in ["high", "ultra"] and not is_compat() \
 				else DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+		# 웹(호환 렌더러)은 그림자 단계마다 경기장 전체를 한 번 더 그려서, 네 단계면 그리는 횟수·삼각형이 거의 세 배가 된다
+		# (2026-12-18 잰 값: A 맵 1대1 그리는 횟수 737 → 549, 삼각형 118만 → 82만).
+		# 그래서 웹은 두 단계로 그리되, 가까운 단계를 싸우는 거리(약 15m)까지 넓혀 캐릭터·기둥 그림자는 그대로 또렷하게 둔다.
+		_sun.directional_shadow_split_1 = 0.22 if is_compat() else 0.1
 
 
 # ---------------- 화면 (창 모드 · 해상도 · 수직 동기화 · 최대 FPS) ----------------

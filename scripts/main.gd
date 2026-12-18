@@ -120,6 +120,9 @@ func _ready() -> void:
 	if HUD_SCRIPT.loading_carry:
 		var m: Dictionary = Arena.MAPS.get(arena_map(), {}) if mode in ["duel", "aim"] else {}
 		hud.show_loading(str(m.get("name", "")))
+	elif first_launch and OS.has_feature("web"):
+		# 웹은 처음 켤 때도 그림 재료를 준비하느라 몇 초 멈춘다 → 페이지 쪽 움직이는 줄이 이어지게 불러오는 화면으로 시작
+		hud.show_loading("")
 
 	if mode == "duel":
 		_setup_duel()
@@ -670,6 +673,7 @@ func _warmup() -> void:
 		_reveal()
 	else:
 		hud.cover(0.5)
+		HUD_SCRIPT._web_loading(false)   # 웹 페이지의 처음 켜는 화면이 남아 있으면 걷는다
 	var cam := player.camera
 	var p := cam.global_position - cam.global_transform.basis.z * 2.5
 	Fx.sparks(self, p, Vector3.UP, 4)
