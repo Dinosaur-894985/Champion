@@ -127,7 +127,7 @@ func _start_scene() -> void:
 	_t = 0
 	var scene: String = _scenes[_scene_i]
 	for r in _rigs:
-		r.set_pose(_pose_for(scene, r.weapon), 30.0)
+		r.set_pose(_pose_for(scene, r.weapon), 12.0 if scene.begins_with("windup") or scene.ends_with("w") else 30.0)   # 준비 자세는 게임처럼 천천히
 
 
 ## 손 가까이: 손뼈 자리를 몸 앞 비스듬히 / 손등 바깥쪽에서 본다

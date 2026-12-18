@@ -182,6 +182,10 @@ var _hand_sm_ok := [false, false]
 const HAND_FOLLOW := 0.2
 # 아래로 내리치며 허리를 숙이는 공격 자세: 숙인 만큼 팔을 몸 기준으로 들고(LOW_RAISE), 팔은 몸 기준 LOW_MIN_X 도 아래로는 안 내린다.
 # 휘두른 끝을 지나가는 것도 LOW_OVER_MIN 도까지만 (그보다 아래면 팔·무기가 몸을 가로질러 막기가 반대편으로 휙 넘어갔다)
+## 한 손 무기 옆 휘두르기 준비 자세: 팔을 드는 만큼(도), 옆으로 벌린 정도 비율, 팔꿈치 굽힘
+const WIND_RAISE := -12.0
+const WIND_YAW := 0.85
+const WIND_ELBOW := 0.85
 ## 두 손 무기 공격: 팔을 옆으로 벌리는 정도 (나머지는 허리 비틀기로), 허리로 옮기는 비율, 팔꿈치 최소 굽힘
 const TWO_HAND_YAW := 0.4
 const TWO_HAND_TWIST := 0.35
@@ -277,6 +281,16 @@ func set_pose(pose: Array, speed: float = 12.0, hand: String = "") -> void:
 		p = _fist_stance(p)
 		if hand == "":
 			_hand = "both"
+	if is_attack and _wind_t >= 0.0 and _grip2 == null and weapon != "fists" and p.size() < 5 \
+			and absf((p[0] as Vector3).y) > 50.0 and (p[0] as Vector3).x < 130.0:
+		# 한 손 무기 옆 휘두르기 준비: 팔을 옆으로 쭉 편 T 자세 대신, 팔꿈치를 굽히고 무기를 조금 들어
+		# 어깨 뒤로 감아 둔다 (휘두를 때 팔을 쭉 펴며 뻗는다). 공격 방향은 그대로
+		p = p.duplicate()
+		var sh: Vector3 = p[0]
+		sh.x += WIND_RAISE
+		sh.y *= WIND_YAW
+		p[0] = sh
+		p.append(WIND_ELBOW)
 	_shoulder_target = p[0]
 	if _grip2 != null and is_attack and p.size() < 6:
 		# 두 손 무기 공격: 칼처럼 팔을 옆으로 쭉 펴면 왼손이 자루에 못 닿는다.
