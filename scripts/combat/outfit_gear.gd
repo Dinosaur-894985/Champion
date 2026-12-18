@@ -11,6 +11,8 @@ extends RefCounted
 
 const SHADER := preload("res://scripts/shaders/gear.gdshader")
 const CLOTH_SHADER := preload("res://scripts/shaders/gear_cloth.gdshader")
+## 1인칭 팔 옷을 겉으로 부풀리는 두께 (모델 단위, 약 1cm)
+const FP_GROW := 0.012
 
 ## 새 옷 모양 id (CharacterBuild.STYLE_ORDER 에 이어 붙인다)
 const STYLES := ["guard", "gale", "pilgrim", "mech"]
@@ -821,6 +823,9 @@ static func dress(sm: SkinModel, body: Mesh, skin: Skin, looks: Dictionary, acc:
 					continue
 				mi.mesh = cut
 			mi.material_override = material(pc.mat, acc)
+			if arms_only:
+				# 1인칭 팔은 눈앞에 크게 보여서, 몸 맨살이 옷을 뚫고 얼룩덜룩 튀어나와 보였다 (팔을 크게 들 때)
+				(mi.material_override as ShaderMaterial).set_shader_parameter("grow", FP_GROW)
 			sm.meshes.append(mi)
 		# 단단한 장식 (블렌더 모델: 어깨 갑옷·가슴 보석·등 짐 등). 1인칭에선 눈앞을 가려 뺀다
 		if not arms_only and only.is_empty():

@@ -17,6 +17,7 @@ var _rows := {}           # 능력치 → {"pips": [ColorRect], "value": Label, 
 var _skill_buttons := {}  # 스킬 → Button
 var _weapon_buttons := {} # 무기 → Button
 var _weapon_desc: Label
+var _desc_w := 0.0
 var _desc: Label
 var _preview: Label
 var _vp: SubViewport
@@ -111,7 +112,9 @@ func _ready() -> void:
 	_weapon_desc = _label("", 16)
 	_weapon_desc.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_weapon_desc.modulate = Color(0.75, 0.9, 1.0)
-	_weapon_desc.custom_minimum_size = Vector2(0, 44)
+	# 설명이 긴 무기(권총 등)도 칸을 넓히지 않고 줄을 바꾼다. 높이는 가장 긴 설명에 맞춰 두어 무기를 바꿔도 배치가 흔들리지 않는다
+	_weapon_desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_weapon_desc.custom_minimum_size = Vector2(0, _weapon_desc_height(box.custom_minimum_size.x, 16))
 	box.add_child(_weapon_desc)
 
 	# ---- 능력치 ----
@@ -354,8 +357,7 @@ func _refresh() -> void:
 		var wb: Button = _weapon_buttons[w]
 		wb.set_pressed_no_signal(build.weapon == w)
 		wb.modulate = Color(1.0, 0.85, 0.5) if build.weapon == w else Color(1, 1, 1)
-	var wd := Weapons.get_weapon(build.weapon)
-	_weapon_desc.text = "%s\n필살기 (%s)  %s: %s" % [GameSettings.fill(wd.desc), GameSettings.key_label("special"), wd.special.name, wd.special.desc]
+	_weapon_desc.text = _weapon_text(build.weapon)
 	for s in _skill_buttons:
 		var b: Button = _skill_buttons[s]
 		b.set_pressed_no_signal(build.has(s))
@@ -577,10 +579,21 @@ var _split: Control
 func _fit() -> void:
 	if _split == null:
 		return
+	# 무기 설명 칸 높이: 실제 폭에서 가장 긴 설명이 들어갈 만큼 (폭이 바뀔 때만 다시 잰다)
+	var dw := _weapon_desc.size.x
+	if dw > 1.0 and not is_equal_approx(dw, _desc_w):
+		_desc_w = dw
+		_weapon_desc.custom_minimum_size.y = _weapon_desc_height(dw, 16)
 	var need := _split.get_combined_minimum_size()
 	var room := size - Vector2(32, 24)
 	var k := minf(1.0, minf(room.x / maxf(need.x, 1.0), room.y / maxf(need.y, 1.0)))
-	_split.pivot_offset = _split.size / 2.0
+	# CenterContainer 는 칸보다 큰 것을 가운데가 아니라 왼쪽 위(0)에 붙여 둔다. 그래서 가운데 기준으로 줄이면
+	# 오른쪽·아래가 화면 밖으로 잘렸다. 줄인 뒤 화면 한가운데 오도록 기준점을 계산한다.
+	var piv := _split.size / 2.0
+	if k < 0.999:
+		var want := (size - _split.size * k) / 2.0
+		piv = (want - _split.position) / (1.0 - k)
+	_split.pivot_offset = piv
 	if not is_equal_approx(_split.scale.x, k):
 		_split.scale = Vector2(k, k)
 
@@ -594,6 +607,22 @@ func _process(delta: float) -> void:
 
 
 # ---------------- 작은 도우미 ----------------
+
+func _weapon_text(w: String) -> String:
+	var wd := Weapons.get_weapon(w)
+	return "%s\n필살기 (%s)  %s: %s" % [GameSettings.fill(wd.desc), GameSettings.key_label("special"), wd.special.name, wd.special.desc]
+
+
+## 무기 설명 중 가장 긴 것이 width 폭에서 줄을 바꿨을 때의 높이
+func _weapon_desc_height(width: float, size_px: int) -> float:
+	var font := _weapon_desc.get_theme_font("font")
+	var h := 44.0
+	for w in Weapons.ORDER:
+		var sz := font.get_multiline_string_size(_weapon_text(w), HORIZONTAL_ALIGNMENT_CENTER, width, size_px, -1,
+				TextServer.BREAK_MANDATORY | TextServer.BREAK_WORD_BOUND | TextServer.BREAK_ADAPTIVE)
+		h = maxf(h, sz.y + 4.0)
+	return ceilf(h)
+
 
 func _label(text: String, size_px: int) -> Label:
 	var l := Label.new()

@@ -681,7 +681,7 @@ func _cut_base(mi: MeshInstance3D, bare: Array) -> Mesh:
 
 ## 옷 조각을 뼈 무게로 잘라 regions 부위의 삼각형만 남긴 메시 (모든 면). 남는 게 없으면 null
 func _cut(mi: MeshInstance3D, regions: Array, key: String) -> Mesh:
-	key += "|" + ",".join(regions)
+	key += "|" + ",".join(regions) + ("|fp" if _first_person else "")
 	if _base_cut.has(key):
 		return _base_cut[key]
 	var src := mi.mesh
@@ -701,12 +701,23 @@ func _cut(mi: MeshInstance3D, regions: Array, key: String) -> Mesh:
 		for v in verts.size():
 			var best := -1.0
 			var bi := 0
+			var arm_w := 0.0   # 팔 부위 뼈에 걸린 무게 합
 			for j in per:
 				var w := weights[v * per + j]
+				var bj := bones[v * per + j]
 				if w > best:
 					best = w
-					bi = bones[v * per + j]
+					bi = bj
+				if w > 0.0:
+					var nj := String(skin.get_bind_name(bj)) if skin != null and bj < skin.get_bind_count() else ""
+					if regions.has(_region(nj)) and not (_cut_side != "" and not nj.ends_with(_cut_side)):
+						arm_w += w
 			var bone_name := skin.get_bind_name(bi) if skin != null and bi < skin.get_bind_count() else StringName()
+			if _first_person:
+				# 1인칭 팔: 빗장뼈(어깨)·몸통에 조금이라도 걸린 살은 뺀다. 팔이 화면 가운데로 크게 움직이면
+				# 그런 살이 제자리에 남아 길게 늘어난 살색 덩어리가 화면에 튀어나왔다 (망치·대검 휘두르기)
+				vin[v] = 1 if arm_w >= 0.7 else 0
+				continue
 			# 빗장뼈(어깨)에 붙은 살도 팔과 함께 움직이니 팔로 친다
 			vin[v] = 1 if regions.has(_region(String(bone_name))) or String(bone_name).begins_with("clavicle") else 0
 			if _cut_side != "" and not String(bone_name).ends_with(_cut_side):

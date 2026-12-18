@@ -469,6 +469,8 @@ static func apply_window() -> void:
 	}[window_mode]
 	if DisplayServer.window_get_mode() != want:
 		DisplayServer.window_set_mode(want)
+		# 창 모드를 바꾼 직후 창이 뒤로 밀려 입력을 못 받는 일이 없게 앞으로 가져온다
+		DisplayServer.window_move_to_foreground()
 	if want == DisplayServer.WINDOW_MODE_WINDOWED:
 		var size := resolution if resolution != Vector2i.ZERO else DEFAULT_WINDOW
 		# 작업 표시줄 등을 뺀 크기를 넘지 않게 (창 테두리가 화면 밖으로 나가지 않게)

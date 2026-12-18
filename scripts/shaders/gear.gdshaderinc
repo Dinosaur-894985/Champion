@@ -21,6 +21,7 @@ uniform bool mirror_x = true;           // 왼쪽·오른쪽 같은 무늬
 uniform float rim_amt = 0.22;
 uniform bool gamma_space = false;
 uniform bool inner_dark = false;        // 천 안쪽 면은 어둡게 (망토)
+uniform float grow = 0.0;               // 겉으로 부풀리기 (1인칭 팔: 눈앞에서 맨살이 옷을 뚫고 나오지 않게)
 
 varying vec3 rp;
 varying float edge;
@@ -45,6 +46,7 @@ float vnoise(vec3 x) {
 }
 
 void vertex() {
+	VERTEX += NORMAL * grow;
 	rp = vec3(UV.x, UV.y, UV2.x);
 	edge = UV2.y;
 }
