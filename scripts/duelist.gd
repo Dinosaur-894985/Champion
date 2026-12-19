@@ -2528,8 +2528,10 @@ var _hang_cd := 0.0
 var _after_climb_attack := ""
 var _zip: Zipline
 var _zip_t := 0.0
+var _zip_s := 1                     # 짚라인 방향: +1 = a→b, -1 = b→a
 var _zip_want := -1                 # 이 번호 짚라인을 잡으려고 뛰었다
 var _zip_want_t := 0.0
+var _zip_want_s := 1
 var _smash: BreakablePillar = null  # 상대가 올라선 부서지는 기둥 (벽을 못 타면 부숴서 떨어뜨린다)
 
 
@@ -2813,6 +2815,7 @@ func _hit_while_hanging(info: Dictionary, dir: Vector3) -> String:
 func _zip_enter(d: Dictionary) -> void:
 	_zip = d.z
 	_zip_t = d.t
+	_zip_s = d.get("s", 1)
 	_zip.rider_count += 1
 	rig.set_pose(MoveSet.BODY_POSES.climb, 12.0)
 	stats["zip"] = stats.get("zip", 0) + 1
@@ -2824,8 +2827,14 @@ func _zip_update(delta: float) -> void:
 	if not is_instance_valid(_zip) or not _zip.alive:
 		_zip_leave(Vector3.ZERO)
 		return
-	_zip_t += Zipline.SPEED * delta / _zip.length()
-	var zdir := _zip.dir()
+	# 끝에서 막 잡았으면 먼저 줄 밑으로 붙는다 (한 번에 순간 이동하지 않게)
+	var to_line := _zip.feet_at(_zip_t) - global_position
+	if to_line.length() > 0.5:
+		velocity = to_line.limit_length(18.0)
+		_move = Vector3(velocity.x, 0, velocity.z)
+		return
+	_zip_t += _zip.step(_zip_s, delta)
+	var zdir := _zip.dir_s(_zip_s)
 	_face = Vector3(zdir.x, 0, zdir.z).normalized()
 	_turn_speed = 12.0
 	# 지나가는 길 아래에 상대가 있으면 손을 놓고 내리꽂는다
@@ -2838,13 +2847,13 @@ func _zip_update(delta: float) -> void:
 		spend_stamina(float(_mv("plunge").cost))
 		sm.go("plunge")
 		return
-	if _zip_t >= 1.0:
+	if _zip.at_end(_zip_t, _zip_s):
 		_zip_leave(zdir * 5.0 + Vector3.UP * 2.0)
 		_path_i += 1
 		_back_to_neutral()
 		sm.go("approach")
 		return
-	var v := (_zip.feet_at(_zip_t) - global_position) / maxf(delta, 0.001)
+	var v := (_zip.feet_at(clampf(_zip_t, 0.0, 1.0)) - global_position) / maxf(delta, 0.001)
 	velocity = v
 	_move = Vector3(v.x, 0, v.z)
 
@@ -2914,10 +2923,19 @@ func _nav_special(wp: Dictionary, dir: Vector3, hd: float) -> Variant:
 			if not z.alive:
 				_repath_t = 0.0
 				return Vector3.ZERO
-			var start := Vector2(z.a.x - global_position.x, z.a.z - global_position.z)
+			# 양방향: 가려는 곳(wp.pos)에서 먼 쪽 끝이 타는 곳
+			var s := 1 if (wp.pos as Vector3).distance_to(z.b) < (wp.pos as Vector3).distance_to(z.a) else -1
+			var end_p: Vector3 = z.a if s > 0 else z.b
+			var start := Vector2(end_p.x - global_position.x, end_p.z - global_position.z)
 			if start.length() < 1.4 and is_on_floor():
+				var e := z.end_near(global_position)
+				if not e.is_empty() and e[1] == s:
+					# 플레이어가 F 로 타는 것처럼 끝에서 바로 잡는다
+					sm.go("zip", {"z": z, "t": e[0], "s": s})
+					return Vector3.ZERO
 				velocity.y = 5.6
 				_zip_want = wp.ref
+				_zip_want_s = s
 				_zip_want_t = 0.0
 				return Vector3.ZERO
 			var to := Vector3(start.x, 0, start.y)
@@ -2934,10 +2952,10 @@ func _vertical_tick(delta: float) -> void:
 		_zip_want_t += delta
 		if not is_on_floor() and state != "zip" and arena:
 			var z: Zipline = arena.ziplines[_zip_want]
-			var t := z.grab_t(global_position)
+			var t := z.grab_t(global_position, _zip_want_s)
 			if t >= 0.0:
 				_zip_want = -1
-				sm.go("zip", {"z": z, "t": t})
+				sm.go("zip", {"z": z, "t": t, "s": _zip_want_s})
 		elif _zip_want_t > 0.4 and is_on_floor():
 			_zip_want = -1
 			_repath_t = 0.0

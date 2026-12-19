@@ -39,7 +39,7 @@ func _next() -> void:
 	_v = {}
 	for a in ["move_forward", "move_back", "jump", "attack"]:
 		Input.action_release(a)
-	if _part > 7:
+	if _part > 10:
 		print("VERTICAL => %s %s" % ["OK" if _fail.is_empty() else "FAIL", _fail])
 		quit(0 if _fail.is_empty() else 1)
 		return
@@ -50,7 +50,7 @@ func _next() -> void:
 
 
 func _process(_delta: float) -> bool:
-	if _part > 7:
+	if _part > 10:
 		return false
 	var p: Player = _game.player
 	var ai: Duelist = _game.duelist
@@ -77,6 +77,12 @@ func _process(_delta: float) -> bool:
 			_ai_plunge(p, ai)
 		7:
 			_ai_pickup(p, ai)
+		8:
+			_zip_up(p, ai)
+		9:
+			_zip_mid(p, ai)
+		10:
+			_ai_zip_up(p, ai)
 	return false
 
 
@@ -182,6 +188,58 @@ func _zip(p: Player, ai: Duelist) -> void:
 	if _f == 260:
 		_check("ZIPLINE", p.sm.counts.get("zip", 0) >= 1 and p.global_position.x < -8.0 and p.global_position.y > 3.0,
 				"zips=%d pos=%s" % [p.sm.counts.get("zip", 0), p.global_position])
+		_next()
+
+
+# 8) 낮은 쪽 끝(서쪽 집 위)에 서서 F: 줄을 거슬러 동쪽 탑까지 올라간다 (양방향)
+func _zip_up(p: Player, ai: Duelist) -> void:
+	if not _v.has("start"):
+		_v.start = true
+		_hold_ai(ai, Vector3(20, 0.1, 20))
+		p.global_position = Vector3(-12.6, 3.6, -0.5)
+		p.velocity = Vector3.ZERO
+		p.rotation.y = deg_to_rad(-90)   # 동쪽을 본다
+	if _f == 20:
+		_v.hint = not p.zip_end_here().is_empty()
+		p.try_zip_end()   # F 키가 부르는 것과 같다 (점검에선 마우스가 잠겨 있지 않아 키 입력이 안 들어간다)
+	if _f == 240:
+		_check("ZIP_UP", _v.get("hint", false) and p.sm.counts.get("zip", 0) >= 1 and p.global_position.x > 8.0 and p.global_position.y > 5.5,
+				"hint=%s zips=%d pos=%s" % [_v.get("hint", false), p.sm.counts.get("zip", 0), p.global_position])
+		_next()
+
+
+# 9) 줄 한가운데 밑에서 동쪽(올라가는 쪽)을 보고 잡으면 그쪽으로 이어 간다
+func _zip_mid(p: Player, ai: Duelist) -> void:
+	if not _v.has("start"):
+		_v.start = true
+		_hold_ai(ai, Vector3(20, 0.1, 20))
+		p.rotation.y = deg_to_rad(-90)   # 동쪽을 본다
+	if _f == 10:
+		p.global_position = Vector3(0.7, 5.3, 0.5)
+		p.velocity = Vector3.ZERO
+	if _f == 14:
+		_v.x0 = p.global_position.x
+	if _f == 120:
+		var x0: float = _v.get("x0", 0.0)
+		_check("ZIP_MID", p.sm.counts.get("zip", 0) >= 1 and p.global_position.x > x0 + 4.0,
+				"zips=%d x0=%.1f pos=%s" % [p.sm.counts.get("zip", 0), x0, p.global_position])
+		_next()
+
+
+# 10) AI 도 짚라인을 거슬러 탄다: 서쪽 집 위(낮은 끝)에서 동쪽 탑 위 플레이어를 쫓는다 (벽 타기 없이)
+func _ai_zip_up(p: Player, ai: Duelist) -> void:
+	if not _v.has("start"):
+		_v.start = true
+		p.global_position = Vector3(14.2, 6.6, 1.5)
+		p.velocity = Vector3.ZERO
+		ai.global_position = Vector3(-13.6, 3.6, -0.5)
+		ai.velocity = Vector3.ZERO
+		ai.traits["wall_climb"] = false
+		var path: Array = _game.arena.find_path(ai.global_position, p.global_position, false)
+		_v.plan = path.any(func(w): return w.kind == "zip")
+	if _f == 500 or (ai.stats.get("zip", 0) >= 1 and ai.global_position.y > 5.5 and ai.global_position.x > 8.0):
+		_check("AI_ZIP_UP", _v.plan and ai.stats.get("zip", 0) >= 1 and ai.global_position.x > 8.0,
+				"plan=%s zips=%d pos=%s frames=%d" % [_v.plan, ai.stats.get("zip", 0), ai.global_position, _f])
 		_next()
 
 
