@@ -2490,15 +2490,28 @@ func is_doomed(p: Vector3) -> bool:
 	return ring_at(p) > alive_ring
 
 
-## 짚라인: 발 위치에서 손이 닿는 줄이 있으면 [줄, 위치], 없으면 []
-func zipline_near(feet: Vector3) -> Array:
+## 짚라인 중간: 발 위치에서 손이 닿는 줄이 있으면 [줄, 위치, 방향], 없으면 [].
+## 방향은 바라보는 쪽 look 에 가까운 쪽 (양방향)
+func zipline_near(feet: Vector3, look: Vector3) -> Array:
 	for z in ziplines:
 		# 무너져 사라진 줄은 건너뛴다 (사라진 뒤에 부르면 게임이 멈출 수 있다)
 		if not is_instance_valid(z):
 			continue
-		var t := z.grab_t(feet)
+		var s := z.side_for(look)
+		var t := z.grab_t(feet, s)
 		if t >= 0.0:
-			return [z, t]
+			return [z, t, s]
+	return []
+
+
+## 짚라인 끝: 끝 아래에 서 있으면 [줄, 위치, 방향] (F 로 타기), 없으면 []
+func zipline_end(feet: Vector3) -> Array:
+	for z in ziplines:
+		if not is_instance_valid(z):
+			continue
+		var e := z.end_near(feet)
+		if not e.is_empty():
+			return [z, e[0], e[1]]
 	return []
 
 
@@ -2703,13 +2716,13 @@ func _build_nav() -> void:
 		if land >= 0:
 			_link(on_pad, land, "launch", false, i)
 
-	# 9) 짚라인: 출발 구조물 위 → 도착 구조물 위 (한쪽으로만)
+	# 9) 짚라인: 두 끝 구조물 위를 양쪽으로 잇는다 (올라가는 쪽도 탄다)
 	for i in _lay.ziplines.size():
 		var z: Dictionary = _lay.ziplines[i]
 		var start := _nearest_in_area(Vector3(z.a.x, z.a.y - Zipline.HANG, z.a.z), z.from)
 		var end := _nearest_in_area(Vector3(z.b.x, z.b.y - Zipline.HANG, z.b.z), z.to)
 		if start >= 0 and end >= 0:
-			_link(start, end, "zip", false, i)
+			_link(start, end, "zip", true, i)
 
 
 func _nearest_in_area(p: Vector3, area: String) -> int:

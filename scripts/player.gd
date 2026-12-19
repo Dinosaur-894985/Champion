@@ -726,7 +726,8 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event.is_action_pressed("crouch"):
 		crouch_pressed()
 	elif event.is_action_pressed("grab"):
-		try_grab()
+		if not try_zip_end():
+			try_grab()
 	elif event.is_action_pressed("block"):
 		block_pressed(_flick.dir())
 	elif event.is_action_pressed("skill1"):
@@ -3469,6 +3470,7 @@ var _hang_cd := 0.0
 var _mantle_attack := ""         # 난간에서 올라서자마자 쓸 기술
 var _zip: Zipline
 var _zip_t := 0.0
+var _zip_s := 1                  # 짚라인 방향: +1 = a→b, -1 = b→a
 var _zip_cd := 0.0
 var _zip_stall := 0.0
 
@@ -3479,7 +3481,7 @@ func _vertical_attack(kind: String) -> bool:
 		_mantle_from_hang("ledge_slash")
 		return true
 	if sm.state == "zip":
-		_zip_release(_zip.dir() * Zipline.SPEED * 0.6 if is_instance_valid(_zip) else Vector3.ZERO)
+		_zip_release(_zip.dir_s(_zip_s) * Zipline.SPEED * 0.6 if is_instance_valid(_zip) else Vector3.ZERO)
 		# 줄에서 손을 놓으며 그대로 아래로 찍거나 벤다
 	if is_on_floor() or not sm.is_in(["free", "dash", "wallrun", "climb"]):
 		return false
@@ -3605,9 +3607,10 @@ func _try_hang_or_zip(input: Vector2) -> bool:
 	if _flying:
 		return false   # 바람 발판으로 날아가는 중에는 줄이나 난간을 잡지 않는다
 	if arena and _zip_cd <= 0.0 and sm.is_in(["free", "wallrun", "climb"]):
-		var z := arena.zipline_near(global_position)
+		# 중간: 손이 닿으면 저절로 잡고, 바라보는 방향으로 이어 간다
+		var z := arena.zipline_near(global_position, -head.global_transform.basis.z)
 		if not z.is_empty():
-			sm.go("zip", {"z": z[0], "t": z[1]})
+			sm.go("zip", {"z": z[0], "t": z[1], "s": z[2]})
 			return true
 	if _hang_cd > 0.0 or velocity.y > 0.5 or input.y > 0.3:
 		return false
@@ -3690,9 +3693,30 @@ func _hit_while_hanging(info: Dictionary, attacker: Node3D) -> String:
 
 # --- 짚라인 ---
 
+## 짚라인 끝 아래에 서서 잡기 키(F): 줄에 매달려 반대쪽 끝으로 간다. 탔으면 true
+func try_zip_end() -> bool:
+	if arena == null or not _can_act() or _zip_cd > 0.0 or _flying:
+		return false
+	if not sm.is_in(["free", "dash", "climb", "wallrun"]):
+		return false
+	var z := zip_end_here()
+	if z.is_empty():
+		return false
+	sm.go("zip", {"z": z[0], "t": z[1], "s": z[2]})
+	return true
+
+
+## 지금 선 자리가 짚라인 끝이면 [줄, 위치, 방향] (화면 안내에도 씀)
+func zip_end_here() -> Array:
+	if arena == null or sm.state == "zip":
+		return []
+	return arena.zipline_end(global_position)
+
+
 func _zip_enter(d: Dictionary) -> void:
 	_zip = d.z
 	_zip_t = d.t
+	_zip_s = d.get("s", 1)
 	_zip_stall = 0.0
 	_zip.rider_count += 1
 	_pose_to(Weapons.fp_pose(weapon, "zip"), 0.12)
@@ -3704,9 +3728,14 @@ func _zip_update(delta: float) -> void:
 	if not is_instance_valid(_zip) or not _zip.alive:
 		_zip_release(Vector3.ZERO)
 		return
-	_zip_t += Zipline.SPEED * delta / _zip.length()
-	if _zip_t >= 1.0:
-		_zip_release(_zip.dir() * 5.0 + Vector3.UP * 2.5)
+	# 끝에서 F 로 막 잡았으면 먼저 줄 밑으로 붙는다 (한 번에 순간 이동하지 않게)
+	var to_line := _zip.feet_at(_zip_t) - global_position
+	if to_line.length() > 0.5 and sm.time < 0.4:
+		velocity = to_line.limit_length(18.0)
+		return
+	_zip_t += _zip.step(_zip_s, delta)
+	if _zip.at_end(_zip_t, _zip_s):
+		_zip_release(_zip.dir_s(_zip_s) * 5.0 + Vector3.UP * 2.5)
 		return
 	var target := _zip.feet_at(_zip_t)
 	velocity = (target - global_position) / maxf(delta, 0.001)
@@ -3719,9 +3748,9 @@ func _zip_update(delta: float) -> void:
 	if not _can_act():
 		return
 	if Input.is_action_just_pressed("jump"):
-		_zip_release(_zip.dir() * Zipline.SPEED * 0.7 + Vector3.UP * 4.5)
+		_zip_release(_zip.dir_s(_zip_s) * Zipline.SPEED * 0.7 + Vector3.UP * 4.5)
 	elif Input.is_action_pressed("move_back") and sm.time > 0.25:
-		_zip_release(_zip.dir() * Zipline.SPEED * 0.5)
+		_zip_release(_zip.dir_s(_zip_s) * Zipline.SPEED * 0.5)
 
 
 func _zip_release(v: Vector3) -> void:
