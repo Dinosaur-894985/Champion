@@ -116,6 +116,9 @@ static func _avoid_points(arena: Arena) -> Array:
 	for mu in arena._lay.get("mushrooms", []):
 		for o in [Vector2.ZERO, Vector2(1.3, 0), Vector2(-1.3, 0), Vector2(0, 1.3), Vector2(0, -1.3)]:
 			out.append([Vector3(mu.c.x + o.x, 0, mu.c.y + o.y)])
+	for ln in arena._lay.get("lanterns", []):
+		for st in ln.stops:
+			out.append([Vector3(st.at.x, 0, st.at.z)])
 	for z in arena._lay.ziplines:
 		out.append([Vector3(z.a.x, 0, z.a.z)])
 		out.append([Vector3(z.b.x, 0, z.b.z)])

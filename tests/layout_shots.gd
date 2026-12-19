@@ -20,7 +20,8 @@ const SPOTS := {
 		["7_mushroom", Vector3(-11, 3.0, -21), Vector3(-16, 1.2, -16.5)], ["8_ruin", Vector3(3, 2.0, -7.5), Vector3(-1, 1.6, -13)]],
 	"d": [["0_warm", Vector3(0, 21, 27), Vector3(0, 0, -2)], ["2_steps", Vector3(-5, 2.2, -6), Vector3(-6.5, 3.0, -14)],
 		["3_altar", Vector3(6, 7.5, -7), Vector3(-1, 4.5, -14)], ["4_ice", Vector3(1, 2.0, 1), Vector3(6.5, 0, 7.5)], ["1_over", Vector3(0, 21, 27), Vector3(0, 0, -2)],
-		["5_hall", Vector3(-6, 3.0, 9), Vector3(-15, 3.5, 3)]],
+		["5_hall", Vector3(-6, 3.0, 9), Vector3(-15, 3.5, 3)], ["6_lantern", Vector3(1, 7.0, -1), Vector3(9.5, 2.0, -9.5)],
+		["7_bell", Vector3(-12, 2.5, -12), Vector3(-19, 4.0, -19)], ["8_lamp", Vector3(-13, 5.0, -6), Vector3(-20, 2.5, 2)]],
 }
 var _game: Node
 var _frame := 0
