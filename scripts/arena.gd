@@ -303,6 +303,14 @@ const D_PADS := [
 	{"id": "pad_w", "c": Vector2(-24.5, -2.0), "to": Vector3(-2.4, 0.0, -2.0), "apex": 9.0, "area": "ground"},
 	{"id": "pad_e", "c": Vector2(24.5, 2.0), "to": Vector3(2.4, 0.0, 2.0), "apex": 9.0, "area": "ground"},
 ]
+## 하늘 등불 발판 (TempleMotion): 땅 가까이 → 하늘 제단 옆 → 본전 지붕 옆 → 다시 땅. 자리마다 멈춘다 (wait 초).
+## 북동과 남서에 하나씩, 반 바퀴 어긋나게 돈다.
+const D_LANTERNS := [
+	{"stops": [{"at": Vector3(9.5, 1.15, -9.5), "wait": 1.6}, {"at": Vector3(4.5, D_SKY, -13.0), "wait": 2.0},
+		{"at": Vector3(11.1, 3.0, -5.5), "wait": 1.6}], "phase": 0.0},
+	{"stops": [{"at": Vector3(-9.5, 1.15, 9.5), "wait": 1.6}, {"at": Vector3(-4.5, D_SKY, 13.0), "wait": 2.0},
+		{"at": Vector3(-11.1, 3.0, 5.5), "wait": 1.6}], "phase": 0.5},
+]
 ## 얼음 연못: 가운데 (x, z), 크기 (x, z). 위에서는 잘 멈추지 못하고 미끄러진다
 const D_ICE := [
 	{"c": Vector2(6.5, 7.5), "s": Vector2(6, 5)},
@@ -324,7 +332,8 @@ const LAYOUTS := {
 		"jump_links": C_JUMP_LINKS, "top_links": C_TOP_LINKS, "pads": C_PADS, "safe_spots": SAFE_SPOTS,
 		"swings": C_SWINGS, "mushrooms": C_MUSHROOMS},
 	"d": {"name": "D 설산 사원", "blocks": D_BLOCKS, "ramps": D_RAMPS, "lifts": [], "ziplines": D_ZIPLINES,
-		"jump_links": D_JUMP_LINKS, "top_links": [], "pads": D_PADS, "safe_spots": SAFE_SPOTS, "ice": D_ICE},
+		"jump_links": D_JUMP_LINKS, "top_links": [], "pads": D_PADS, "safe_spots": SAFE_SPOTS, "ice": D_ICE,
+		"lanterns": D_LANTERNS},
 	# 연습장 전용 (scripts/arena/practice_layout.gd). 맵 고르기에는 나오지 않는다
 	"p": PracticeLayout.LAYOUT,
 }
@@ -489,6 +498,7 @@ func _ready() -> void:
 	motion = SkyMotion.build(self)   # 떠다니는 돌판·바람 기둥·하늘 고리 (A 하늘 결투 신전)
 	harbor = HarborMotion.build(self)   # 항구 기중기·짐 컨베이어 (B 미래 항구)
 	forest = ForestMotion.build(self)   # 그네 통나무·튀어 오르는 버섯 (C 노을 숲)
+	temple = TempleMotion.build(self)   # 하늘 등불 발판 (D 설산 사원)
 	for u in _lay.get("updrafts", []):
 		_obstacles.append(Rect2(u.c - Vector2.ONE * Updraft.RADIUS, Vector2.ONE * Updraft.RADIUS * 2.0))
 	ArenaDressing.dress(self)   # 벽 밑 소품 무리·가장자리 화로·깃발 줄 (scripts/arena/set_dressing.gd)
@@ -599,6 +609,14 @@ func _setup_theme() -> void:
 		var nmu: Dictionary = mu.duplicate()
 		nmu.c = _xf2(mu.c)
 		shrooms.append(nmu)
+	var lanterns := []
+	for ln in lay.get("lanterns", []):
+		var nln: Dictionary = ln.duplicate()
+		nln.stops = []
+		for st in ln.stops:
+			var q := _xf2(Vector2(st.at.x, st.at.z))
+			nln.stops.append({"at": Vector3(q.x, st.at.y, q.y), "wait": st.wait})
+		lanterns.append(nln)
 	var ice := []
 	for ic in lay.get("ice", []):
 		var sz: Vector2 = ic.s if turn % 2 == 0 else Vector2(ic.s.y, ic.s.x)
@@ -606,7 +624,7 @@ func _setup_theme() -> void:
 	_lay.merge({"blocks": blocks, "ramps": ramps, "lifts": lifts_t, "ziplines": zips, "pads": pads_t,
 		"safe_spots": safe, "jump_links": lay.jump_links, "top_links": lay.top_links, "ice": ice,
 		"updrafts": drafts, "ferries": lay.get("ferries", []), "cranes": cranes, "belts": belts,
-		"swings": swings, "mushrooms": shrooms})
+		"swings": swings, "mushrooms": shrooms, "lanterns": lanterns})
 	if lay.has("sky_ring"):
 		_lay.sky_ring = lay.sky_ring
 	if mix_seed != 0:
@@ -669,6 +687,7 @@ const MIX_PAIRS := Vector2i(2, 4)
 var motion: SkyMotion = null   # 움직이는 장치 (없는 배치는 null)
 var harbor: HarborMotion = null # 항구 기중기·짐 컨베이어 (B 미래 항구, 없는 배치는 null)
 var forest: ForestMotion = null # 그네 통나무·튀어 오르는 버섯 (C 노을 숲, 없는 배치는 null)
+var temple: TempleMotion = null # 하늘 등불 발판 (D 설산 사원, 없는 배치는 null)
 var mix_seed := 0               # 0 이면 바꾸지 않는다 (튜토리얼, 점검). Game 이 add_child 전에 정한다
 var mirrored := false           # 이번 판 좌우를 뒤집었나
 var mix_ids: Array[String] = [] # 이번 판에 새로 세운 것 (점검용)
@@ -749,6 +768,15 @@ func _mix_free(c: Vector2, sz: Vector2) -> bool:
 	for mu in _lay.get("mushrooms", []):
 		if r.grow(BounceMushroom.CAP_R + 1.0).has_point(mu.c):
 			return false
+	# 등불 발판이 지나가는 길 (멈추는 자리 사이)
+	for ln in _lay.get("lanterns", []):
+		for i in ln.stops.size():
+			var a: Vector3 = ln.stops[i].at
+			var e: Vector3 = ln.stops[(i + 1) % ln.stops.size()].at
+			for k in 9:
+				var q := a.lerp(e, k / 8.0)
+				if r.grow(LanternFerry.RADIUS + 0.6).has_point(Vector2(q.x, q.z)):
+					return false
 	# 바람 발판과 날아가는 길 (낮게 나는 처음과 끝)
 	for pd in _lay.pads:
 		var a: Vector2 = pd.c
@@ -875,6 +903,7 @@ func _make_materials() -> void:
 	_mats.canopy = LowPoly.mat(Color(0.36, 0.48, 0.22), 0.95)
 	_mats.mush_cap = LowPoly.mat(Color(0.90, 0.42, 0.28), 0.7)
 	_mats.mush_stem = LowPoly.mat(Color(0.94, 0.89, 0.78), 0.85)
+	_mats.roof_tile = LowPoly.mat(Color(0.25, 0.28, 0.35), 0.55, 0.15)   # 설산 사원 기와 (scripts/arena/temple_kit.gd)
 	_mats.petal = LowPoly.mat(Color(0.98, 0.70, 0.80) if garden else Color(0.96, 0.62, 0.72), 0.8)
 	# 기둥·벽·바위에 표면 무늬 (돌 블록, 바위 결, 대리석, 나무 판, 금속 판)
 	for k in ["stone", "stone2"]:
@@ -1092,6 +1121,9 @@ func _paint_core(core: SurfaceTool) -> void:
 	if ForestKit.ok(_mats):
 		_paint_core_forest(core)
 		return
+	if TempleKit.ok(_mats):
+		_paint_core_temple(core)
+		return
 	_ring_mesh(core, 0.0, 8.0, 0.012, _pal.floor_a, 48)
 	_ring_mesh(core, 7.4, 8.0, 0.024, _pal.coral, 48)
 	_ring_mesh(core, 6.9, 7.05, 0.024, _pal.navy, 48)
@@ -1130,6 +1162,31 @@ func _paint_core_harbor(core: SurfaceTool) -> void:
 	_ring_mesh(core, 0.0, 1.7, 0.024, _pal.navy, 6)
 	_ring_mesh(core, 1.25, 1.4, 0.036, glow, 6)
 	_ring_mesh(core, 0.0, 0.55, 0.036, _pal.coral, 6)
+
+
+## 설산 사원 결투 원: 짙은 청회색 돌판 위 팔각 문양 (Aicron 시안 참고). 바깥 붉은 테, 놋쇠 팔각 둘, 가운데 팔각 돌
+func _paint_core_temple(core: SurfaceTool) -> void:
+	var y1 := Vector3.UP * 0.024
+	var slate := Color(0.42, 0.45, 0.53)
+	var dark := Color(0.30, 0.33, 0.41)
+	var brass := Color(0.86, 0.68, 0.36)
+	_ring_mesh(core, 0.0, 8.0, 0.012, _pal.floor_a, 48)
+	_ring_mesh(core, 7.4, 8.0, 0.024, _pal.coral, 48)
+	_ring_mesh(core, 0.0, 5.2, 0.018, slate, 8)
+	_ring_mesh(core, 4.8, 5.2, 0.024, dark, 8)
+	_ring_mesh(core, 4.5, 4.62, 0.024, brass, 8)
+	# 팔각 안 돌판 이음 (가운데에서 꼭짓점으로)
+	for k in 8:
+		var a := TAU * k / 8.0
+		var dd := Vector3(cos(a), 0, sin(a))
+		var side := Vector3(-dd.z, 0, dd.x) * 0.05
+		var p1 := dd * 2.35
+		var p2 := dd * 4.5
+		_tri(core, p1 - side + y1, p2 - side + y1, p2 + side + y1, dark)
+		_tri(core, p1 - side + y1, p2 + side + y1, p1 + side + y1, dark)
+	_ring_mesh(core, 2.2, 2.35, 0.036, brass, 8)
+	_ring_mesh(core, 0.0, 2.2, 0.03, dark, 8)
+	_ring_mesh(core, 0.0, 0.7, 0.04, slate.lightened(0.2), 8)
 
 
 ## 노을 숲 결투 원: 이끼 낀 돌 원판 위 옥빛 팔각 (Aicron 시안 참고). 바깥 이끼 테, 옥빛 팔각 둘, 짙은 돌 가운데
@@ -1301,6 +1358,10 @@ func _build_block(b: Dictionary) -> void:
 	var body := _static_box(center, size)
 	if b.get("no_climb", false):
 		body.set_meta("no_climb", true)
+	if TempleKit.ok(_mats) and _temple_block(center, size, b):
+		if b.style != "plinth":
+			_snow_cap(center, size, b)
+		return
 	# 밟고 뛰는 구조물은 배치마다 모양이 다르다 (scripts/arena/arena_deco.gd)
 	match b.style:
 		"pillar", "tower":
@@ -1330,6 +1391,34 @@ func _build_block(b: Dictionary) -> void:
 			_snow_drift(center, size, b)
 	if theme == "snow" and b.style != "drift":
 		_snow_cap(center, size, b)
+
+
+## D 설산 사원: 블렌더 조각 (scripts/arena/temple_kit.gd). 맡지 않는 모양이면 false (예전 모양으로)
+func _temple_block(center: Vector3, size: Vector3, b: Dictionary) -> bool:
+	var bottom := center.y - size.y * 0.5
+	match b.style:
+		"house":
+			var f := _face_in(b.c, size)
+			var skip := []
+			for r in _lay.ramps:
+				if r.get("top", "") == b.id:
+					var d := Vector3(r.from.x - center.x, 0, r.from.z - center.z)
+					skip.append(Vector3(signf(d.x), 0, 0) if absf(d.x) > absf(d.z) else Vector3(0, 0, signf(d.z)))
+			TempleKit.hall(_cur, center, size, _mats, f.dir, skip)
+			_holds(center, size, bottom + 1.3, int(size.y) - 1)
+		"tower":
+			TempleKit.pagoda(_cur, center, size, _mats)
+			_holds(center, size, bottom + 0.4, 3)
+		"pillar":
+			TempleKit.bell_tower(_cur, center, size, _mats)
+			_holds(center, size, bottom + 0.8, int(size.y) - 1)
+		"bridge":
+			TempleKit.altar(_cur, center, size, _mats)
+		"plinth":
+			TempleKit.lantern_small(_cur, center, size, _mats)
+		_:
+			return false
+	return true
 
 
 ## 공중에 뜬 바위 디딤돌: 윗면은 다듬은 돌판, 밑은 거꾸로 선 바위 뿌리, 둘레에 빛나는 얼음 조각이 맴돈다.

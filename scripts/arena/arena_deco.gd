@@ -473,7 +473,9 @@ static func runwall(p: Node3D, center: Vector3, size: Vector3, M: Dictionary) ->
 				for y in [1.0, 2.6]:
 					_box(p, Vector3(size.x + 0.12, 0.08, size.z + 0.12), M.rope, c0 + Vector3.UP * y)
 		_:
-			if _garden(M):
+			if TempleKit.ok(M):
+				TempleKit.snow_wall(p, center, size, M)   # 눈 담장 (scripts/arena/temple_kit.gd)
+			elif _garden(M):
 				# 나무 틀 + 종이 판 병풍
 				_box(p, size - Vector3(0.12, 0.0, 0.12), M.paper, center)
 				_box(p, Vector3(size.x + 0.04, 0.22, size.z + 0.04), M.wood_dark, c0 + Vector3.UP * (top - 0.11 + LIFT))
@@ -490,7 +492,7 @@ static func runwall(p: Node3D, center: Vector3, size: Vector3, M: Dictionary) ->
 	var chev_m: Material = M.tech_glow if deco == "b" else (M.gold if deco == "c" else (M.coral if _garden(M) else M.brass))
 	for side in [-1.0, 1.0]:
 		for k in range(-2, 3):
-			var q: Vector3 = Vector3(center.x, 1.9, center.z) + n_ax * side * (half_n + (0.16 if deco == "c" else 0.02)) + l_ax * (k * 1.1)
+			var q: Vector3 = Vector3(center.x, 1.9, center.z) + n_ax * side * (half_n + (0.16 if deco == "c" else (0.08 if TempleKit.ok(M) else 0.02))) + l_ax * (k * 1.1)
 			var chev := _p(p, LowPoly.prism(Vector3(0.6, 0.42, 0.04)), chev_m, q)
 			chev.rotation = chev_rot
 
@@ -587,6 +589,9 @@ static func obelisk(v: Node3D, s: Vector3, M: Dictionary) -> void:
 				_p(v, LowPoly.cyl(0.0, 0.16, 0.9, 5), M.crystal, Vector3(cos(a) * s.x * 0.6, 0.6, sin(a) * s.z * 0.6), Vector3(cos(a) * 25, 0, -sin(a) * 25), 0.01, k)
 			_p(v, LowPoly.box(Vector3(s.x + 0.05, 0.16, s.z + 0.05)), M.rock, Vector3(0, h - 0.08, 0), Vector3.ZERO, 0.03, 9)
 		_:
+			if TempleKit.ok(M):
+				TempleKit.stone_lantern(v, s, M)   # 큰 석등 (둥근 몸이라 손잡이는 두지 않는다)
+				return
 			if _garden(M):
 				# 석등 기둥: 받침 - 기둥 - 불 켜진 화창 - 지붕돌 (평평한 윗면)
 				_box(v, Vector3(s.x - 0.3, h - 1.2, s.z - 0.3), M.stone2, Vector3(0, (h - 1.2) * 0.5, 0))
