@@ -87,7 +87,7 @@ func _practice_part() -> void:
 	var pg := g.practice_ground
 	if _f == 5:
 		var ar := g.arena
-		_check("전용 맵", ar.layout == "p" and ar.theme == "train" and ar.edge_half == 40.0, "%s/%s %.0fm" % [ar.layout, ar.theme, ar.edge_half * 2])
+		_check("전용 맵", ar.layout == "p" and ar.theme == "train" and ar.edge_half == 60.0, "%s/%s %.0fm" % [ar.layout, ar.theme, ar.edge_half * 2])
 		_check("연습장 놓임", pg != null)
 		if pg == null:
 			_next()

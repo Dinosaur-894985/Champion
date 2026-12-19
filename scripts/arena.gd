@@ -1358,6 +1358,8 @@ func _build_block(b: Dictionary) -> void:
 	var body := _static_box(center, size)
 	if b.get("no_climb", false):
 		body.set_meta("no_climb", true)
+	if CanyonKit.ok(_mats) and _canyon_block(center, size, b):
+		return
 	if TempleKit.ok(_mats) and _temple_block(center, size, b):
 		if b.style != "plinth":
 			_snow_cap(center, size, b)
@@ -1419,6 +1421,42 @@ func _temple_block(center: Vector3, size: Vector3, b: Dictionary) -> bool:
 		_:
 			return false
 	return true
+
+
+## 협곡 훈련장: 흙벽 집·상자 더미·물탱크 탑·망루 기둥과 바닥·밧줄 다리·바위 (scripts/arena/canyon_kit.gd)
+func _canyon_block(center: Vector3, size: Vector3, b: Dictionary) -> bool:
+	var bottom := center.y - size.y * 0.5
+	match b.style:
+		"house":
+			var f := _face_in(b.c, size)
+			CanyonKit.adobe(_cur, center, size, _mats, f.dir, _ramp_faces(center, b), int(absf(b.c.x + b.c.y)))
+			_holds(center, size, bottom + 1.3, int(size.y) - 1)
+		"crates":
+			CanyonKit.crates(_cur, center, size, _mats)
+		"tank":
+			CanyonKit.tank_tower(_cur, center, size, _mats, _face_in(b.c, size).dir)
+		"post":
+			CanyonKit.post(_cur, center, size, _mats)
+		"deck":
+			CanyonKit.deck(_cur, center, size, _mats, false)
+		"plank":
+			CanyonKit.deck(_cur, center, size, _mats, true)
+		"rock":
+			CanyonKit.rock(_cur, center, size, _mats)
+			_holds(center, size, bottom + 0.8, int(size.y) - 1)
+		_:
+			return false
+	return true
+
+
+## 계단이 닿는 면 방향들 (그 면에는 문·처마를 두지 않는다)
+func _ramp_faces(center: Vector3, b: Dictionary) -> Array:
+	var skip := []
+	for r in _lay.ramps:
+		if r.get("top", "") == b.id:
+			var d := Vector3(r.from.x - center.x, 0, r.from.z - center.z)
+			skip.append(Vector3(signf(d.x), 0, 0) if absf(d.x) > absf(d.z) else Vector3(0, 0, signf(d.z)))
+	return skip
 
 
 ## 공중에 뜬 바위 디딤돌: 윗면은 다듬은 돌판, 밑은 거꾸로 선 바위 뿌리, 둘레에 빛나는 얼음 조각이 맴돈다.
@@ -1944,6 +1982,7 @@ func _build_sky_life() -> void:
 		return
 	if theme == "train":
 		PracticeLayout.build_sky_life(self)
+		PracticeLayout.build_props(self)
 		return
 	var bark := LowPoly.mat(Color(0.45, 0.33, 0.24), 0.95)
 	var grass := LowPoly.mat(Color(0.56, 0.72, 0.42), 0.95)

@@ -1,6 +1,6 @@
 class_name LanternFerry
 extends AnimatableBody3D
-## 하늘 등불 발판 (TempleMotion 이 만든다). 멈추는 자리(stops)를 차례로 돌며, 자리마다 잠깐 멈추고
+## 하늘 등불 발판·열기구 발판 (TempleMotion 이 만든다). 멈추는 자리(stops)를 차례로 돌며, 자리마다 잠깐 멈추고
 ## 사이는 부드럽게 (천천히 떠나 천천히 닿게) 살짝 위로 휘며 날아간다. 위에 선 몸은 엔진이 함께 옮긴다 (sync_to_physics).
 
 const RADIUS := 1.3
@@ -15,7 +15,8 @@ var _period := 1.0
 var _visual: Node3D
 
 
-func setup(st: Array, ph: float, M: Dictionary, kit: bool) -> void:
+## look: "temple" (D 설산 사원 등불 발판), "balloon" (협곡 훈련장 열기구 발판), 그 밖은 간단한 나무판
+func setup(st: Array, ph: float, M: Dictionary, look: String) -> void:
 	stops = st
 	phase = ph
 	collision_layer = 1
@@ -32,8 +33,10 @@ func setup(st: Array, ph: float, M: Dictionary, kit: bool) -> void:
 	add_child(col)
 	_visual = Node3D.new()
 	add_child(_visual)
-	if kit:
+	if look == "temple":
 		TempleKit.put(_visual, "lantern_deck", M, Transform3D.IDENTITY)
+	elif look == "balloon":
+		CanyonKit.put(_visual, "balloon_deck", M, Transform3D.IDENTITY)
 	else:
 		LowPoly.part(_visual, LowPoly.cyl(RADIUS, RADIUS, THICK, 8), M.wood_dark, Vector3(0, -THICK * 0.5, 0))
 		LowPoly.part(_visual, LowPoly.cyl(0.45, 0.4, 0.6, 8), M.glow, Vector3(0, -0.6, 0))
