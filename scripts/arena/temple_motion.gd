@@ -7,6 +7,7 @@ extends Node3D
 ##   발판은 AnimatableBody3D 라 위에 선 몸을 엔진이 함께 옮긴다 (SkyFerry 와 같음). 갈고리는 걸리지 않는다.
 ## 시간은 경기 시작부터 잰다: 두 사람이 같은 때 시작하면 온라인에서도 같은 자리에 있다.
 ## 배치 표(Arena.LAYOUTS d)의 "lanterns" 로 정한다. 겉모습은 블렌더 조각(TempleKit).
+## 협곡 훈련장(PracticeLayout.BALLOONS)도 같은 장치를 열기구 발판 모양(CanyonKit)으로 쓴다.
 
 var arena: Arena
 var lanterns: Array = []     # LanternFerry
@@ -22,11 +23,11 @@ static func build(a: Arena) -> TempleMotion:
 	tm.arena = a
 	a.add_child(tm)
 	var M: Dictionary = a._mats
-	var kit := TempleKit.ok(M)
+	var look := "temple" if TempleKit.ok(M) else ("balloon" if CanyonKit.ok(M) else "")
 	for l in lay.lanterns:
 		var lf := LanternFerry.new()
 		tm.add_child(lf)
-		lf.setup(l.stops, float(l.get("phase", 0.0)), M, kit)
+		lf.setup(l.stops, float(l.get("phase", 0.0)), M, look)
 		tm.lanterns.append(lf)
 		# 땅 가까이 내려앉는 자리: AI 는 길찾기에서 피한다 (내려오는 발판에 밀리지 않게)
 		var low: Vector3 = lf.lowest()

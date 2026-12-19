@@ -2,7 +2,7 @@ extends SceneTree
 ## D 설산 사원의 움직이는 장치 점검 (scripts/arena/temple_motion.gd)
 ##  1) 하늘 등불 발판: 위에 올라선 몸이 6초 동안 발판과 함께 날아간다 (떨어지지 않는다)
 ##  2) 등불 발판이 한 바퀴 도는 동안 본전·탑·제단·디딤돌 같은 구조물을 뚫지 않는다
-## 실행: godot --headless --fixed-fps 60 -s res://tests/temple_motion_test.gd
+## 실행: godot --headless --fixed-fps 60 -s res://tests/temple_motion_test.gd [-- map=p  (협곡 훈련장 열기구 발판)]
 
 const GAME := preload("res://scenes/main.tscn")
 
@@ -16,6 +16,8 @@ var _v := {}
 func _initialize() -> void:
 	seed(7)
 	Game.map_choice = "d"
+	if OS.get_cmdline_user_args().has("map=p"):
+		Game.test_practice_map = true   # 협곡 훈련장의 열기구 발판 (같은 장치)
 	Game.test_player_build = CharacterBuild.new()
 	_next()
 
