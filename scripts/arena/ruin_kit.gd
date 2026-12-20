@@ -186,6 +186,8 @@ static func pillar(p: Node3D, center: Vector3, size: Vector3, M: Dictionary) -> 
 	# 경기장 가운데를 보는 면에 문장판 (기둥 2/3 높이)
 	if n >= 4:
 		var fd := Vector3(-signf(center.x), 0, 0) if absf(center.x) >= absf(center.z) else Vector3(0, 0, -signf(center.z))
+		if fd == Vector3.ZERO:
+			fd = Vector3(0, 0, 1)   # 한가운데 기둥 (훈련장): 보는 쪽이 없으면 남쪽 면에 (방향이 0 이면 문장판 크기가 0 이 되어 오류)
 		var half := (size.x if fd.x != 0.0 else size.z) * 0.5 - 0.04 * (sc.x if fd.x != 0.0 else sc.z)
 		# 방패 문장판: 용이 감은 모서리 반대쪽으로 조금 비켜서 (용 발이 가리지 않게)
 		var dgc := Vector3(-1.0 if center.x >= 0.0 else 1.0, 0, -1.0 if center.z >= 0.0 else 1.0)
