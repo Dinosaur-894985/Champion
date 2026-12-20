@@ -210,7 +210,42 @@ func _send(type: String, payload: Dictionary) -> void:
 func _send_to(dst: String, type: String, payload: Dictionary) -> void:
 	if _ws.get_ready_state() != WebSocketPeer.STATE_OPEN or dst == "":
 		return
-	_ws.send_text(JSON.stringify({"type": type, "src": _my_id, "dst": dst, "payload": payload}))
+	_ws.send_text(JSON.stringify({"type": type, "src": _my_id, "dst": dst, "payload": peerjs_payload(type, payload)}))
+
+
+## 공개 소개 서버(0.peerjs.com)는 2026-12 무렵부터 PeerJS 모양이 아닌 소식을 받으면 연결을 끊는다.
+## 그래서 우리 소식(k, v, mid …)은 그대로 두고, 서버가 검사하는 칸을 PeerJS 와 똑같이 채워 보낸다.
+##   OFFER: type·connectionId·label·reliable·serialization + sdp {type, sdp("v=0" 으로 시작)}
+##   ANSWER: type·connectionId + sdp {type, sdp}
+##   CANDIDATE: type·connectionId + candidate {candidate, sdpMid, sdpMLineIndex}
+## 받는 쪽은 _plain_payload 로 sdp 를 다시 글자로 푼다.
+const PEERJS_CONN := "dc_bound_duelist"
+
+static func peerjs_payload(type: String, payload: Dictionary) -> Dictionary:
+	var p := payload.duplicate()
+	p["type"] = "data"
+	p["connectionId"] = PEERJS_CONN
+	match type:
+		"OFFER", "ANSWER":
+			var sdp := str(payload.get("sdp", ""))
+			if not sdp.begins_with("v=0"):
+				sdp = "v=0\r\n"   # 방 들어가기 같은 짧은 소식: 서버 검사용 빈 SDP
+			p["sdp"] = {"type": "offer" if type == "OFFER" else "answer", "sdp": sdp}
+			if type == "OFFER":
+				p["label"] = PEERJS_CONN
+				p["reliable"] = false
+				p["serialization"] = "binary"
+		"CANDIDATE":
+			p["candidate"] = {"candidate": str(payload.get("name", "")), "sdpMid": str(payload.get("mid", "")),
+				"sdpMLineIndex": int(payload.get("index", 0))}
+	return p
+
+
+static func _plain_payload(payload: Dictionary) -> Dictionary:
+	var sdp = payload.get("sdp")
+	if sdp is Dictionary:
+		payload["sdp"] = str(sdp.get("sdp", ""))
+	return payload
 
 
 func _process(delta: float) -> void:
@@ -271,6 +306,7 @@ func _on_signal(m: Dictionary) -> void:
 	var payload = m.get("payload", {})
 	if not (payload is Dictionary):
 		payload = {}
+	payload = _plain_payload(payload)
 	var src := str(m.get("src", ""))
 	match type:
 		"OPEN":
@@ -407,7 +443,8 @@ func _make_conn(my_num: int) -> bool:
 		return false
 	_conn.session_description_created.connect(_on_sdp)
 	_conn.ice_candidate_created.connect(func(mid: String, index: int, name: String):
-		_send("CANDIDATE", {"mid": mid, "index": index, "name": name}))
+		if name != "":   # 빈 후보는 소개 서버가 받지 않는다
+			_send("CANDIDATE", {"mid": mid, "index": index, "name": name}))
 	_rtc.add_peer(_conn, 2 if my_num == 1 else 1)
 	_since_meet = 0.0
 	peer_created.emit(_rtc)
