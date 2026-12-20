@@ -182,6 +182,12 @@ func _open_ws() -> void:
 	_ws = WebSocketPeer.new()
 	_ws_open = false
 	var url := "%s?key=%s&id=%s&token=%s" % [server_url, KEY, _my_id, _random(12).to_lower()]
+	# 소개 서버는 Cloudflare 뒤에 있어서, 브라우저 같은 머리말(User-Agent·Origin)이 없으면 문을 닫을 수 있다.
+	# 웹 버전은 브라우저가 알아서 붙이고(여기 값은 무시됨), Windows 앱은 직접 붙인다.
+	_ws.handshake_headers = PackedStringArray([
+		"User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) BoundDuelist/1.0",
+		"Origin: https://dinosaur-894985.github.io",
+	])
 	var err := _ws.connect_to_url(url)
 	if err != OK:
 		_fail("소개 서버에 붙지 못했어요 (인터넷 연결을 확인해 주세요)")
@@ -239,7 +245,8 @@ func _process(delta: float) -> void:
 			_slot += 1
 			_claim()
 			return
-		_fail("소개 서버와 연결이 끊겼어요 (인터넷 연결을 확인해 주세요)")
+		var why := "" if _ws_open else " [%d]" % _ws.get_close_code()   # 붙기 전에 닫혔으면 원인 번호를 함께 보인다
+		_fail("소개 서버와 연결이 끊겼어요 (인터넷 연결을 확인해 주세요)%s" % why)
 		return
 	if mode == "quick":
 		_quick_tick(delta)
