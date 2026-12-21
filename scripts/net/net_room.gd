@@ -27,7 +27,7 @@ signal failed(reason: String)
 
 ## 우리 전용 소개 서버 (server/signal, Render 무료). 비어 있으면 공개 PeerJS 서버를 쓴다.
 ## Render 무료 서버는 15분 동안 아무도 안 쓰면 잠들고, 깨는 데 1분쯤 걸린다 → wake() 로 미리 깨운다.
-const OWN_SERVER := ""
+const OWN_SERVER := "wss://bound-duelist-signal.onrender.com/peerjs"
 const PUBLIC_SERVER := "wss://0.peerjs.com:443/peerjs"
 const DEFAULT_SERVER := PUBLIC_SERVER if OWN_SERVER == "" else OWN_SERVER
 const WAKE_HINT := 4.0            # 소개 서버가 이만큼 답이 없으면 "깨우는 중"이라고 알린다
