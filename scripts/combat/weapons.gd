@@ -91,8 +91,8 @@ const WEAPONS := {
 	},
 	"greatsword": {
 		"name": "대검", "desc": "느리지만 한 방이 크다. 휘두르는 동안 잔매에 끊기지 않고, 막혀도 상대 기력을 크게 깎는다",
-		"time": 1.32, "damage": 1.3, "cost": 1.3, "reach": 0.55, "lunge": 0.85,
-		"speed": 0.92, "block_cost": 0.65, "pressure": 1.45, "parry": 0.8, "armor": true,
+		"time": 1.32, "damage": 1.2, "cost": 1.3, "reach": 0.55, "lunge": 0.85,
+		"speed": 0.92, "block_cost": 0.65, "pressure": 1.35, "parry": 0.8, "armor": true,
 		"moves": {
 			# 크게 휘두르는 마지막 베기와 내려찍기는 맞은 상대를 크게 밀어낸다
 			"slash3": {"react": "stagger", "push_add": 3.0},
@@ -102,7 +102,7 @@ const WEAPONS := {
 		},
 		"special": {
 			"name": "거인의 칼", "desc": "누르고 있으면 빛의 칼날이 세 단계로 커진다. 놓는 순간 앞쪽 일직선을 길게 벤다. 오래 모을수록 세고 멀리 닿지만 그동안 빈틈",
-			"effect": "colossus", "dir": "high", "hold_max": 1.6, "len_min": 5.0, "len_max": 11.0, "damage_max": 46,
+			"effect": "colossus", "dir": "high", "hold_max": 1.6, "len_min": 5.0, "len_max": 11.0, "damage_max": 40,
 			"windup": 0.2, "active": 0.22, "recover": 0.6, "ai_windup": 1.0, "ai_recover": 0.85, "move_mult": 0.35,
 			"damage": 22, "cost": 0.0, "reach": 11.0, "lunge": 1.5, "push": 6.0, "lift": 3.0,
 			"react": "stagger", "guard": "break", "next": "", "warn": "special",
@@ -428,8 +428,8 @@ const WEAPONS := {
 	# ---- 권총: 빠른 총알, 적은 피해. 여섯 발을 다 쓰면 장전 ----
 	"pistol": {
 		"name": "권총", "desc": "{heavy_attack} 로 빠르게 한 발. 왼클릭을 길게 누르면 조준해서 센 한 발 (끝까지 조준하면 막기를 깨뜨린다). 여섯 발을 다 쓰면 잠깐 장전한다. 총알은 빠르지만 약하고, 멀수록 더 약하다. 막을 수 있고, 맞기 직전에 막으면 튕겨 돌려보낸다. 붙으면 총자루로 친다",
-		"ammo": 6, "ammo_regen": 2.8, "reload": 2.0, "ammo_name": "총알", "shot": "bullet", "no_pickup": true,
-		"falloff": [5.0, 12.0, 0.35],
+		"ammo": 6, "ammo_regen": 2.8, "reload": 1.7, "ammo_name": "총알", "shot": "bullet", "no_pickup": true,
+		"falloff": [6.0, 14.0, 0.5],
 		"time": 0.9, "damage": 0.7, "cost": 0.8, "reach": -0.45, "lunge": 1.1,
 		"speed": 1.04, "block_cost": 1.4, "pressure": 0.7, "parry": 1.0, "armor": false,
 		"moves": {
@@ -439,7 +439,7 @@ const WEAPONS := {
 					"fp": F_TUCK, "body": B_KICK},
 			# 강공격 키 = 허리춤 사격 (한 발)
 			"heavy": {"name": "속사", "windup": 0.1, "active": 0.05, "recover": 0.24, "ai_windup": 0.42, "ai_recover": 0.45,
-					"damage": 6, "cost": 4.0, "reach": 40.0, "lunge": 0.0, "dir": "mid", "react": "flinch",
+					"damage": 8, "cost": 4.0, "reach": 40.0, "lunge": 0.0, "dir": "mid", "react": "flinch",
 					"guard": "normal", "warn": "light", "next": "",
 					"projectile": {"count": 1, "spread": 0.0, "speed": 58.0, "homing": 0.8},
 					"fp": {"windup": [Vector3(4, 0, 0), Vector3(0.0, 0.0, 0.02)],
@@ -448,7 +448,7 @@ const WEAPONS := {
 							"strike": [Vector3(100, 0, 0), Vector3(0, 0, 0), -0.25, -0.02]}},
 			# 길게 눌러 조준: 오래 조준할수록 세다. 끝까지 조준하면 막기를 깨고 휘청이게 한다
 			"charge": {"name": "조준 사격", "dir": "mid", "windup": 0.8, "active": 0.05, "recover": 0.32,
-					"ai_windup": 1.0, "ai_recover": 0.5, "damage": 8, "damage_max": 28, "ai_damage": 20,
+					"ai_windup": 1.0, "ai_recover": 0.5, "damage": 10, "damage_max": 32, "ai_damage": 20,
 					"cost": 7.0, "lunge": 0.0, "reach": 40.0, "react": "flinch", "react_full": "stagger",
 					"ai_guard": "normal", "warn": "heavy",
 					"projectile": {"count": 1, "spread": 0.0, "speed": 80.0, "speed_max": 95.0, "homing": 0.4},
@@ -463,7 +463,7 @@ const WEAPONS := {
 			"name": "총잡이의 춤", "desc": "세 번 연달아 구르며, 구를 때마다 가장 가까운 상대에게 두 발씩 자동으로 쏜다. 구르는 순간엔 맞지 않고, 마지막 두 발은 막기를 깬다",
 			"effect": "gundance", "dir": "mid", "rolls": 3, "roll_time": 0.3, "roll_speed": 11.0,
 			"windup": 0.1, "active": 0.9, "recover": 0.3, "ai_windup": 0.4, "ai_recover": 0.5,
-			"damage": 5, "cost": 0.0, "reach": 30.0, "lunge": 0.0, "push": 1.0, "lift": 1.5,
+			"damage": 6, "cost": 0.0, "reach": 30.0, "lunge": 0.0, "push": 1.0, "lift": 1.5,
 			"react": "flinch", "guard": "normal", "next": "", "warn": "special",
 			"fp": {"windup": [Vector3(-6, 0, 0), Vector3(0.0, -0.02, 0.06)],
 					"strike": [Vector3(18, 0, -4), Vector3(0.0, 0.02, 0.04)]},
