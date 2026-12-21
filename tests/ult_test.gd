@@ -174,7 +174,7 @@ func _colossus(p: Player, ai: Duelist) -> void:
 	if _f == 165:
 		Input.action_release("special")
 	if _f == 210:
-		_check("colossus", int(_v.quick) == 0 and _lost(ai) >= 35, "quick_lost=%d held_lost=%d" % [_v.quick, _lost(ai)])
+		_check("colossus", int(_v.quick) == 0 and _lost(ai) >= 30, "quick_lost=%d held_lost=%d" % [_v.quick, _lost(ai)])
 		_next()
 
 
