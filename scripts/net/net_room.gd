@@ -25,7 +25,13 @@ signal status(text: String)
 signal peer_created(peer: WebRTCMultiplayerPeer)
 signal failed(reason: String)
 
-const DEFAULT_SERVER := "wss://0.peerjs.com:443/peerjs"
+## 우리 전용 소개 서버 (server/signal, Render 무료). 비어 있으면 공개 PeerJS 서버를 쓴다.
+## Render 무료 서버는 15분 동안 아무도 안 쓰면 잠들고, 깨는 데 1분쯤 걸린다 → wake() 로 미리 깨운다.
+const OWN_SERVER := ""
+const PUBLIC_SERVER := "wss://0.peerjs.com:443/peerjs"
+const DEFAULT_SERVER := PUBLIC_SERVER if OWN_SERVER == "" else OWN_SERVER
+const WAKE_HINT := 4.0            # 소개 서버가 이만큼 답이 없으면 "깨우는 중"이라고 알린다
+const OPEN_TIMEOUT := 80.0        # 소개 서버가 이만큼 답이 없으면 포기
 const KEY := "peerjs"
 const ID_PREFIX := "champion1-"
 const CODE_CHARS := "ABCDEFGHJKMNPQRSTUVWXYZ23456789"   # 헷갈리는 I, L, O, 0, 1 은 뺐다
@@ -42,6 +48,7 @@ var _my_id := ""
 var _remote := ""                 # 상대의 소개 서버 이름
 var _ws := WebSocketPeer.new()
 var _ws_open := false
+var _open_t := 0.0                # 소개 서버에 붙기 시작한 뒤 지난 시간 (OPEN 받기 전)
 var _rtc: WebRTCMultiplayerPeer
 var _conn: WebRTCPeerConnection
 var _hb := 0.0
@@ -181,6 +188,7 @@ func _random(n: int) -> String:
 func _open_ws() -> void:
 	_ws = WebSocketPeer.new()
 	_ws_open = false
+	_open_t = 0.0
 	var url := "%s?key=%s&id=%s&token=%s" % [server_url, KEY, _my_id, _random(12).to_lower()]
 	# 소개 서버는 Cloudflare 뒤에 있어서, 브라우저 같은 머리말(User-Agent·Origin)이 없으면 문을 닫을 수 있다.
 	# 웹 버전은 브라우저가 알아서 붙이고(여기 값은 무시됨), Windows 앱은 직접 붙인다.
@@ -191,6 +199,19 @@ func _open_ws() -> void:
 	var err := _ws.connect_to_url(url)
 	if err != OK:
 		_fail("소개 서버에 붙지 못했어요 (인터넷 연결을 확인해 주세요)")
+
+
+## 전용 소개 서버가 잠들어 있으면 미리 깨운다 (온라인 메뉴를 열 때 부른다). 답은 기다리지 않는다.
+static func wake(parent: Node) -> void:
+	if not server_url.begins_with("wss://") or server_url == PUBLIC_SERVER:
+		return
+	var http := HTTPRequest.new()
+	http.timeout = 90.0
+	parent.add_child(http)
+	http.request_completed.connect(func(_r, _c, _h, _b): http.queue_free())
+	var host := server_url.trim_prefix("wss://").get_slice("/", 0)
+	if http.request("https://%s/" % host) != OK:
+		http.queue_free()
 
 
 func _fail(reason: String) -> void:
@@ -253,6 +274,14 @@ func _process(delta: float) -> void:
 		return
 	_ws.poll()
 	var st := _ws.get_ready_state()
+	if not _ws_open and st != WebSocketPeer.STATE_CLOSED:
+		var before := _open_t
+		_open_t += delta
+		if before < WAKE_HINT and _open_t >= WAKE_HINT:
+			status.emit("서버를 깨우는 중이에요 (처음엔 1분쯤 걸려요)")
+		if _open_t > OPEN_TIMEOUT:
+			_fail("소개 서버가 답하지 않아요. 잠시 뒤 다시 해 주세요")
+			return
 	if st == WebSocketPeer.STATE_OPEN:
 		_hb -= delta
 		if _hb <= 0.0:
