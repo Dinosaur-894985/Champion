@@ -1109,6 +1109,7 @@ func _on_menu_choice(choice: String) -> void:
 func _online_choice(choice: String) -> void:
 	var net := Net.link()
 	if choice == "online":
+		NetRoom.wake(self)   # 전용 소개 서버가 자고 있으면 미리 깨워 둔다
 		hud.show_menu("online")
 	elif choice == "online_host":
 		# 맵 '랜덤'은 여기서 하나로 정해 둘이 같은 곳에서 싸운다

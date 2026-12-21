@@ -12,3 +12,4 @@ net_signal.log
 _mixamo_src/
 tools/audio/.cache/
 _ual_src/
+server/signal/node_modules/
