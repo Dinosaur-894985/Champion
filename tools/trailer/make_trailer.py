@@ -56,8 +56,9 @@ CUTS_V2 = [
     ("d_pistol", 62, 60, None),
     ("d_magic", 62, 62, None),
     ("d_shuriken", 158, 64, None),
-    ("u_squad", 60, 100, "c_coop"),
-    ("d_finish", 128, 112, None),
+    ("co_3", 45, 90, "c_coop"),
+    ("co_2", 30, 60, None),
+    ("d_finish", 140, 118, None),
 ]
 TITLE = 75     # 처음 로고 (프레임)
 ENDING = 120   # 끝 로고

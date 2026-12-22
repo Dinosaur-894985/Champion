@@ -78,7 +78,10 @@ const SHOTS := {
 	"d_pistol": {"map": "c", "me": "pistol", "skills": ["blink", "decoy"], "style": "gale", "color": 3, "opp": "격투가", "cam": "fp", "frames": 260, "ult": true, "dyn": true, "diff": "hard"},
 	"d_magic": {"map": "a", "me": "magic", "skills": ["reflect", "time_slow"], "style": "pilgrim", "color": 6, "opp": "봉술가", "cam": "fp", "frames": 260, "ult": true, "dyn": true, "diff": "hard"},
 	"d_shuriken": {"map": "d", "me": "shuriken", "skills": ["blink", "reflect"], "style": "shadow", "color": 2, "opp": "광전사", "cam": "fp", "frames": 260, "ult": true, "dyn": true, "diff": "hard"},
-	"d_finish": {"map": "b", "me": "sword", "skills": ["blink", "haste"], "style": "guard", "color": 0, "opp": "검객", "cam": "fp", "frames": 260, "finish": true},
+	# AI 협공 (PR #120): 둘러싸고 함께 덤비는 1대2·1대3
+	"co_2": {"map": "c", "me": "sword", "skills": ["blink", "iron_guard"], "style": "guard", "color": 0, "opp": "검객", "squad": 2, "cam": "fp", "frames": 300, "ult": true, "dyn": true, "diff": "hard"},
+	"co_3": {"map": "a", "me": "greatsword", "skills": ["grapple", "time_slow"], "style": "mech", "color": 1, "opp": "광전사", "squad": 3, "cam": "fp", "frames": 300, "ult": true, "dyn": true, "diff": "hard"},
+	"d_finish": {"map": "b", "me": "sword", "skills": ["blink", "haste"], "style": "guard", "color": 0, "opp": "검객", "cam": "fp", "frames": 260, "finish": true, "dyn": true},
 	"editor": {"map": "a", "me": "sword", "skills": ["wall", "blink"], "style": "guard", "color": 0, "cam": "editor", "frames": 210},
 	"finish": {"map": "a", "me": "spear", "skills": ["wall", "double_jump"], "style": "lancer", "color": 0, "opp": "수리검사",
 		"cam": "fp", "frames": 250, "finish": true},
