@@ -45,7 +45,7 @@ ULT_CUTS = [("editor2", 10, 290)] + [(f"u_{w}", 60, 190) for w in [
 CUTS_V2 = [
     ("editor2", 20, 110, "c_make"),
     ("d_sword", 42, 100, "c_parry"),
-    ("d_daggers", 14, 62, "c_skill"),
+    ("d_daggers", 42, 62, "c_skill"),
     ("d_spear", 112, 58, None),
     ("d_staff", 56, 56, None),
     ("d_greatsword", 62, 62, "c_ult"),
@@ -62,6 +62,13 @@ CUTS_V2 = [
     ("co_2", 45, 60, None),
     ("d_finish", 140, 118, None),
 ]
+# 같은 장면, 자막만 담백한 설명으로 (-- v2plain). 사용자: 말 거는 말투 없이 설명만
+PLAIN_CAPS = {"c_make": "p_make", "c_parry": "p_duel", "c_skill": "p_skill", "c_ult": "p_ult", "c_2v2": "p_2v2", "c_coop": "p_coop"}
+CUTS_V2_PLAIN = [(n, a, b, PLAIN_CAPS.get(c, c) if c else None) for (n, a, b, c) in CUTS_V2]
+# 자막·인트로 없는 판 (-- clean): 캐릭터 만들기 + 싸움 위주. 무기마다 5초 (필살기 두 번이 들어가게)
+CLEAN_CUTS = [("editor2", 10, 290)] + [(f"d_{w}", 45, 150) for w in [
+    "sword", "greatsword", "daggers", "spear", "staff", "fists", "kusa", "bow", "hammer", "pistol", "magic", "shuriken"]] + [
+    ("team2", 240, 150), ("co_3", 45, 150), ("co_2", 45, 150), ("d_finish", 140, 118)]
 TITLE = 75     # 처음 로고 (프레임)
 ENDING = 120   # 끝 로고
 
@@ -121,12 +128,15 @@ def main():
     if sys.argv[1] == "play":
         play(sys.argv[2], sys.argv[3])
         return
+    if sys.argv[1] == "clean":
+        play(sys.argv[2], sys.argv[3], CLEAN_CUTS)
+        return
     if sys.argv[1] == "ults":
         play(sys.argv[2], sys.argv[3], ULT_CUTS)
         return
     cuts = CUTS
-    if sys.argv[1] == "v2":
-        cuts = CUTS_V2
+    if sys.argv[1] in ["v2", "v2plain"]:
+        cuts = CUTS_V2 if sys.argv[1] == "v2" else CUTS_V2_PLAIN
         sys.argv.pop(1)
     avi_dir, png_dir, out = sys.argv[1], sys.argv[2], sys.argv[3]
     root = os.path.dirname(os.path.abspath(__file__))
