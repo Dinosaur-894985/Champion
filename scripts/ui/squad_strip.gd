@@ -2,9 +2,9 @@ class_name SquadStrip
 extends Control
 ## 1대2 · 1대3 화면 표시 (scripts/combat/squad_director.gd 와 짝).
 ##  - 위 가운데 큰 체력 막대 아래에 상대마다 작은 카드: 옷 색 점, 무기, 체력 막대.
-##    공격 차례인 상대는 붉은 테두리와 '공격', 쓰러진 상대는 흐리게.
-##  - 공격 차례인 상대가 화면 밖(옆, 뒤)에 있으면 화면 가장자리에 붉은 화살표로 어디서 오는지 알려 준다.
-##    휘두르려고 준비하면 화살표가 빠르게 깜빡인다.
+##    공격 중인 상대는 붉은 테두리와 '공격', 쓰러진 상대는 흐리게.
+##  - 화면 밖(옆, 뒤)에 있는 상대는 화면 가장자리에 작은 화살표로 어디 있는지 알려 준다.
+##    휘두르려고 준비하면 화살표가 크고 붉어지며 빠르게 깜빡인다.
 
 const CARD := Vector2(176, 40)
 const GAP := 10.0
@@ -41,18 +41,17 @@ func _draw() -> void:
 		if not is_instance_valid(d):
 			continue
 		_draw_card(Rect2(Vector2(x0 + i * (CARD.x + GAP), TOP), CARD), d)
-	if squad == null or camera == null or not is_instance_valid(camera):
+	if squad == null or camera == null or not is_instance_valid(camera) or squad.alive().size() <= 1:
 		return
-	var h := squad.holder
-	if h != null and is_instance_valid(h) and not h.dead and squad.alive().size() > 1:
-		_draw_arrow(h)
+	for d in squad.alive():
+		_draw_arrow(d)
 
 
 func _draw_card(r: Rect2, d: Duelist) -> void:
-	var holder := squad != null and squad.holder == d and not d.dead
+	var hot := squad != null and not d.dead and SquadDirector.attacking(d)
 	var a := 0.35 if d.dead else 1.0
 	draw_rect(r, Color(0.06, 0.08, 0.14, 0.62 * a))
-	if holder:
+	if hot:
 		var pulse := 0.75 + 0.25 * sin(_t * 8.0)
 		draw_rect(r.grow(1.5), Color(1.0, 0.38, 0.28, pulse), false, 2.5)
 	elif d == focus and not d.dead:
@@ -62,10 +61,10 @@ func _draw_card(r: Rect2, d: Duelist) -> void:
 	var label := Weapons.display_name(d.weapon)
 	if d.dead:
 		label += "  ·  쓰러짐"
-	elif holder:
+	elif hot:
 		label += "  ·  공격"
 	draw_string(_font, r.position + Vector2(26, 19), label, HORIZONTAL_ALIGNMENT_LEFT, CARD.x - 30, 14,
-			Color(1.0, 0.72, 0.62, a) if holder else Color(1, 1, 1, 0.9 * a))
+			Color(1.0, 0.72, 0.62, a) if hot else Color(1, 1, 1, 0.9 * a))
 	# 체력 막대
 	var bar := Rect2(r.position + Vector2(8, 27), Vector2(CARD.x - 16, 7))
 	draw_rect(bar, Color(1, 1, 1, 0.12 * a))
@@ -74,7 +73,7 @@ func _draw_card(r: Rect2, d: Duelist) -> void:
 		draw_rect(Rect2(bar.position, Vector2(bar.size.x * k, bar.size.y)), Color(UiStyle.FOE, a))
 
 
-## 공격 차례인 상대가 화면 밖이면 그쪽 가장자리에 화살표
+## 이 상대가 화면 밖이면 그쪽 가장자리에 화살표
 func _draw_arrow(d: Duelist) -> void:
 	var p := d.global_position + Vector3.UP * 1.2
 	var vp := size
@@ -96,10 +95,10 @@ func _draw_arrow(d: Duelist) -> void:
 	var rx := vp.x * 0.5 - margin
 	var ry := vp.y * 0.5 - margin
 	var at := c + Vector2(dir.x * rx, dir.y * ry)
-	var winding := d.state == "windup"
-	var blink := 0.6 + 0.4 * sin(_t * (18.0 if winding else 6.0))
-	var col := Color(1.0, 0.3 if winding else 0.42, 0.25, blink)
-	var s := 26.0 if winding else 20.0
+	var winding := SquadDirector.attacking(d)
+	var blink := 0.6 + 0.4 * sin(_t * 18.0) if winding else 0.45
+	var col := Color(1.0, 0.3, 0.25, blink) if winding else Color(1.0, 0.75, 0.6, blink)
+	var s := 28.0 if winding else 15.0
 	var side := Vector2(-dir.y, dir.x)
 	var tip := at + dir * s
 	draw_colored_polygon(PackedVector2Array([tip, at - dir * s * 0.4 + side * s * 0.8, at - dir * s * 0.4 - side * s * 0.8]), col)

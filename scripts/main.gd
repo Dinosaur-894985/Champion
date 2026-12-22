@@ -53,7 +53,7 @@ var mode := "practice"
 var arena: Arena
 var player: Player
 var duelist: Duelist
-## 대결 상대 모두 (1대1 이면 duelist 하나). 1대2·1대3 이면 squad 가 공격 차례를 나눈다
+## 대결 상대 모두 (1대1 이면 duelist 하나). 1대2·1대3 이면 squad 가 협공을 맞춘다
 var duelists: Array = []
 var squad: SquadDirector
 var tutorial: Tutorial
@@ -417,7 +417,7 @@ func _update_focus(force := false) -> void:
 		duelist = best
 		hud.set_focus(best)
 	# 방향 표시(조준점 둘레)는 지금 공격해 오는 상대의 공격·막기를 보여 준다
-	var threat: Duelist = squad.holder if squad else _team_threat(live)
+	var threat: Duelist = squad.threat if squad else _team_threat(live)
 	hud.set_dir_source(threat if threat != null else best)
 
 
