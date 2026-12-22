@@ -5,13 +5,15 @@ extends SceneTree
 ##  3) 손님이 훔친다 → 방장이 쓴 자리 바꾸기가 나가고 다시 맞바뀐다
 ##  4) 방장이 피하는 중이면 안 바뀐다
 ##  5) (2대2) 방장 컴퓨터의 AI 가 손님과 자리를 바꾼다. 셋째 사람은 지켜보기만 한다
-## 실행 인자: mode=duel|team n=0(방장)|1|2 port=번호
+## 실행 인자: mode=duel|team n=0(방장)|1|2 port=번호 clock=파일
 
 var _mode := "duel"
 var _n := 0
 var _port := 24890
 var _fail := []
 var _t := -1.0
+var _zero := 0.0
+var _clock := "/tmp/champion_net_skill_clock.txt"
 var _did := {}
 var _v := {}
 var _start_ms := 0
@@ -27,6 +29,7 @@ func _initialize() -> void:
 			"mode": _mode = kv[1]
 			"n": _n = int(kv[1])
 			"port": _port = int(kv[1])
+			"clock": _clock = kv[1]
 	seed(40 + _n)
 	Game.record_results = false
 	var b := CharacterBuild.preset("검객")
@@ -52,7 +55,7 @@ func _initialize() -> void:
 	_start_ms = Time.get_ticks_msec()
 
 
-func _process(delta: float) -> bool:
+func _process(_delta: float) -> bool:
 	if Engine.get_process_frames() == 2 and current_scene == null:
 		change_scene_to_file("res://scenes/main.tscn")
 	var now := Time.get_ticks_msec()
@@ -70,10 +73,16 @@ func _process(delta: float) -> bool:
 	var link: Object = g.team_match if _mode == "team" else g.net_match
 	if link == null or not link.started or not g.player.controls_enabled:
 		return false
-	if _t < 0.0:
-		_t = 0.0
-		g.arena.director.running = false
-	_t += delta
+	g.arena.director.running = false
+	# 모두 같은 시계로 움직인다: 방장이 시작 시각을 파일에 적는다 (컴퓨터가 바쁘면 저마다 다르게 늦어지므로)
+	if _zero == 0.0:
+		if _n == 0:
+			_zero = Time.get_unix_time_from_system() + 2.0
+			FileAccess.open(_clock, FileAccess.WRITE).store_string(str(_zero))
+		elif FileAccess.file_exists(_clock):
+			_zero = float(FileAccess.get_file_as_string(_clock))
+		return false
+	_t = Time.get_unix_time_from_system() - _zero
 	return _play(g)
 
 

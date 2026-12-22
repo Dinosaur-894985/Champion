@@ -6,7 +6,7 @@ OUT=$(mktemp -d)
 FILTER='Parameter "(m|material)" is null|mesh_get_surface_count|material_get_instance_shader_parameters'
 FAIL=0
 one() {
-  XDG_DATA_HOME="$OUT/$1$2" $GODOT --headless -s res://tests/net_skill_test.gd -- mode=$1 n=$2 port=$3 2>&1 | grep -vE "$FILTER" > "$OUT/$1$2.log"
+  XDG_DATA_HOME="$OUT/$1$2" $GODOT --headless -s res://tests/net_skill_test.gd -- mode=$1 n=$2 port=$3 clock="$OUT/$1.clock" 2>&1 | grep -vE "$FILTER" > "$OUT/$1$2.log"
 }
 for m in duel:1 team:2; do
   mode=${m%:*}
