@@ -8,7 +8,7 @@ extends RefCounted
 ## 주인(owner)에게 필요한 것: stamina 변수, spend_stamina(양) 함수, velocity (CharacterBody3D)
 
 signal used(skill: String)
-signal ended(skill: String)     # 질주 모드가 꺼졌다, 표식이 쓰였다 (온라인 상대 화면에 알린다)
+signal ended(skill: String)     # 질주 모드가 꺼졌다, 표식이 쓰였다, 세운 벽이 부서졌다 (온라인 상대 화면에 알린다)
 
 var build: CharacterBuild
 var _owner: Object
@@ -26,6 +26,11 @@ var slow_kind := ""             # "time" 이면 시간 감속 (파란 빛)
 var _hist: Array = []           # 되감기: [[나이, 위치, 체력, 몸 방향], ...] 오래된 것이 앞
 var _hist_step := 0.0
 const HIST_EVERY := 0.05
+
+var last_used := ""             # 마지막에 쓴 스킬 (상대가 훔쳐 쓴다)
+var loan := ""                  # 스킬 훔치기로 지금 한 번 빌려 쓸 수 있는 스킬
+var loan_first := false         # 같은 스킬을 나도 가졌을 때 빌린 것을 먼저 쓴다 (플레이어가 훔치기 키를 눌렀다)
+var _loan_sprint_t := 0.0       # 훔친 질주 모드는 이만큼만 (끌 키가 없으니 저절로 꺼진다)
 
 
 func _init(owner: Object, b: CharacterBuild) -> void:
@@ -49,12 +54,31 @@ func tick(delta: float) -> void:
 	if slow_t <= 0.0:
 		slow_amt = 0.0
 		slow_kind = ""
-	if has("rewind"):
+	if _loan_sprint_t > 0.0:
+		_loan_sprint_t -= delta
+		if _loan_sprint_t <= 0.0 and sprint_on:
+			sprint_on = false
+			ended.emit("sprint")
+	if build.has("rewind") or build.has("steal"):
 		_record(delta)
 
 
 func has(skill: String) -> bool:
-	return build.has(skill)
+	return build.has(skill) or (skill != "" and skill == loan)
+
+
+## 이 스킬을 쓰면 훔친 것으로 쓰나 (내 쿨타임이 아니라 훔치기의 쿨타임·기력이 든다)
+func _borrowed(skill: String) -> bool:
+	return skill != "" and skill == loan and build.has("steal") and (loan_first or not build.has(skill) or _cd[skill] > 0.0)
+
+
+## 상대가 나에게서 훔쳐 갈 스킬: 마지막에 쓴 것. 키로 쓰는 스킬이 아예 없으면 질풍 (훔치기가 헛되지 않게)
+func stealable() -> String:
+	if last_used != "":
+		return last_used
+	var act := build.active_skills()
+	act.erase("steal")
+	return "haste" if act.is_empty() else ""
 
 
 static func info(skill: String) -> Dictionary:
@@ -69,7 +93,8 @@ func can_use(skill: String) -> bool:
 		return true   # 켜져 있으면 언제든 끌 수 있다
 	if skill == "rewind" and _hist.is_empty():
 		return false
-	return _cd[skill] <= 0.0 and float(_owner.stamina) >= float(info(skill).stamina)
+	var from := "steal" if _borrowed(skill) else skill
+	return _cd[from] <= 0.0 and float(_owner.stamina) >= float(info(from).stamina)
 
 
 ## 쓸 수 있으면 기력과 쿨타임을 쓰고 true. 실제 효과는 부른 쪽이 낸다.
@@ -77,9 +102,15 @@ func use(skill: String) -> bool:
 	if not can_use(skill):
 		return false
 	var d := info(skill)
-	if float(d.stamina) > 0.0:
-		_owner.spend_stamina(float(d.stamina))
-	_cd[skill] = float(d.cooldown)
+	var from := "steal" if _borrowed(skill) else skill
+	if float(info(from).stamina) > 0.0:
+		_owner.spend_stamina(float(info(from).stamina))
+	_cd[from] = float(info(from).cooldown)
+	if from == "steal":
+		loan = ""
+		used.emit("steal")
+	if skill != "steal":
+		last_used = skill
 	match skill:
 		"haste":
 			_haste_t = float(d.duration)
@@ -89,7 +120,11 @@ func use(skill: String) -> bool:
 			barrier_t = float(d.duration)
 		"sprint":
 			sprint_on = true
-			_cd[skill] = 0.0   # 끌 때 쿨타임이 생긴다
+			if from == "steal":
+				_loan_sprint_t = float(info("steal").sprint_time)
+			else:
+				_loan_sprint_t = 0.0
+				_cd[skill] = 0.0   # 끌 때 쿨타임이 생긴다
 	used.emit(skill)
 	return true
 

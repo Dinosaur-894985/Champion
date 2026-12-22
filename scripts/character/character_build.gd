@@ -90,9 +90,25 @@ const SKILLS := {
 		"hit_mult": 1.5, "hit_slow": 0.5, "hit_time": 1.5,
 		"desc": "켜고 끄는 스킬. 켜면 이동 40%·공격 빨라지고 막기(튕겨내기)도 빨라짐. 피해는 그대로. 끄면 1초 느려지고, 켠 채 맞으면 1.5배 피해에 크게 느려진다",
 	},
+	# ---- 2026-12-22 새 스킬 3종 (SkillSwap, SkillWall, SkillKit 의 loan) ----
+	"swap": {
+		"name": "자리 바꾸기", "cost": 3, "active": true, "cooldown": 12.0, "stamina": 16.0,
+		"range": 16.0,
+		"desc": "바라본 상대와 내 위치를 순간 맞바꾼다. 상대가 하던 공격은 끊긴다. 낭떠러지나 무너지는 바닥 앞에서 노려 보자. 상대가 대시로 피하거나 사이에 벽이 있으면 안 된다",
+	},
+	"barricade": {
+		"name": "벽 세우기", "cost": 2, "active": true, "cooldown": 11.0, "stamina": 14.0,
+		"duration": 6.0, "hp": 65,
+		"desc": "앞에 6초 동안 돌벽을 세운다. 화살과 총알을 막고, 밟고 올라설 수 있다. 발밑을 보고 쓰면 돌기둥이 나를 태우고 솟는다. 여러 번 맞으면 무너진다",
+	},
+	"steal": {
+		"name": "스킬 훔치기", "cost": 2, "active": true, "cooldown": 10.0, "stamina": 12.0,
+		"range": 30.0, "sprint_time": 4.0,
+		"desc": "상대가 마지막에 쓴 스킬을 그대로 한 번 따라 쓴다 (칸에 무엇인지 보인다). 키로 쓰는 스킬이 없는 상대에게는 질풍을 쓴다",
+	},
 }
 const SKILL_ORDER := ["wall", "double_jump", "blink", "grapple", "haste", "iron_guard",
-		"decoy", "time_slow", "reflect", "rewind", "mark", "sprint"]
+		"decoy", "time_slow", "reflect", "rewind", "mark", "sprint", "swap", "barricade", "steal"]
 
 ## 미리 만들어 둔 캐릭터 (AI '지정' 모드, 랜덤의 참고)
 const PRESETS := {

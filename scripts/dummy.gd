@@ -162,6 +162,33 @@ func take_grab(info: Dictionary, attacker: Node3D) -> String:
 	return "thrown"
 
 
+## 자리 바꾸기: 허수아비도 옮겨졌다가, 조금 뒤 제자리로 돌아간다
+var _home := Vector3.INF
+var _home_t := 0.0
+
+
+func can_be_swapped() -> bool:
+	return not down
+
+
+func swap_to(pos: Vector3, _other: Node3D) -> void:
+	if _home == Vector3.INF:
+		_home = global_position
+	var q := PhysicsRayQueryParameters3D.create(pos + Vector3.UP * 0.5, pos + Vector3.DOWN * 30.0, 1)
+	var hit := get_world_3d().direct_space_state.intersect_ray(q)
+	global_position = pos if hit.is_empty() else hit.position
+	_home_t = 4.0
+
+
+func _go_home(delta: float) -> void:
+	_home_t -= delta
+	if _home_t <= 0.0:
+		Fx.sparks(get_parent(), global_position + Vector3.UP, Vector3.UP, 16, SkillSwap.COLOR)
+		global_position = _home
+		Fx.sparks(get_parent(), global_position + Vector3.UP, Vector3.UP, 16, SkillSwap.COLOR2)
+		_home = Vector3.INF
+
+
 func _fall(local_dir: Vector3) -> void:
 	down = true
 	knocked_down.emit()
@@ -185,6 +212,8 @@ func _fall(local_dir: Vector3) -> void:
 func _process(delta: float) -> void:
 	skills.tick(delta)
 	_skill_visuals(delta)
+	if _home != Vector3.INF:
+		_go_home(delta)
 	# 시간 감속에 걸리면 흔들림도 느려진다
 	delta *= skills.time_mult()
 	# 스프링처럼 흔들리다가 제자리로 돌아온다.
