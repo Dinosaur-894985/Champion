@@ -65,6 +65,7 @@ var hud: CanvasLayer
 var hits := 0
 var knockdowns := 0
 var round_over := false
+var fighting := false           # "싸워라!"가 나왔다 (온라인: 숫자 세는 동안엔 못 움직이게)
 ## 이번 판 기록 (결과 화면에 보여 준다)
 var stats := {"dealt": 0, "taken": 0, "hits": 0, "perfect": 0, "dodged": 0, "combo": 0, "specials": 0}
 var round_time := 0.0
@@ -86,6 +87,7 @@ static var _pending_checked := false
 
 func _ready() -> void:
 	Net.link().disconnected.connect(_on_net_failed)
+	Net.link().team_changed.connect(_on_team_changed)
 	Net.link().match_found.connect(_on_match_found)
 	Engine.time_scale = 1.0
 	_setup_inputs()
@@ -144,6 +146,10 @@ func _ready() -> void:
 	if first_launch:
 		hud.show_menu("start")
 		_settle_rank_pending()
+		if Net.link().team and not Net.online:
+			# 2대2 대기방에 있는 채로 다시 불러왔다 (캐릭터를 바꿨거나 경기가 끝났다)
+			Net.link().team.change_build(player.build)
+			reopen_menu = "team_lobby"
 		if reopen_menu != "":
 			hud.show_menu(reopen_menu)
 			reopen_menu = ""
@@ -259,7 +265,10 @@ func _setup_tutorial() -> void:
 
 func _setup_duel() -> void:
 	if Net.online:
-		_setup_online()
+		if Net.link().team:
+			_setup_team()
+		else:
+			_setup_online()
 		return
 	player.position = arena.place(Vector3(0, 0.1, 6.0))
 	player.rotation.y = arena.yaw(0.0)
@@ -345,6 +354,11 @@ func _setup_duel() -> void:
 					hud.set_enemy_stamina(v, m))
 			d.died.connect(_on_squad_down.bind(d))
 	player.died.connect(_on_round_end.bind(false))
+	_count_stats()
+
+
+## 결과 화면에 쓸 내 기록 (받은 피해, 완벽 막기, 피하기, 연속 베기)
+func _count_stats() -> void:
 	var seen := [player.hp]
 	player.hp_changed.connect(func(v: int, _m: int):
 		if v < seen[0]:
@@ -383,10 +397,10 @@ func _on_squad_down(d: Duelist) -> void:
 
 ## 1대2·1대3: 화면 위 큰 체력 막대와 자동 조준이 따라갈 상대 = 조준점 가까이 있는 살아 있는 상대
 func _update_focus(force := false) -> void:
-	var live := squad.alive()
+	var live := _foes_alive()
 	if live.is_empty():
 		return
-	var cam := player.camera
+	var cam := _spec_cam if _spec_cam else player.camera
 	var fwd := -cam.global_transform.basis.z
 	var best: Duelist = null
 	var best_s := -INF
@@ -403,7 +417,24 @@ func _update_focus(force := false) -> void:
 		duelist = best
 		hud.set_focus(best)
 	# 방향 표시(조준점 둘레)는 지금 공격해 오는 상대의 공격·막기를 보여 준다
-	hud.set_dir_source(squad.threat if squad.threat != null else best)
+	var threat: Duelist = squad.threat if squad else _team_threat(live)
+	hud.set_dir_source(threat if threat != null else best)
+
+
+func _foes_alive() -> Array:
+	if squad:
+		return squad.alive()
+	return duelists.filter(func(d): return is_instance_valid(d) and not d.dead)
+
+
+## 2대2: 지금 나를 노리고 휘두르려는 상대 (여럿이면 가까운 쪽)
+func _team_threat(live: Array) -> Duelist:
+	var out: Duelist = null
+	for d in live:
+		if d.target == player and d.state in ["windup", "strike"] and (out == null
+				or d.global_position.distance_to(player.global_position) < out.global_position.distance_to(player.global_position)):
+			out = d
+	return out
 
 
 ## 온라인 대결: 상대는 AI 대신 상대 컴퓨터가 움직인다 (scripts/net). 방장은 앞쪽, 들어온 쪽은 뒤쪽에서 시작
@@ -432,22 +463,7 @@ func _setup_online() -> void:
 	puppet.combat_event.connect(hud.show_event)
 	_enemy_hp_seen = puppet.hp
 	puppet.hp_changed.connect(_on_enemy_hp)
-	var seen := [player.hp]
-	player.hp_changed.connect(func(v: int, _m: int):
-		if v < seen[0]:
-			stats.taken += seen[0] - v
-		seen[0] = v)
-	player.attack_received.connect(func(r: String):
-		if r in ["blocked", "parried"]:
-			stats.perfect += 1
-		elif r == "dodged":
-			stats.dodged += 1)
-	player.attack_started.connect(func(kind: String):
-		if kind == "special":
-			stats.specials += 1
-		else:
-			stats.combo = maxi(stats.combo, player._combo_step))
-	player.controls_enabled = false
+	_count_stats()
 	_ranked = net.ranked
 	_their_rating = net.remote_rating
 	if _ranked:
@@ -462,6 +478,161 @@ func _setup_online() -> void:
 var net_match: NetMatch
 
 
+# ---------------- 2대2 (scripts/net/team_match.gd) ----------------
+
+var team_match: TeamMatch
+var mate: Duelist               # 우리 편 (AI 또는 온라인 친구)
+var _spec_cam: Camera3D         # 내가 쓰러진 뒤 우리 편을 따라다니며 보는 카메라
+## 처음 자리: 팀마다 나란히 둘 (1팀이 앞쪽, 2팀이 뒤쪽에서 마주 본다)
+const TEAM_SPOTS := [Vector3(-2.0, 0.1, 6.0), Vector3(2.0, 0.1, 6.0), Vector3(2.0, 0.1, -6.0), Vector3(-2.0, 0.1, -6.0)]
+
+
+## 2대2 온라인: 자리마다 몸을 세운다. 내 자리는 Player, AI 는 방장 컴퓨터에서만 진짜 Duelist, 나머지는 받은 대로 움직이는 몸
+func _setup_team() -> void:
+	var team := Net.link().team
+	hud.set_mode("duel")
+	var bodies: Array = [null, null, null, null]
+	player.seat = team.my_seat
+	player.team = TeamNet.team_of(team.my_seat) + 1
+	var used_colors := [player.build.color]
+	var foes := []
+	for seat in TeamNet.SEATS:
+		var spot: Vector3 = arena.place(TEAM_SPOTS[seat])
+		var yaw := arena.yaw(0.0 if TeamNet.team_of(seat) == 0 else PI)
+		if seat == team.my_seat:
+			player.position = spot
+			player.rotation.y = yaw
+			bodies[seat] = player
+			continue
+		var d: Duelist
+		if team.owns(seat):
+			d = Duelist.new()
+			var diff := str(Net.link().settings.get("diff", "normal"))
+			d.difficulty = diff if Duelist.DIFFICULTY.has(diff) else "normal"
+		else:
+			d = NetDuelist.new()
+		var b := Net.build_from_dict(team.seats[seat].build)
+		var guard := 0
+		while used_colors.has(b.color) and guard < CharacterBuild.COLORS.size():
+			b.color = (b.color + 3) % CharacterBuild.COLORS.size()   # 네 명의 옷 색이 서로 다르게
+			guard += 1
+		used_colors.append(b.color)
+		d.build = b
+		d.seat = seat
+		d.team = TeamNet.team_of(seat) + 1
+		d.set_meta("title", team.title(seat))
+		d.position = spot
+		d.rotation.y = yaw
+		d.arena = arena
+		add_child(d)
+		bodies[seat] = d
+		if d.team == player.team:
+			mate = d
+		else:
+			foes.append(d)
+	# 처음엔 마주 선 상대를 노린다
+	for seat in TeamNet.SEATS:
+		if bodies[seat] is Duelist:
+			bodies[seat].target = bodies[3 - seat]
+	foes.reverse()   # 카드 왼쪽·오른쪽이 처음 서 있는 자리와 같게
+	duelists = foes
+	duelist = bodies[3 - team.my_seat]
+	player.opponent = duelist
+	hud.set_opponent(duelist)
+	hud.set_match(match_wins, wins_needed(), match_round)
+	hud.set_team(foes, mate)
+	hud.set_focus(duelist)
+	for d in foes:
+		d.hp_changed.connect(func(v: int, m: int):
+			if hud.focus == d:
+				hud.set_enemy_hp(v, m))
+		d.stamina_changed.connect(func(v: float, m: float):
+			if hud.focus == d:
+				hud.set_enemy_stamina(v, m))
+		# 방장: AI 가 다른 사람과 싸우며 내는 알림("막았다!")은 내 화면에 띄우지 않는다
+		d.combat_event.connect(func(text: String, color: Color):
+			if d is NetDuelist or d.target == player:
+				hud.show_event(text, color))
+		d.died.connect(_on_team_foe_down.bind(d))
+		if not d is NetDuelist:
+			# 내가 방장 컴퓨터의 AI 에게 준 피해 (온라인 상대에게 준 것은 TeamMatch 가 센다)
+			var hp_seen := [d.hp]
+			d.hp_changed.connect(func(v: int, _m: int):
+				if v < hp_seen[0] and d.last_hit_by == player:
+					stats.dealt += hp_seen[0] - v
+					stats.hits += 1
+				hp_seen[0] = v)
+	mate.died.connect(func():
+		if not round_over and not player.dead:
+			hud.show_event("%s 쓰러졌어요! 혼자 남았어요" % mate.get_meta("title"), Color(1.0, 0.6, 0.45)))
+	_count_stats()
+	team_match = TeamMatch.new()
+	team_match.name = "TeamMatch"
+	team_match.setup(self, player, bodies)
+	add_child(team_match)
+
+
+func _on_team_foe_down(d: Duelist) -> void:
+	if round_over:
+		return
+	if _foes_alive().is_empty():
+		duelist = d   # 끝내기 연출은 마지막에 쓰러진 상대를 비춘다
+		return
+	hud.show_big("한 명 남음", Color(1.0, 0.85, 0.4), 0.6)
+	Audio.ui("fight")
+	_update_focus(true)
+
+
+## 내가 쓰러졌다 (우리 편이 아직 싸우면 라운드는 이어진다): 우리 편을 따라다니며 본다
+func on_team_down() -> void:
+	player.controls_enabled = false
+	player.collision_layer = 0
+	if mate.dead:
+		return
+	hud.show_big("쓰러졌어요", Color(1.0, 0.5, 0.4), 0.8)
+	hud.show_big_sub("%s 아직 싸우고 있어요" % mate.get_meta("title"), Color(1, 1, 1, 0.95), 1.4)
+	await get_tree().create_timer(1.3, false).timeout
+	if round_over or not Net.online or not is_instance_valid(mate):
+		return
+	_hide_first_person()
+	_spec_cam = Camera3D.new()
+	_spec_cam.fov = player.camera.fov
+	add_child(_spec_cam)
+	_spec_cam.global_transform = player.camera.global_transform
+	_spec_cam.current = true
+	hud.set_spectating(str(mate.get_meta("title")))
+
+
+## 우리 편 뒤 위쪽에서, 우리 편이 노리는 상대 쪽을 본다
+func _spectate_update(delta: float) -> void:
+	if not is_instance_valid(mate):
+		return
+	var head := mate.global_position + Vector3.UP * 1.7
+	var fwd := -mate.global_transform.basis.z
+	if mate.target and is_instance_valid(mate.target) and not mate.target.dead:
+		fwd = mate.target.global_position - mate.global_position
+	fwd.y = 0.0
+	fwd = fwd.normalized() if fwd.length() > 0.3 else -_spec_cam.global_transform.basis.z
+	var want := head - fwd * 3.6 + Vector3.UP * 1.0
+	var hit := get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(head, want, 1))
+	if not hit.is_empty():
+		want = head.lerp(hit.position, 0.85)
+	var k := 1.0 - exp(-delta * 5.0)
+	_spec_cam.global_position = _spec_cam.global_position.lerp(want, k)
+	var look := head + fwd * 2.0 - Vector3.UP * 0.4
+	if _spec_cam.global_position.distance_to(look) > 0.2:
+		var to := _spec_cam.global_transform.looking_at(look).basis.get_rotation_quaternion()
+		_spec_cam.global_basis = Basis(_spec_cam.global_basis.get_rotation_quaternion().slerp(to, k))
+
+
+## 1인칭 무기·팔·손은 눈앞에만 붙어 있는 것이라 다른 카메라에 비치지 않게 숨긴다
+func _hide_first_person() -> void:
+	player._weapon_root.visible = false
+	for c in player.camera.get_children():
+		if c is Node3D:
+			c.visible = false
+
+
 ## 온라인: 둘 다 준비되면 NetMatch 가 부른다
 func start_online_round() -> void:
 	hud.hide_menu()
@@ -470,6 +641,11 @@ func start_online_round() -> void:
 
 ## 온라인: 연결이 끊겼다 → 알리고 처음 화면으로
 func on_online_lost(reason: String) -> void:
+	if _restarting or not is_inside_tree():
+		# 마침 다음 장면을 불러오는 중이었다: AI 대결로 이어지지 않게 온라인 화면으로 (까닭은 거기에 나온다)
+		next_mode = ""
+		reopen_menu = "online"
+		return
 	hud.show_big("연결 끊김", Color(1.0, 0.5, 0.4), 1.2)
 	var sub := reason
 	if _ranked and not (round_over and _match_over):
@@ -483,8 +659,9 @@ func on_online_lost(reason: String) -> void:
 	hud.show_big_sub(sub, Color(1, 1, 1, 0.95), 1.6)
 	if player:
 		player.controls_enabled = false
-	if duelist:
-		duelist.active = false
+	for d in duelists + [duelist, mate]:
+		if is_instance_valid(d):
+			d.active = false
 	arena.director.running = false
 	await get_tree().create_timer(2.5, true, false, true).timeout
 	if is_inside_tree():
@@ -714,9 +891,12 @@ func _countdown() -> void:
 		await get_tree().create_timer(0.7, false).timeout
 	hud.fight()
 	Audio.ui("fight")
+	fighting = true
 	player.controls_enabled = true
 	for d in (duelists if not duelists.is_empty() else [duelist]):
 		d.active = true
+	if mate:
+		mate.active = true
 	if squad:
 		squad.running = true
 	arena.director.running = true
@@ -742,8 +922,10 @@ func _process(delta: float) -> void:
 	if mode == "duel" and not round_over and player and player.controls_enabled:
 		_music_t += delta
 		Audio.music_intensity(_music_target())
-	if squad and not round_over:
+	if (squad or team_match) and not round_over:
 		_update_focus()
+	if _spec_cam and _cine_cam == null:
+		_spectate_update(delta / maxf(Engine.time_scale, 0.01))
 	if _cine_t >= 0.0:
 		_cine_t += delta / maxf(Engine.time_scale, 0.01)   # 실제 흐른 시간
 		_cine_update()
@@ -769,7 +951,7 @@ func _on_round_end(player_won: bool) -> void:
 	round_over = true
 	arena.director.running = false
 	duelist.active = false
-	for d in duelists:
+	for d in duelists + [mate]:
 		if is_instance_valid(d):
 			d.active = false
 	if squad:
@@ -858,10 +1040,7 @@ func _start_pose() -> void:
 		_cine_cam.fov = player.camera.fov
 		add_child(_cine_cam)
 	_cine_cam.current = true
-	player._weapon_root.visible = false
-	for c in player.camera.get_children():
-		if c is Node3D:
-			c.visible = false   # 1인칭 팔·손도 숨긴다 (눈앞에만 붙어 있는 것이라 새 카메라에 비치면 어색함)
+	_hide_first_person()
 	var side := Vector3(-fwd.z, 0.0, fwd.x)
 	var chest := at + Vector3.UP * 1.1
 	var space := get_world_3d().direct_space_state
@@ -893,7 +1072,7 @@ func _pose_update() -> void:
 
 ## 이겼을 때: 1인칭 눈에서 빠져나와, 쓰러지는 상대를 옆에서 느리게 비춘다
 func _start_kill_cam() -> void:
-	var cam := player.camera
+	var cam := _spec_cam if _spec_cam else player.camera
 	_cine_cam = Camera3D.new()
 	_cine_cam.fov = cam.fov
 	add_child(_cine_cam)
@@ -973,20 +1152,23 @@ func _cine_update() -> void:
 
 
 func _on_menu_choice(choice: String) -> void:
+	if choice.begins_with("team_"):
+		_team_choice(choice)
+		return
 	if Net.online and not (choice in ["retry", "home", "resume", "settings", "back", "quit"]):
 		Net.link().close()   # 온라인 대결 말고 다른 것을 골랐다: 연결을 끊고 혼자 하기로
 	if choice.begins_with("map_"):
 		set_map_choice(choice.substr(4))
-		hud.show_menu("online" if hud.menu_kind() == "online" else "opponent")
+		_show_setup_menu()
 		return
 	if choice.begins_with("mix_"):
 		set_mix_choice(choice.substr(4))
-		hud.show_menu("online" if hud.menu_kind() == "online" else "opponent")
+		_show_setup_menu()
 		return
 	if choice.begins_with("wins_"):
 		# 경기 길이 바꾸기 (상대 고르기 화면, 친구와 대결 화면)
 		set_wins_needed(int(choice.substr(5)))
-		hud.show_menu("online" if hud.menu_kind() == "online" else "opponent")
+		_show_setup_menu()
 		return
 	if choice.begins_with("online"):
 		_online_choice(choice)
@@ -999,7 +1181,7 @@ func _on_menu_choice(choice: String) -> void:
 	if choice.begins_with("diff_"):
 		# 난이도 바꾸기 (상대 고르기 화면): 저장하고 화면을 새로 그린다
 		set_ai_difficulty(choice.substr(5))
-		hud.show_menu("opponent")
+		_show_setup_menu()
 		return
 	if choice.begins_with("slot_"):
 		# 내 캐릭터 고르기 (처음 화면, 상대 고르기 화면): 저장된 칸이면 그 캐릭터로 바꾸고,
@@ -1074,7 +1256,7 @@ func _on_menu_choice(choice: String) -> void:
 				reopen_menu = "online_search"
 				restart("")
 				return
-			if Net.online or Net.link().in_room():
+			if Net.online or Net.link().in_room() or Net.link().team:
 				Net.link().close()   # 온라인 대결을 그만두고 나간다
 				restart("")
 				return
@@ -1103,6 +1285,59 @@ func _on_menu_choice(choice: String) -> void:
 			restart(mode)
 		"quit":
 			get_tree().quit()
+
+
+## 맵·판 수·난이도를 바꾼 뒤: 고르던 화면을 새로 그린다. 2대2 대기방이면 친구들 화면에도 알린다
+func _show_setup_menu() -> void:
+	var kind: String = hud.menu_kind()
+	if kind == "team_lobby":
+		Net.link().team.set_info(_team_info())
+		return
+	hud.show_menu("online" if kind == "online" else "opponent")
+
+
+func _team_info() -> Dictionary:
+	return {"map": get_map_choice(), "wins": wins_needed(), "mix": 1 if get_mix_choice() == "on" else 0, "diff": ai_difficulty()}
+
+
+## 2대2 대기방과 결과 화면의 버튼들
+func _team_choice(choice: String) -> void:
+	var net := Net.link()
+	if choice == "team_open":
+		if not NetRoom.supported():
+			hud.show_event("이 버전에는 온라인 연결 부품이 없어요", Color(1.0, 0.75, 0.45))
+			return
+		net.host_team_room(player.build, _team_info())
+		hud.show_menu("team_lobby")
+		return
+	if net.team == null:
+		return
+	if choice.begins_with("team_move:"):
+		net.team.change_team(int(choice.substr(10)))
+		return
+	match choice:
+		"team_start":
+			# 맵 '랜덤'은 여기서 하나로 정해 모두 같은 곳에서 싸운다
+			var info := _team_info()
+			if info.map == "random":
+				info.map = Arena.MAP_ORDER.pick_random()
+			info.mix = randi_range(1, 999999) if info.mix != 0 else 0
+			net.team.start_match(info)
+		"team_again":
+			net.team.again(randi_range(1, 999999))
+		"team_lobby":
+			net.team.to_lobby()
+		"team_leave":
+			net.close()
+			hud.show_menu("online")
+
+
+## 2대2 대기방: 사람이 들어오거나 자리·설정이 바뀌었다. 코드로 막 들어온 참이면 대기방을 연다
+func _on_team_changed() -> void:
+	if hud == null or not is_inside_tree() or Net.online or Net.link().team == null:
+		return
+	if hud.menu_kind() in ["online", "online_wait", "team_lobby"]:
+		hud.show_menu("team_lobby")
 
 
 ## 친구와 대결 화면의 버튼들
@@ -1178,7 +1413,7 @@ func _settle_rank_pending() -> void:
 
 ## 방을 만들거나 찾다가 실패했다 (기다리는 화면이면 친구와 대결 화면으로 돌아가 까닭을 보여 준다)
 func _on_net_failed(_reason: String) -> void:
-	if hud and hud.menu_kind() in ["online_wait", "online_search"]:
+	if hud and hud.menu_kind() in ["online_wait", "online_search", "team_lobby"]:
 		hud.show_menu("online")
 
 
@@ -1186,6 +1421,8 @@ func _exit_tree() -> void:
 	var net := Net.link()
 	if net.disconnected.is_connected(_on_net_failed):
 		net.disconnected.disconnect(_on_net_failed)
+	if net.team_changed.is_connected(_on_team_changed):
+		net.team_changed.disconnect(_on_team_changed)
 
 
 var _restarting := false
@@ -1214,7 +1451,7 @@ func restart(new_mode: String) -> void:
 ## 경기장 소식(바닥 붕괴, 아이템)을 화면에 띄운다
 func _setup_arena_events() -> void:
 	if duelists.size() > 1:
-		arena.set_fighters([player] + duelists)
+		arena.set_fighters([player] + duelists + ([mate] if mate else []))
 	else:
 		arena.set_fighters([player, duelist] if duelist else [player])
 	if Net.online:

@@ -14,8 +14,8 @@ extends Duelist
 ## Player 가 이 몸을 때릴 때 직접 처리하지 않게 하는 표시
 var net_puppet := true
 
-## 메시지를 주고받는 대결 (NetMatch)
-var link: NetMatch
+## 메시지를 주고받는 대결 (1대1 NetMatch, 2대2 TeamMatch). send_hit·send_projectile_result·acts·judges·affected 를 가진다
+var link: Node
 
 ## 받은 상태
 var _snap_pos := Vector3.ZERO
@@ -155,6 +155,20 @@ func net_hit_fx(result: String, damage: int, dir: Vector3, big: bool) -> void:
 			combat_event.emit("상대가 피했다!", Color(1.0, 0.7, 0.4))
 
 
+## 다른 사람이 이 몸을 때렸다 (2대2): 체력이 준 것을 보고 살짝 움찔하는 모습만
+func net_hurt(damage: int) -> void:
+	rig.hit_kick(Vector3(0, 0, 1), 0.6 if damage < 25 else 1.2)
+	Fx.impact(get_parent(), global_position + Vector3(0, 1.3, 0), Vector3.UP, Color(0.75, 0.1, 0.08), 8)
+
+
+func is_hanging() -> bool:
+	return _snap_state == "hang"
+
+
+func is_sliding() -> bool:
+	return _snap_state == "slide"
+
+
 ## 라운드에서 졌다 (방장이 정한 결과)
 func net_die() -> void:
 	if dead:
@@ -269,8 +283,8 @@ func net_skill(skill: String, m: Dictionary) -> void:
 			Audio.play("decoy", self)
 		"time_slow":
 			var d: Dictionary = CharacterBuild.SKILLS.time_slow
-			if target and is_instance_valid(target):
-				target.skills.apply_slow(float(d.slow), float(d.duration), "time")
+			for b in link.affected(self, float(d.range)):
+				b.skills.apply_slow(float(d.slow), float(d.duration), "time")
 			_time_slow_fx()
 		"reflect":
 			skills.barrier_t = float(CharacterBuild.SKILLS.reflect.duration)
@@ -423,34 +437,35 @@ func net_ult(kind: String) -> void:
 
 ## 내가 이 몸을 때렸다: 상대 컴퓨터에 맞았는지 물어본다. 결과는 곧 돌아온다 ("pending").
 ## 수리검처럼 날아가는 것은 상대 화면에도 똑같이 날아가 거기서 정해지니 여기서는 그냥 지나간다.
-func take_hit(info: Dictionary, dir: Vector3, attacker: Node3D = null) -> String:
-	if dead or link == null:
+func take_hit(info: Dictionary, _from: Vector3, attacker: Node3D = null) -> String:
+	# 다른 컴퓨터가 움직이는 몸의 공격은 그 컴퓨터가 물어본다 (2대2: 남의 싸움을 두 번 세지 않게)
+	if dead or link == null or is_ally(attacker) or not link.acts(attacker):
 		return "none"
 	var w := str(attacker.get("weapon")) if attacker and attacker.get("weapon") != null else "sword"
 	var mv := str(info.get("move", ""))
 	if info.get("reflected", false):
-		link.send_hit("hit", info, dir)   # 내가 방벽으로 되돌려 보낸 것: 상대 컴퓨터가 판정한다
+		link.send_hit("hit", info, self, attacker)   # 내가 방벽으로 되돌려 보낸 것: 상대 컴퓨터가 판정한다
 		return "pending"
 	if info.get("projectile", false) and skills.barrier_up():
 		_barrier_flash = 1.0
 		return "blocked"   # 상대 방벽 (되돌아오는 것은 상대 컴퓨터가 정해서 보낸다)
 	if Weapons.move(w, mv).has("projectile") or (mv == "special" and str(Weapons.move(w, "special").get("effect", "")) in ["storm", "volley"]):
 		return "none"
-	link.send_hit("hit", info, dir)
+	link.send_hit("hit", info, self, attacker)
 	return "pending"
 
 
-func take_grab(info: Dictionary, _attacker: Node3D) -> String:
-	if dead or link == null:
+func take_grab(info: Dictionary, attacker: Node3D) -> String:
+	if dead or link == null or is_ally(attacker) or not link.acts(attacker):
 		return "none"
-	link.send_hit("grab", info, Vector3.ZERO)
+	link.send_hit("grab", info, self, attacker)
 	return "pending"
 
 
 ## 이 몸이 던진 수리검(상대가 던진 것을 내 화면에 그린 것)이 내 캐릭터에 닿은 결과를 상대에게 알려 준다
 func on_projectile_result(result: String, info: Dictionary, body: Node3D) -> void:
-	if link and body == target:
-		link.send_projectile_result(result, info)
+	if link and link.judges(body):
+		link.send_projectile_result(result, info, self, body)
 
 
 func apply_knockback(_vec: Vector3) -> void:

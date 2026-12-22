@@ -1,5 +1,5 @@
 class_name Duelist
-extends CharacterBody3D
+extends Fighter
 ## AI 상대 (결투사). 다가와서 베고(연속 베기, 내려찍기, 차지 베기), 막고, 옆으로 피하고,
 ## 피한 직후 반격하고, 맞으면 움찔하거나 크게 휘청인다.
 ## 공격하기 전에는 칼이 빛나고 경고음이 나서 보고 막거나 피할 수 있다.
@@ -15,6 +15,8 @@ signal hp_changed(value: int, max_value: int)
 signal combat_event(text: String, color: Color)
 signal died
 signal stamina_changed(value: float, max_value: float)
+signal attack_began(move: String, wind: float)   # 공격 준비를 시작했다 / 도중에 방향을 바꿨다 (wind: 남은 준비 시간)
+signal ult_event(kind: String)                   # 필살기 도중의 일: "orbit_fire" 돌던 수리검을 날렸다
 
 const MAX_HP := 100
 const MOVE_SPEED := 3.9
@@ -96,8 +98,6 @@ var spar_home := Vector3.ZERO
 var spar_radius := 7.0
 var spar_attacks := false
 var _spar_goal := Vector3.ZERO
-## 막기 방향 (AttackDir). 상대 공격과 방향이 같아야 막힌다.
-var guard_dir := AttackDir.SIDE
 ## 상대 버릇 기억
 var mind := MindReader.new()
 var stats := {}   # 점검용 기록: 받은 공격 결과, 한 행동 횟수
@@ -107,28 +107,21 @@ var traits := {"wall_climb": true}
 var arena: Arena                # 길찾기 (없으면 곧장 다가간다)
 var squad: SquadDirector = null # 1대2·1대3: 협공을 맞춰 주는 곳 (없으면 혼자 싸운다)
 var _press_t := 0.0             # 협공: 동료가 틈을 만들어 몰아치는 중 (남은 시간)
-## 이 AI 의 캐릭터 (능력치, 특수 스킬). 플레이어와 같은 규칙. 씬에 넣기 전에 정한다.
-var build: CharacterBuild
-var skills: SkillKit
-## 들고 있는 무기 (Weapons.WEAPONS). 빌드에서 정해진다.
-var weapon := "sword"
 ## 필살기 게이지. 다 차면 좋은 때를 골라 필살기를 쓴다.
 var gauge := 0.0
 var ammo := 0                     # 들고 있는 수리검 수 (던지는 무기만)
-var ammo_max := 0
 var _ammo_t := 0.0
 signal gauge_changed(value: float, max_value: float)
 
-var max_hp := MAX_HP
-var hp := MAX_HP
 var max_stamina := 100.0
 var stamina := 100.0
 var _regen_wait := 0.0
 var active := false
-var dead := false
-var target: Player
+var target: Fighter             # 지금 노리는 상대 (사람, 2대2 에서는 다른 AI 나 온라인 상대일 수도)
 
-var sm := StateMachine.new()
+var team_brain: TeamBrain       # 2대2 방장 컴퓨터의 AI: 누구를 노릴지 정해 주는 곳
+var last_hit_by: Node3D        # 마지막으로 나를 때린 쪽 (2대2: 누가 준 피해인지 셀 때)
+
 var state: String:
 	get: return sm.state
 var _state_t: float:
@@ -939,6 +932,8 @@ func _neutral_update(delta: float) -> void:
 		_move = side * _strafe_dir * STRAFE_SPEED * build.speed_mult() * skills.speed_mult() + _dir * keep
 	if squad:
 		_move += squad.separation(self)
+	elif team_brain:
+		_move += team_brain.separation(self)
 	_move = _edge_guard(_move)
 
 
@@ -1084,6 +1079,7 @@ func _windup_enter(_d: Dictionary) -> void:
 		_play("warn_grab")
 	else:
 		_play("warn_heavy" if data.warn == "heavy" else "warn_light")
+	attack_began.emit(_attack, _windup_len)
 
 
 ## 준비가 끊기면 (맞거나 피하거나) 활 시위를 놓는다
@@ -1168,6 +1164,7 @@ func _try_feint() -> bool:
 		_kick_pose(data, 0.5)
 		_play("feint")
 		_play("warn_light", -2.0)
+		attack_began.emit(_attack, _windup_len)
 		return true
 	# 멈추고 물러난다 (헛막기를 유도)
 	stats["feint_stop"] = stats.get("feint_stop", 0) + 1
@@ -1197,6 +1194,7 @@ func _try_late_read() -> bool:
 		_late_checked = true
 		_feint_checked = true
 		_windup_len = 0.26
+		attack_began.emit(_attack, _windup_len)
 		return true
 	var dir := AttackDir.SIDE
 	for i in 4:
@@ -1214,6 +1212,7 @@ func _try_late_read() -> bool:
 	rig.set_pose(data.body.windup, 3.0 / _windup_len, str(data.get("hand", "")))
 	_kick_pose(data, 0.5)
 	_play("feint")
+	attack_began.emit(_attack, _windup_len)
 	return true
 
 
@@ -1555,7 +1554,14 @@ func _try_hit(data: Dictionary) -> void:
 			info.guard = slam.guard
 			info.knockdown = true
 	info.merge(_strike_extra, true)
-	var result := target.receive_attack(info, self)
+	var result := target.hit_by(info, self)
+	_attack_answer(result, info)
+
+
+## 휘두른 칼의 결과에 따라 내 쪽 반응 (튕겨 나옴, 게이지). 온라인 상대("pending")는 결과가 온 뒤 net_result 가 부른다
+func _attack_answer(result: String, info: Dictionary) -> void:
+	if result == "pending":
+		return
 	if result in ["hit", "wrong_guard"] and _attack in ["slash1", "slash2"] and Weapons.fixed_combo(weapon):
 		_chain_landed += 1
 	if result in ["hit", "guard_broken", "wrong_guard"] and _attack != "special":
@@ -1581,7 +1587,33 @@ func _try_hit(data: Dictionary) -> void:
 			Fx.impact(get_parent(), target.global_position + Vector3(0, 1.3, 0), _dir + Vector3.UP * 0.3,
 					Color(0.75, 0.1, 0.08), 14)
 			# 맞는 순간 멈춤: 맞는 쪽도 '쿵' 느끼게 (때릴 때보다 조금 짧게)
-			Fx.hitstop(self, Weapons.hitstop_time(weapon, str(info.react) == "stagger" or _attack == "special") * 0.8)
+			_hitstop(str(info.react) == "stagger" or _attack == "special")
+
+
+## 맞는 순간 멈춤은 화면 전체가 멈추는 것이라, 이 컴퓨터의 사람이 맞았을 때만 (AI 끼리 싸울 땐 멈추지 않는다)
+func _hitstop(big: bool) -> void:
+	if target is Player:
+		Fx.hitstop(self, Weapons.hitstop_time(weapon, big) * 0.8)
+
+
+## 온라인 2대2: 내 공격이 다른 컴퓨터의 상대에게 어떻게 됐나 (TeamMatch 가 부른다)
+func net_result(kind: String, result: String, info: Dictionary, body: Node3D) -> void:
+	if dead or result == "none":
+		return
+	if kind == "grab":
+		_grab_answer(result)
+		return
+	match str(info.get("move", "")):
+		"special":
+			if str(_mv("special").effect) == "yank" and _attack == "special" and not _yank_done:
+				_yank_answer(result)
+			else:
+				_ult_landed(result, body, info)
+		"plunge":
+			if result == "dodged":
+				_dodged_by_target += 1
+		_:
+			_attack_answer(result, info)
 
 
 # ---------------- 잡기 ----------------
@@ -1598,6 +1630,10 @@ func _try_grab(data: Dictionary) -> void:
 	var info := {"damage": int(round(float(data.damage) * build.damage_mult() * _damage_scale)), "react": "thrown",
 			"throw": _throw_dir() * float(data.throw_speed) + Vector3.UP * float(data.throw_up)}
 	var result := target.take_grab(info, self)
+	_grab_answer(result)
+
+
+func _grab_answer(result: String) -> void:
 	stats["grab_" + result] = stats.get("grab_" + result, 0) + 1
 	match result:
 		"thrown":
@@ -1642,6 +1678,9 @@ func _throw_dir() -> Vector3:
 
 ## 상대가 나를 잡았을 때. 결과: "thrown", "beaten", "clash", "dodged", "blocked"
 func take_grab(info: Dictionary, attacker: Node3D) -> String:
+	if is_ally(attacker):
+		return "none"
+	last_hit_by = attacker
 	var r := _take_grab(info, attacker)
 	stats["got_grab_" + r] = stats.get("got_grab_" + r, 0) + 1
 	return r
@@ -1698,9 +1737,18 @@ func _wall_slam() -> void:
 
 # ---------------- 맞을 때 ----------------
 
+func hit_by(info: Dictionary, attacker: Node3D) -> String:
+	var dir := global_position - attacker.global_position
+	dir.y = 0
+	return take_hit(info, dir.normalized() if dir.length() > 0.01 else Vector3.FORWARD, attacker)
+
+
 ## 플레이어의 칼에 닿았을 때 불린다. info: {"damage", "react", "guard"}
 ## 결과: "hit", "blocked", "parried", "dodged"
 func take_hit(info: Dictionary, dir: Vector3, _attacker: Node3D = null) -> String:
+	if is_ally(_attacker):
+		return "none"   # 우리 편 공격은 그냥 지나간다
+	last_hit_by = _attacker
 	var r := ""
 	if state == "hang" and not dead:
 		r = _hit_while_hanging(info, dir)
@@ -2121,7 +2169,6 @@ func _iron_exit() -> void:
 ## 상대 분신을 꿰뚫어 볼 확률 (난이도마다)
 const SEE_THROUGH := {"easy": 0.0, "normal": 0.12, "hard": 0.3}
 
-var decoy: Decoy                   # 내가 남긴 분신
 var _barrier: MeshInstance3D
 var _barrier_flash := 0.0
 var _mark_fx: MeshInstance3D
@@ -2762,7 +2809,7 @@ func _plunge_impact() -> void:
 		var info := {"move": "plunge", "damage": int(round(dmg * build.damage_mult() * vkit.damage_mult() * _damage_scale)),
 				"react": data.react, "guard": data.guard, "dir": data.get("dir", "high"),
 				"pressure": build.guard_pressure(), "power": vkit.powered(), "knockdown": true}
-		var result := target.receive_attack(info, self)
+		var result := target.hit_by(info, self)
 		if result in ["hit", "guard_broken"]:
 			stats["plunge_hit"] = stats.get("plunge_hit", 0) + 1
 			Fx.impact(get_parent(), target.global_position + Vector3(0, 1.3, 0), Vector3.UP, Color(0.75, 0.1, 0.08), 18)
@@ -3234,7 +3281,7 @@ func _ult_landed(r: String, body: Node3D, info: Dictionary) -> void:
 		Fx.impact(get_parent(), body.global_position + Vector3(0, 1.2, 0), Vector3.UP, Color(0.75, 0.1, 0.08), 12)
 		UltKit.impact_fx(self, body, info, str(_ult_effect))
 		if str(info.get("react", "")) == "stagger":
-			Fx.hitstop(self, Weapons.hitstop_time(weapon, true) * 0.8)
+			_hitstop(true)
 
 
 var _ult_effect := ""   # 지금 쓰는 필살기 (맞았을 때 색)
@@ -3648,6 +3695,7 @@ func _ult_tick() -> void:
 	if is_instance_valid(_ult_orbit) and not _ult_orbit.fired and _ult_live() and target and active:
 		if _ult_orbit.age > 1.2 and _dist > 2.5 and _dist < 14.0 and _clear_line_to_target():
 			_ult_orbit.fire(target.global_position + Vector3.UP * 1.1)
+			ult_event.emit("orbit_fire")
 
 
 # ---------------- 자유로운 움직임: 달려들기, 미끄러지기, 뛰어 베기, 기둥 쓰러뜨리기 ----------------
@@ -3992,8 +4040,14 @@ func _yank_throw(data: Dictionary) -> void:
 	var info := {"move": "special", "damage": int(round(float(data.damage) * build.damage_mult() * _damage_scale)),
 			"react": "stagger", "guard": "unblockable", "dir": data.dir, "pull": float(data.pull),
 			"pressure": build.guard_pressure() * 2.0, "power": vkit.powered()}
-	var r := target.receive_attack(info, self)
+	var r := target.hit_by(info, self)
+	_yank_answer(r)
+
+
+func _yank_answer(r: String) -> void:
 	stats["res_" + r] = stats.get("res_" + r, 0) + 1
+	if r == "pending":
+		return   # 온라인 상대: 사슬에 걸렸는지 곧 알려 준다 (net_result)
 	if r in ["hit", "guard_broken", "wrong_guard"]:
 		_yank_hit = true
 		_yank_t = 0.0
@@ -4015,12 +4069,12 @@ func _yank_update(data: Dictionary) -> void:
 	var info := {"move": "special", "damage": int(round(float(data.slash_damage) * build.damage_mult() * vkit.damage_mult() * _damage_scale)),
 			"react": "stagger", "guard": "unblockable", "dir": "side", "push": float(data.push), "lift": float(data.lift),
 			"pressure": build.guard_pressure() * 2.0, "power": vkit.powered()}
-	var r := target.receive_attack(info, self)
+	var r := target.hit_by(info, self)
 	stats["res_" + r] = stats.get("res_" + r, 0) + 1
 	if r in ["hit", "guard_broken", "wrong_guard"]:
 		stats["yank"] = stats.get("yank", 0) + 1
 		Fx.impact(get_parent(), target.global_position + Vector3(0, 1.3, 0), _dir + Vector3.UP * 0.3, Color(0.75, 0.1, 0.08), 18)
-		Fx.hitstop(self, Weapons.hitstop_time(weapon, true) * 0.8)
+		_hitstop(true)
 
 
 ## 유도 화살 한 발: 하늘로 비스듬히 쏘아 올린다 (상대를 쫓아 휜다)

@@ -109,7 +109,7 @@ func _physics_process(_delta: float) -> void:
 
 func _process(_delta: float) -> void:
 	# 온라인에서는 메뉴를 열어도 게임이 멈추지 않는다. 대신 메뉴가 열려 있는 동안은 조종을 막는다.
-	if started and not game.round_over and is_instance_valid(player) and not player.dead:
+	if game.fighting and not game.round_over and is_instance_valid(player) and not player.dead:
 		player.controls_enabled = game.hud.menu_kind() == ""
 
 
@@ -144,13 +144,10 @@ func _send_skill(skill: String) -> void:
 
 
 ## 내 칼이 상대 몸에 닿았다 (NetDuelist.take_hit / take_grab 가 부른다)
-func send_hit(kind: String, info: Dictionary, _dir: Vector3) -> void:
+func send_hit(kind: String, info: Dictionary, _body: NetDuelist, _attacker: Node3D) -> void:
 	var id := _next_id
 	_next_id += 1
-	var clean := {}
-	for k in INFO_KEYS:
-		if info.has(k):
-			clean[k] = info[k]
+	var clean := clean_info(info)
 	var predicted: bool = kind == "hit" and looks_open(puppet) and not info.get("reflected", false)
 	_pending[id] = {"kind": kind, "info": clean, "predicted": predicted}
 	var at := puppet.global_position
@@ -159,6 +156,30 @@ func send_hit(kind: String, info: Dictionary, _dir: Vector3) -> void:
 		# 결과를 기다리지 않고 바로 맞는 순간 멈춤 (결과가 "맞음"으로 오면 다시 멈추지 않는다)
 		player._on_hit_landed(str(clean.get("react", "")) == "stagger" or str(clean.get("move", "")) in ["special", "plunge"])
 		player.hitstop_done = true
+
+
+## 보낼 공격 정보 (받는 쪽이 아는 칸만)
+static func clean_info(info: Dictionary) -> Dictionary:
+	var clean := {}
+	for k in INFO_KEYS:
+		if info.has(k):
+			clean[k] = info[k]
+	return clean
+
+
+## 이 컴퓨터가 움직이는 몸인가: 그 몸의 공격만 "맞았는지 봐 줘"를 보낸다 (1대1 은 늘 내 공격)
+func acts(_attacker) -> bool:
+	return true
+
+
+## 이 몸이 맞았는지 이 컴퓨터가 정하나 (1대1 은 내 캐릭터만)
+func judges(body: Node3D) -> bool:
+	return body == player
+
+
+## 상대가 쓴 스킬(시간 감속)이 걸리는, 이 컴퓨터가 움직이는 몸들
+func affected(by: NetDuelist, _reach: float) -> Array:
+	return [by.target] if by.target and is_instance_valid(by.target) else []
 
 
 ## 내 화면의 상대가 막거나 피하는 중이 아닌가 (그러면 맞았다고 미리 본다)
@@ -171,7 +192,7 @@ static func looks_open(d: NetDuelist) -> bool:
 
 
 ## 상대가 던진 수리검(내 화면에 그린 것)이 내 캐릭터에 닿은 결과
-func send_projectile_result(result: String, info: Dictionary) -> void:
+func send_projectile_result(result: String, info: Dictionary, _thrower: NetDuelist, _body: Node3D) -> void:
 	net.send({"t": "pres", "r": result, "m": str(info.get("move", "")), "hp": player.hp})
 
 
@@ -303,22 +324,26 @@ func _on_hit_result(m: Dictionary) -> void:
 		return
 	var p: Dictionary = _pending[id]
 	_pending.erase(id)
+	apply_result(player, puppet, p, m, _set_enemy_hp(int(m.get("hp", puppet.hp))))
+
+
+## 내 캐릭터(player)의 공격 p {kind, info} 가 body 에게 어떻게 됐나 (m: 맞은 쪽 컴퓨터의 답). 2대2 도 같이 쓴다
+static func apply_result(player: Player, body: NetDuelist, p: Dictionary, m: Dictionary, dmg: int) -> void:
 	var r := str(m.get("r", "none"))
-	var dmg := _set_enemy_hp(int(m.get("hp", puppet.hp)))
 	if not (r in ["hit", "guard_broken", "wrong_guard", "thrown"]):
 		player.hitstop_done = false   # 미리 멈췄는데 안 맞았다
 	if m.get("far", false) and not player.dead:
 		player.combat_event.emit("빗나감", Color(0.85, 0.85, 0.85))
 		if p.kind == "grab":
-			player._grab_result("none", puppet)
+			player._grab_result("none", body)
 		return
 	if r == "none" or player.dead:
 		return
 	if p.kind == "grab":
-		player._grab_result(r, puppet)
+		player._grab_result(r, body)
 		return
 	var info: Dictionary = p.info
-	var dir := puppet.global_position - player.global_position
+	var dir := body.global_position - player.global_position
 	dir.y = 0
 	dir = dir.normalized() if dir.length() > 0.01 else -player.global_transform.basis.z
 	var mv := str(info.get("move", ""))
@@ -329,11 +354,11 @@ func _on_hit_result(m: Dictionary) -> void:
 		if r in ["hit", "guard_broken", "wrong_guard"]:
 			player._on_hit_landed(true)
 		if mv == "special":
-			player.on_special_result(r, puppet)   # 낚아채기: 사슬이 걸렸으면 바로 벤다
+			player.on_special_result(r, body)   # 낚아채기: 사슬이 걸렸으면 바로 벤다
 	else:
 		player._hit_result(r, info, dir, player._blade_tip.global_position)
 	player.hitstop_done = false
-	puppet.net_hit_fx(r, dmg, dir, big)
+	body.net_hit_fx(r, dmg, dir, big)
 
 
 func _on_projectile_result(m: Dictionary) -> void:
