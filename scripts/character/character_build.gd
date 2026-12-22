@@ -125,8 +125,12 @@ const PRESETS := {
 	"망치꾼": {"weapon": "hammer", "stats": {"str": 6, "vit": 7, "agi": 3, "tec": 4, "end": 5}, "skills": ["iron_guard", "wall"]},
 	"총잡이": {"weapon": "pistol", "stats": {"str": 4, "vit": 4, "agi": 7, "tec": 7, "end": 4}, "skills": ["blink", "double_jump"]},
 	"마법사": {"weapon": "magic", "stats": {"str": 4, "vit": 5, "agi": 5, "tec": 6, "end": 5}, "skills": ["reflect", "time_slow"]},
+	"수호자": {"weapon": "shield", "stats": {"str": 5, "vit": 7, "agi": 4, "tec": 5, "end": 5}, "skills": ["wall", "double_jump"]},
+	"수확자": {"weapon": "scythe", "stats": {"str": 7, "vit": 6, "agi": 5, "tec": 4, "end": 4}, "skills": ["mark", "wall"]},
+	"무희": {"weapon": "fan", "stats": {"str": 5, "vit": 5, "agi": 7, "tec": 5, "end": 4}, "skills": ["double_jump", "wall"]},
 }
-const PRESET_ORDER := ["검객", "탱커", "암살자", "사냥꾼", "광전사", "봉술가", "수리검사", "격투가", "사슬꾼", "궁수", "망치꾼", "총잡이", "마법사"]
+const PRESET_ORDER := ["검객", "탱커", "암살자", "사냥꾼", "광전사", "봉술가", "수리검사", "격투가", "사슬꾼", "궁수", "망치꾼", "총잡이", "마법사",
+		"수호자", "수확자", "무희"]
 ## 정해진 상대의 겉모습 [색, 피부, 머리, 옷 한 벌, (부위 바꾸기)]
 ## 모두 우리만의 옷(하늘 근위대·질풍·노을 순례자·수정 기갑)을 바탕으로, 캐릭터마다 부위·장신구·가면을 섞어 다르게 한다.
 ## 가면은 예전 모습 그대로 둬서 누구인지 알아보기 쉽게 한다.
@@ -142,6 +146,9 @@ const PRESET_LOOKS := {
 	"사슬꾼": [4, 2, 0, "gale", {"head": "goggle", "arms": "mech"}],
 	"궁수": [5, 1, 1, "pilgrim", {"head": "visor", "torso": "guard", "back": "cape"}],
 	"망치꾼": [1, 3, 3, "mech"], "총잡이": [2, 1, 2, "gale"], "마법사": [6, 0, 1, "pilgrim"],
+	"수호자": [0, 2, 2, "guard", {"head": "helm", "legs": "mech"}],
+	"수확자": [4, 1, 3, "pilgrim", {"head": "hood", "arms": "gale", "back": "cape"}],
+	"무희": [6, 0, 0, "gale", {"head": "fox", "torso": "pilgrim", "back": "scarf"}],
 }
 ## 랜덤 상대가 한 벌로 맞춰 입는 옷 (우리만의 옷). 섞어 입는 부위는 모든 옷에서 고른다.
 const RANDOM_SETS := ["guard", "gale", "pilgrim", "mech"]

@@ -203,6 +203,58 @@ const STYLES := {
 		"stance": {"spread": 0.14, "stagger": 0.2, "crouch": 0.03, "bounce": 0.0},
 		"run": "back", "lean": 0.28, "amp": 1.1, "air_flip": 0.0,
 	},
+	# 방패와 한손검: 방패를 앞에 세우고 그 뒤에 칼을 감춘다. 무릎을 굽혀 단단히 버틴다
+	"shield": {
+		"fp_rest": [Vector3(26, 0, 22), Vector3(0.0, -0.01, 0.0)],
+		"fp_run": [Vector3(-10, 0, -14), Vector3(0.03, -0.03, 0.05)],
+		"fp_air": [Vector3(16, -6, 12), Vector3(0.0, 0.06, 0.02)],
+		"idle": [0.006, 1.4], "pump": 0.03, "alt": true,
+		"antic": 0.22, "follow": 0.2, "snap": "expo", "flourish": "flip", "land": 1.2,
+		"guard": [Vector3(48, -30, -8), Vector3(-62, 0, 0), -0.1, 0.12, 1.05],
+		"hold": {"hand": Vector3(0.26, 0.04, -0.16), "dir": Vector3(-0.2, 0.75, -0.62), "free_side": true, "twist": 0.2, "lean": 0.12},
+		"lhold": {"hand": Vector3(-0.16, 0.16, -0.4), "dir": Vector3(0.05, 1, 0.05), "side": Vector3(1, 0, 0)},
+		"left": [Vector3(55, 0, 10), 1.0],
+		# 방패 든 왼손 자리: 막기 셋, 돌진 준비/뻗기, 던지기 준비 (BodyRig._shield_arm)
+		"shield": {
+			"block": {"hand": Vector3(-0.02, 0.38, -0.44), "dir": Vector3(0.0, 1, 0.0), "side": Vector3(1, 0, 0)},
+			"block_high": {"hand": Vector3(-0.02, 0.54, -0.38), "dir": Vector3(0.0, 0.9, 0.35), "side": Vector3(1, 0, 0)},
+			"block_mid": {"hand": Vector3(-0.02, 0.2, -0.46), "dir": Vector3(0.0, 1, -0.12), "side": Vector3(1, 0, 0)},
+			"wind": {"hand": Vector3(-0.2, 0.18, -0.26), "dir": Vector3(0.1, 1, 0.0), "side": Vector3(1, 0, 0.2)},
+			"bash": {"hand": Vector3(-0.04, 0.26, -0.56), "dir": Vector3(0.0, 1, 0.08), "side": Vector3(1, 0, 0)},
+			"cover": {"hand": Vector3(-0.2, 0.14, -0.34), "dir": Vector3(0.1, 1, 0.0), "side": Vector3(1, 0, 0.15)},
+		},
+		"stance": {"spread": 0.2, "stagger": 0.24, "crouch": 0.12, "bounce": 0.0},
+		"run": "back", "lean": 0.3, "amp": 1.15, "air_flip": 0.0,
+	},
+	# 대낫: 날을 머리 위 옆으로 세우고 자루를 비스듬히 두 손으로 쥔다. 크게 돌려 거둔다
+	"scythe": {
+		"show": "spin",
+		"fp_rest": [Vector3(20, 6, 22), Vector3(-0.04, 0.0, -0.02)],
+		"fp_run": [Vector3(-16, 0, 10), Vector3(0.0, -0.06, 0.08)],
+		"fp_air": [Vector3(20, 0, 10), Vector3(0.0, 0.08, 0.0)],
+		"idle": [0.008, 1.1], "pump": 0.025, "alt": false,
+		"antic": 0.28, "follow": 0.32, "snap": "cubic", "flourish": "heave", "land": 1.4,
+		"guard": [Vector3(72, -40, -10), Vector3(-20, 0, -68), -0.35, 0.12, 0.8],
+		"hold": {"hand": Vector3(0.18, 0.02, -0.24), "dir": Vector3(-0.34, 0.9, -0.24), "free_side": true, "twist": -0.35, "lean": 0.12},
+		"run_hold": {"hand": Vector3(0.18, 0.02, -0.2), "dir": Vector3(-0.2, 0.75, 0.3), "free_side": true},
+		"left": [Vector3(60, 0, -20), 0.6],
+		"stance": {"spread": 0.26, "stagger": 0.26, "crouch": 0.14, "bounce": 0.0},
+		"run": "low", "lean": 0.32, "amp": 1.35, "air_flip": 0.0,
+	},
+	# 쌍부채: 한 부채는 가슴 앞에, 다른 부채는 옆으로 펼쳐 춤추듯 가볍게 선다
+	"fan": {
+		"fp_rest": [Vector3(20, -6, 14), Vector3(0.02, -0.02, 0.0)],
+		"fp_run": [Vector3(-16, -8, -18), Vector3(0.03, -0.03, 0.06)],
+		"fp_air": [Vector3(-16, 24, 34), Vector3(0.04, 0.08, 0.0)],
+		"idle": [0.011, 1.7], "pump": 0.05, "alt": true,
+		"antic": 0.24, "follow": 0.3, "snap": "expo", "flourish": "twirl", "land": 0.6,
+		"guard": [Vector3(70, 30, 0), Vector3(-70, 0, 0), -0.25, 0.1, 1.1],
+		"hold": {"hand": Vector3(0.3, 0.2, -0.36), "dir": Vector3(0.3, 0.85, -0.45), "side": Vector3(1, 0, 0), "twist": -0.35, "lean": 0.05},
+		"lhold": {"hand": Vector3(-0.1, 0.24, -0.38), "dir": Vector3(-0.1, 0.92, -0.35), "side": Vector3(1, 0, 0)},
+		"left": [Vector3(60, 0, 30), 1.2],
+		"stance": {"spread": 0.12, "stagger": 0.34, "crouch": 0.05, "bounce": 0.015},
+		"run": "back", "lean": 0.4, "amp": 1.3, "air_flip": 1.0,
+	},
 }
 
 

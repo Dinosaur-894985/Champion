@@ -165,6 +165,21 @@ const SFX := {
 	"round_lose": {"streams": [preload("res://audio/sfx/round_lose.wav")], "vol": -4.0, "bus": "UI"},
 	"pose": {"streams": [preload("res://audio/sfx/pose.wav")], "vol": -5.0, "bus": "SFX"},
 	"heartbeat": {"streams": [preload("res://audio/sfx/heartbeat.wav")], "vol": -12.0, "bus": "UI"},
+	"swing_shield": {"streams": [preload("res://audio/sfx/swing_shield_1.wav"), preload("res://audio/sfx/swing_shield_2.wav"), preload("res://audio/sfx/swing_shield_3.wav")], "vol": -4.0, "bus": "SFX"},
+	"swing_shield_heavy": {"streams": [preload("res://audio/sfx/swing_shield_heavy_1.wav"), preload("res://audio/sfx/swing_shield_heavy_2.wav")], "vol": -2.0, "bus": "SFX"},
+	"clash_shield": {"streams": [preload("res://audio/sfx/clash_shield_1.wav"), preload("res://audio/sfx/clash_shield_2.wav"), preload("res://audio/sfx/clash_shield_3.wav")], "vol": -3.0, "bus": "SFX"},
+	"hit_shield": {"streams": [preload("res://audio/sfx/hit_shield_1.wav"), preload("res://audio/sfx/hit_shield_2.wav"), preload("res://audio/sfx/hit_shield_3.wav")], "vol": -1.0, "bus": "SFX"},
+	"swing_scythe": {"streams": [preload("res://audio/sfx/swing_scythe_1.wav"), preload("res://audio/sfx/swing_scythe_2.wav"), preload("res://audio/sfx/swing_scythe_3.wav")], "vol": -4.0, "bus": "SFX"},
+	"swing_scythe_heavy": {"streams": [preload("res://audio/sfx/swing_scythe_heavy_1.wav"), preload("res://audio/sfx/swing_scythe_heavy_2.wav")], "vol": -2.0, "bus": "SFX"},
+	"clash_scythe": {"streams": [preload("res://audio/sfx/clash_scythe_1.wav"), preload("res://audio/sfx/clash_scythe_2.wav"), preload("res://audio/sfx/clash_scythe_3.wav")], "vol": -3.0, "bus": "SFX"},
+	"hit_scythe": {"streams": [preload("res://audio/sfx/hit_scythe_1.wav"), preload("res://audio/sfx/hit_scythe_2.wav"), preload("res://audio/sfx/hit_scythe_3.wav")], "vol": -1.0, "bus": "SFX"},
+	"swing_fan": {"streams": [preload("res://audio/sfx/swing_fan_1.wav"), preload("res://audio/sfx/swing_fan_2.wav"), preload("res://audio/sfx/swing_fan_3.wav")], "vol": -4.0, "bus": "SFX"},
+	"swing_fan_heavy": {"streams": [preload("res://audio/sfx/swing_fan_heavy_1.wav"), preload("res://audio/sfx/swing_fan_heavy_2.wav")], "vol": -1.0, "bus": "SFX"},
+	"clash_fan": {"streams": [preload("res://audio/sfx/clash_fan_1.wav"), preload("res://audio/sfx/clash_fan_2.wav"), preload("res://audio/sfx/clash_fan_3.wav")], "vol": -3.0, "bus": "SFX"},
+	"hit_fan": {"streams": [preload("res://audio/sfx/hit_fan_1.wav"), preload("res://audio/sfx/hit_fan_2.wav"), preload("res://audio/sfx/hit_fan_3.wav")], "vol": -1.0, "bus": "SFX"},
+	"sp_bulwark": {"streams": [preload("res://audio/sfx/sp_bulwark.wav")], "vol": 0.0, "bus": "SFX"},
+	"sp_reap": {"streams": [preload("res://audio/sfx/sp_reap.wav")], "vol": 0.0, "bus": "SFX"},
+	"sp_tempest": {"streams": [preload("res://audio/sfx/sp_tempest.wav")], "vol": 0.0, "bus": "SFX"},
 }
 
 const MUSIC := {

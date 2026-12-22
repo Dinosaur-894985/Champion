@@ -874,6 +874,44 @@ def build():
 
 
 
+def made(fname, ratio=1.0):
+    """이미 만들어 둔 소리(audio/sfx)를 불러온다. ratio 가 1 보다 작으면 낮고 길게."""
+    import wave as _w
+    with _w.open(os.path.join(OUT, fname + ".wav"), "rb") as f:
+        x = np.frombuffer(f.readframes(f.getnframes()), "<i2").astype(float) / 32768.0
+        rate = f.getframerate()
+    n = int(len(x) * SR / rate / ratio)
+    return norm(np.interp(np.linspace(0, len(x) - 1, n), np.arange(len(x)), x))
+
+
+def layered(*parts):
+    """(파일 이름, 빠르기, 세기, 늦추는 초) 를 겹친다. 이름의 %d 에는 변형 번호가 들어간다."""
+    return lambda r, i: mix(*[at(made(p[0] % (i + 1) if "%d" in p[0] else p[0], p[1]) * p[2], p[3] if len(p) > 3 else 0.0) for p in parts])
+
+
+def build_new_weapons():
+    """방패와 한손검 · 대낫 · 쌍부채 (2026-12): 위에서 만든 우리 소리를 겹쳐 저마다의 결을 낸다."""
+    # 방패와 한손검: 짧은 칼바람 / 쇠와 나무가 함께 울리는 두툼한 '텅'
+    add("swing_shield", layered(("swing_sword_%d", 1.12, 0.9)), 3, vol=-4.0)
+    add("swing_shield_heavy", layered(("swing_hammer_heavy_%d", 1.1, 0.8), ("swing_sword_heavy_%d", 0.95, 0.5, 0.04)), 2, vol=-2.0)
+    add("clash_shield", layered(("clash_hammer_%d", 1.15, 0.8), ("clash_sword_%d", 0.72, 0.6)), 3, vol=-3.0)
+    add("hit_shield", layered(("hit_sword_%d", 0.95, 0.9), ("hit_hammer_%d", 1.3, 0.35)), 3, vol=-1.0)
+    # 대낫: 길고 낮게 휘감는 바람 / 얇은 날이 길게 운다
+    add("swing_scythe", layered(("swing_greatsword_%d", 1.08, 0.8), ("swing_kusarigama_%d", 0.72, 0.6, 0.05)), 3, vol=-4.0)
+    add("swing_scythe_heavy", layered(("swing_greatsword_heavy_%d", 0.95, 0.8), ("swing_kusarigama_heavy_%d", 0.65, 0.7, 0.06)), 2, vol=-2.0)
+    add("clash_scythe", layered(("clash_kusarigama_%d", 0.78, 0.8), ("clash_greatsword_%d", 1.12, 0.6)), 3, vol=-3.0)
+    add("hit_scythe", layered(("hit_greatsword_%d", 1.08, 0.8), ("hit_kusarigama_%d", 0.85, 0.6, 0.02)), 3, vol=-1.0)
+    # 쌍부채: 짧고 가벼운 바람 / 여러 장의 쇠살이 촤르륵
+    add("swing_fan", layered(("swing_daggers_%d", 0.88, 0.7), ("swing_fists_%d", 1.25, 0.7, 0.03)), 3, vol=-4.0)
+    add("swing_fan_heavy", layered(("swing_staff_heavy_%d", 0.8, 0.9), ("swing_fists_heavy_%d", 0.7, 0.7, 0.05)), 2, vol=-1.0)
+    add("clash_fan", layered(("clash_daggers_%d", 1.15, 0.8), ("clash_shuriken_%d", 1.2, 0.5, 0.03), ("clash_shuriken_%d", 1.35, 0.35, 0.06)), 3, vol=-3.0)
+    add("hit_fan", layered(("hit_daggers_%d", 1.05, 0.9), ("hit_shuriken_%d", 1.1, 0.4, 0.02)), 3, vol=-1.0)
+    # 필살기: 성벽 돌격 / 영혼 수확 / 폭풍의 눈
+    add("sp_bulwark", layered(("reflect", 0.7, 0.7), ("sp_quake", 0.9, 0.7), ("sp_rush", 0.85, 0.8, 0.1)), 1, vol=0.0)
+    add("sp_reap", layered(("sp_shadow", 0.6, 0.8), ("swing_greatsword_heavy_1", 0.7, 0.9), ("sp_yank", 0.8, 0.5, 0.2)), 1, vol=0.0)
+    add("sp_tempest", layered(("sp_whirl", 0.8, 0.9), ("swing_wind", 0.9, 0.7), ("swing_staff_heavy_1", 0.6, 0.6)), 1, vol=0.0)
+
+
 SOUNDS_LOOP = []
 
 
@@ -950,6 +988,7 @@ if __name__ == "__main__":
         if f.endswith(".wav"):
             os.remove(os.path.join(OUT, f))
     build()
+    build_new_weapons()
     write_bank()
     total = sum(os.path.getsize(os.path.join(OUT, f)) for f in os.listdir(OUT) if f.endswith(".wav"))
     print(f"{sum(len(s['files']) for s in SOUNDS.values())} files, {len(SOUNDS)} sounds, {total / 1e6:.2f} MB")

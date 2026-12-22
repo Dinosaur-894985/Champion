@@ -713,8 +713,224 @@ def fists(b):
         b.reset()
 
 
+def shield(b):
+    """방패와 한손검의 칼: 넓고 짧은 돌격검. 청동 반달 코등이, 날 밑동에 결속 테두리"""
+    grip(b, -0.095, 0.065, 0.02, bands=(-0.088, 0.058), turns=4)
+    b.lathe([(-0.104, 0.016), (-0.095, 0.023), (-0.088, 0.021)], "brass", seg=10)
+    hex_ring(b, (0, -0.128, 0), 0.025, 0.012, 0.022, "steel")
+    # 코등이: 날 쪽으로 솟은 상아 날개 + 청동 틀
+    b.box((0, 0.076, 0), (0.12, 0.024, 0.042), "brass")
+    for s in (-1, 1):
+        b.box((s * 0.07, 0.088, 0), (0.05, 0.026, 0.036), "ivory", rot=(0, 0, s * 28))
+        b.box((s * 0.092, 0.104, 0), (0.016, 0.032, 0.04), "brass", rot=(0, 0, s * 28))
+    b.lathe([(0.084, 0.03), (0.112, 0.024)], "brass", seg=6)
+    for s in (-1, 1):
+        b.badge((0, 0.082, s * 0.022), V(0, 0, s), 0.02, 0.007)
+    # 날: 허리가 살짝 잘록하고 끝이 넓게 벌어졌다 뾰족해진다
+    prof = [(0.1, 0, 0.034, 0.017), (0.24, 0, 0.032, 0.016), (0.42, 0, 0.034, 0.015), (0.56, 0, 0.039, 0.014),
+            (0.66, 0, 0.034, 0.012), (0.735, 0, 0.018, 0.009), (0.785, 0, 0.0, 0.003)]
+    b.blade(prof, edge=0.36)
+    b.fuller(0.25, 0.5, 0.0085, 0.0155)
+    th = _lerp_prof(prof, 3)
+    b.blade_inlay([(0, 0.215), (0, 0.6)], lambda y: th(y) + 0.0025, w=0.0036, hexes=[(0, 0.165, 0.014, 0.042)])
+
+
+def shield_l(b):
+    """왼손 방패: 세로로 긴 육각 방패 (앞면 법선 -Z, 손잡이는 원점의 Y 축 막대).
+    상아 판 여섯 장 + 청동 테 + 결속 보석. 판 사이로 빛 줄이 가운데 보석까지 흐른다."""
+    # 육각 꼭짓점 (위·아래가 뾰족): 반폭 0.25, 위 0.34, 아래 0.42
+    hexa = [(0.0, 0.35), (0.255, 0.2), (0.235, -0.16), (0.0, -0.43), (-0.235, -0.16), (-0.255, 0.2)]
+    zc = -0.098   # 가운데 앞면
+
+    def ring(k, z, cy=-0.02):
+        # 꼭짓점 사이에 점을 하나씩 더 넣어 곡면을 부드럽게
+        out = []
+        for i in range(6):
+            p0, p1 = hexa[i], hexa[(i + 1) % 6]
+            for t in (0.0, 0.5):
+                x = p0[0] + (p1[0] - p0[0]) * t
+                y = p0[1] + (p1[1] - p0[1]) * t
+                # 바깥 모서리일수록 뒤로 휜다 (좌우로 감싼 방패)
+                zz = z + 0.055 * (abs(x) * k / 0.255) ** 2
+                out.append(V(x * k, cy + (y - cy) * k, zz))
+        return out
+    # 앞판(상아)과 뒤판(가죽)
+    b.loft([ring(0.93, zc + 0.03), ring(0.8, zc + 0.012), ring(0.5, zc + 0.002), ring(0.3, zc), [V(0, -0.02, zc)]], "ivory", caps=False)
+    # 뒤판은 안쪽 면까지 닫힌 얇은 덩어리로 만든다 (열린 면이면 면 방향이 앞으로 정해져 뒤에서 비쳐 보인다)
+    b.loft([[V(0, -0.02, zc + 0.008)], ring(0.5, zc + 0.01), ring(0.8, zc + 0.018), ring(0.93, zc + 0.032),
+            ring(0.93, zc + 0.034), ring(0.6, zc + 0.02), ring(0.2, zc + 0.016), [V(0, -0.02, zc + 0.016)]], "leather", caps=False)
+    # 청동 테: 도톰한 단면으로 한 바퀴
+    rim = [ring(0.9, zc + 0.018), ring(0.95, zc + 0.01), ring(1.0, zc + 0.022), ring(1.0, zc + 0.04), ring(0.9, zc + 0.044)]
+    n = len(rim[0])
+    b.loft([[r[i] for r in rim] for i in range(n)], "brass", path_closed=True)
+    # 안쪽 한 겹: 어두운 홈 + 빛 줄 테두리
+    def surf(k):
+        # 상아 앞판 위의 z
+        tab = [(0.3, 0.0), (0.5, 0.002), (0.8, 0.012), (0.93, 0.03)]
+        if k <= 0.3:
+            return zc
+        for a, c in zip(tab, tab[1:]):
+            if k <= c[0]:
+                return zc + a[1] + (c[1] - a[1]) * (k - a[0]) / (c[0] - a[0])
+        return zc + 0.03
+    path = [p + V(0, 0, -0.0012) for p in ring(0.72, surf(0.72))]
+    b.ribbon(path, 0.0075, 0.003, "gem", nrm=(0, 0, -1), closed=True)
+    # 판 가르는 청동 살 여섯 (가운데 → 꼭짓점), 살 위로 빛 줄
+    for i in range(6):
+        pts = []
+        for k in (0.2, 0.35, 0.5, 0.68, 0.8, 0.92):
+            r = ring(k, surf(k))[i * 2]
+            pts.append(r + V(0, 0, -0.003))
+        b.ribbon(pts, 0.026, 0.009, "brass", nrm=(0, 0, -1))
+        b.ribbon([p + V(0, 0, -0.0052) for p in pts[1:5]], 0.005, 0.0016, "gem", nrm=(0, 0, -1))
+    # 가운데 혹: 청동 육각 받침 + 큰 결속 보석
+    b.at((0, -0.02, zc), V(0, 0, -1))
+    b.lathe([(-0.006, 0.098), (0.008, 0.098), (0.02, 0.08), (0.03, 0.074)], "brass", seg=6, rot=math.pi / 6 + math.pi / 6)
+    b.lathe([(0.018, 0.0665), (0.034, 0.0665), (0.036, 0.0)], "ivory", seg=6, rot=math.pi / 3)
+    b.reset()
+    b.badge((0, -0.02, zc - 0.04), V(0, 0, -1), 0.046, 0.016)
+    # 테 꼭짓점마다 쇠 징
+    for i in range(6):
+        c = ring(0.95, zc + 0.012)[i * 2]
+        b.at(c, V(0, 0, -1))
+        b.lathe([(0.0, 0.017), (0.007, 0.015), (0.014, 0.0)], "steel", seg=6)
+        b.reset()
+    # 뒤 (1인칭에서 늘 보이는 쪽): 상아 띠 + 청동 살 여섯 + 빛 줄 한 바퀴
+    def back(k):
+        tab = [(0.2, 0.016), (0.6, 0.02), (0.93, 0.034)]
+        for a, c in zip(tab, tab[1:]):
+            if k <= c[0]:
+                return zc + a[1] + (c[1] - a[1]) * (k - a[0]) / (c[0] - a[0])
+        return zc + 0.034
+    band = [ring(0.92, back(0.92)), ring(0.92, back(0.92) + 0.0035), ring(0.7, back(0.7) + 0.0035), ring(0.7, back(0.7))]
+    b.loft([[r[i] for r in band] for i in range(n)], "ivory", path_closed=True)
+    b.ribbon([p + V(0, 0, 0.004) for p in ring(0.69, back(0.69))], 0.016, 0.006, "brass", nrm=(0, 0, 1), closed=True)
+    b.ribbon([p + V(0, 0, 0.0058) for p in ring(0.81, back(0.81))], 0.0075, 0.003, "gem", nrm=(0, 0, 1), closed=True)
+    for i in range(6):
+        pts = [ring(k, back(k))[i * 2] + V(0, 0, 0.004) for k in (0.16, 0.4, 0.69)]
+        b.ribbon(pts, 0.02, 0.007, "brass", nrm=(0, 0, 1))
+    # 손잡이 막대(원점) + 버팀대 둘
+    grip(b, -0.07, 0.07, 0.0165, turns=3)
+    for y in (-0.082, 0.082):
+        b.lathe([(y - 0.013, 0.02), (y + 0.013, 0.02)], "brass", seg=8)
+        b.box((0, y, -0.04), (0.026, 0.02, 0.09), "brass")
+
+
+def scythe(b):
+    """대낫: 살짝 굽은 긴 상아 자루 + 자루 끝에서 옆으로 뻗은 큰 초승달 날"""
+    b.lathe([(-0.62, 0.021), (1.2, 0.021)], "ivory", seg=10)
+    for y0, y1 in ((-0.1, 0.1), (0.36, 0.56), (-0.52, -0.4)):
+        grip(b, y0, y1, 0.0235, bands=(y0 + 0.004, y1 - 0.004), turns=3)
+    b.lathe([(-0.74, 0.0), (-0.7, 0.014), (-0.64, 0.027), (-0.62, 0.028), (-0.6, 0.024)], "brass", seg=8)
+    for a in (math.pi / 2, -math.pi / 2):
+        b.shaft_line(0.62, 1.04, 0.021, a, w=0.0045)
+    # 자루 끝: 청동 마디 + 상아 판 + 큰 결속 보석
+    b.lathe([(1.03, 0.024), (1.05, 0.031), (1.07, 0.028), (1.2, 0.034), (1.225, 0.038), (1.25, 0.03)], "brass", seg=6, rot=math.pi / 6)
+    b.box((0.0, 1.155, 0), (0.105, 0.12, 0.05), "brass", rot=(0, 0, 0))
+    for s in (-1, 1):
+        b.prism((0, 1.155, s * 0.026), 'z', 0.048, 0.01, "ivory", rot=math.pi / 6)
+        b.badge((0, 1.155, s * 0.034), V(0, 0, s), 0.031, 0.009)
+    # 등 쪽(+X) 뒷날: 짧은 쇠 뿔
+    b.at((0.05, 1.16, 0), V(1, 0.35, 0))
+    b.lathe([(0.0, 0.026), (0.02, 0.024), (0.13, 0.0)], "steel", seg=4)
+    b.reset()
+    # 꼭대기 가시
+    b.lathe([(1.245, 0.02), (1.27, 0.018), (1.36, 0.0)], "steel", seg=4)
+    # 초승달 날: -X 로 뻗어 끝이 아래(손 쪽)로 휜다
+    ctl = [(-0.03, 1.165), (-0.14, 1.2), (-0.28, 1.21), (-0.42, 1.18), (-0.55, 1.11), (-0.655, 1.0), (-0.72, 0.87), (-0.742, 0.75)]
+    pts = []
+    for i in range(len(ctl) - 1):   # Catmull-Rom 으로 매끄럽게
+        p0, p1, p2, p3 = (Vector(ctl[max(i - 1, 0)]), Vector(ctl[i]), Vector(ctl[i + 1]), Vector(ctl[min(i + 2, len(ctl) - 1)]))
+        for t in (0.0, 0.5):
+            q = 0.5 * (2 * p1 + (p2 - p0) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t * t + (3 * p1 - p0 - 3 * p2 + p3) * t ** 3)
+            pts.append(V(q.x, q.y, 0))
+    pts.append(V(ctl[-1][0], ctl[-1][1], 0))
+    rings, line, spine = [], [], []
+    n = len(pts)
+    for i, p in enumerate(pts):
+        t = (pts[min(i + 1, n - 1)] - pts[max(i - 1, 0)]).normalized()
+        nin = V(-t.y, t.x, 0)   # 곡선 안쪽
+        if nin.y > 0.0 or (abs(nin.y) < 0.2 and nin.x < 0):
+            nin = -nin
+        k = i / (n - 1)
+        w = 0.095 + 0.055 * math.sin(math.pi * min(k * 1.7, 1.0)) if k < 0.3 else (0.148 * (1 - k) ** 0.75 + 0.012)
+        th = 0.022 * (1 - k) + 0.005 * k
+        if i == n - 1:
+            rings.append([p])
+            continue
+        rings.append([p - nin * w * 0.3 - V(0, 0, th * 0.35), p - nin * w * 0.12 - V(0, 0, th / 2), p + nin * w * 0.32 - V(0, 0, th * 0.36),
+                      p + nin * w * 0.7,
+                      p + nin * w * 0.32 + V(0, 0, th * 0.36), p - nin * w * 0.12 + V(0, 0, th / 2), p - nin * w * 0.3 + V(0, 0, th * 0.35)])
+        if 1 < i < n - 3:
+            line.append((p + nin * w * 0.1, th))
+        if i < n * 0.55:
+            spine.append(p - nin * w * 0.3)
+    b.loft(rings, ["steel", "steel", "edge", "edge", "steel", "steel", "steel"], cap_mat="steel")
+    # 날등을 감싼 청동 뼈대 + 날을 따라 흐르는 빛 줄
+    b.tube(spine, [0.02 - 0.012 * i / (len(spine) - 1) for i in range(len(spine))], "brass", seg=6)
+    for s in (-1, 1):
+        b.ribbon([q + V(0, 0, s * (th * 0.45 + 0.0008)) for q, th in line], 0.006, 0.002, "gem", nrm=(0, 0, s))
+
+
+def fan(b):
+    """전투 부채: 활짝 편 쇠살 부채. 상아 주름판 + 청동 겉살 + 살 끝마다 칼날"""
+    grip(b, -0.075, 0.06, 0.018, bands=(-0.068,), turns=3)
+    b.lathe([(-0.085, 0.014), (-0.075, 0.021), (-0.068, 0.019)], "brass", seg=10)
+    hex_ring(b, (0, -0.105, 0), 0.022, 0.01, 0.018, "steel")
+    # 사북(살이 모이는 곳): 청동 육각 + 결속 보석
+    b.prism((0, 0.075, 0), 'z', 0.036, 0.034, "brass", rot=math.pi / 6)
+    for s in (-1, 1):
+        b.badge((0, 0.075, s * 0.018), V(0, 0, s), 0.022, 0.007)
+    c = V(0, 0.07, 0)
+    half = math.radians(64)
+    ribs = 9
+
+    def P(a, r, z=0.0):
+        return c + V(math.sin(a) * r, math.cos(a) * r, z)
+    # 주름판: 살과 살 사이가 앞뒤로 번갈아 접힌 부채 종이 (두께가 있는 띠)
+    m = (ribs - 1) * 2 + 1
+    rows = [(0.15, 0.003), (0.235, 0.006), (0.315, 0.008), (0.375, 0.009)]
+    for (r0, z0), (r1, z1), mat in ((rows[0], rows[1], "accent"), (rows[1], rows[2], "ivory"), (rows[2], rows[3], "ivory")):
+        rings = []
+        for i in range(m):
+            a = -half + 2 * half * i / (m - 1)
+            sg = 1 if i % 2 == 0 else -1
+            h = 0.0016
+            rings.append([P(a, r0, sg * z0 - h), P(a, r1, sg * z1 - h), P(a, r1, sg * z1 + h), P(a, r0, sg * z0 + h)])
+        b.loft(rings, mat)
+    # 살과 칼날 끝
+    for i in range(ribs):
+        a = -half + 2 * half * i / (ribs - 1)
+        d = V(math.sin(a), math.cos(a), 0)
+        side = V(d.y, -d.x, 0)
+        outer = i in (0, ribs - 1)
+        rib_m = "brass" if outer else "dark"
+        w = 0.02 if outer else 0.009
+        th = 0.026 if outer else 0.022
+        b.ribbon([P(a, r) for r in (0.03, 0.12, 0.25, 0.385)], w, th, rib_m)
+        # 칼날 끝: 납작한 마름모
+        L = 0.075 if outer else 0.062
+        bw = 0.024
+        r0 = 0.37
+        rings = []
+        for rr, ww, tt in ((r0, bw * 0.55, 0.012), (r0 + 0.02, bw, 0.01), (r0 + L, 0.0, 0.0)):
+            q = P(a, rr)
+            if ww == 0.0:
+                rings.append([q])
+            else:
+                rings.append([q - side * ww, q - V(0, 0, tt / 2), q + side * ww, q + V(0, 0, tt / 2)])
+        b.loft(rings, "edge", cap_mat="steel")
+    # 빛 줄: 부채를 가로지르는 호 두 줄 (앞뒤), 겉살 위로 한 줄씩
+    for s in (-1, 1):
+        for r, w in ((0.235, 0.005), (0.345, 0.0075)):
+            b.ribbon([P(-half * 0.98 + 2 * half * 0.98 * i / 24, r, s * 0.0118) for i in range(25)], w, 0.0025, "gem", nrm=(0, 0, s))
+        for a in (-half, half):
+            b.ribbon([P(a, r, s * 0.0134) for r in (0.12, 0.2, 0.3, 0.37)], 0.0045, 0.0016, "gem", nrm=(0, 0, s))
+
+
 WEAPONS = {"sword": sword, "greatsword": greatsword, "daggers": daggers, "spear": spear, "staff": staff, "hammer": hammer,
-           "kusarigama": kusarigama, "bow": bow, "pistol": pistol, "magic": magic, "shuriken": shuriken, "fists": fists}
+           "kusarigama": kusarigama, "bow": bow, "pistol": pistol, "magic": magic, "shuriken": shuriken, "fists": fists,
+           "shield": shield, "shield_l": shield_l, "scythe": scythe, "fan": fan}
 
 
 def main():

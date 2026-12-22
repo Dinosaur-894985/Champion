@@ -9,6 +9,7 @@ const PLAN := [
 	["sword", 7.0, 0.82], ["greatsword", 5.0, 0.06], ["daggers", 4.0, 0.3], ["spear", 11.0, 0.12],
 	["staff", 3.0, 0.5], ["shuriken", 2.5, 0.9], ["fists", 3.0, 0.45], ["kusarigama", 4.5, 1.3],
 	["bow", 12.0, -0.1], ["hammer", 9.0, 0.32], ["pistol", 7.0, 0.5],
+	["shield", 6.0, 0.45], ["scythe", 6.0, 0.12], ["fan", 6.0, 0.9],
 ]
 
 var _game: Node

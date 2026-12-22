@@ -93,7 +93,7 @@ func _ready() -> void:
 	var wl := _label("무기", 22)
 	wl.custom_minimum_size = Vector2(60, 0)
 	wrow.add_child(wl)
-	# 무기가 많아 두 줄로 놓는다
+	# 무기가 많아 여러 줄로 놓는다
 	var wgrid := GridContainer.new()
 	wgrid.columns = 6
 	wgrid.add_theme_constant_override("h_separation", 6)
