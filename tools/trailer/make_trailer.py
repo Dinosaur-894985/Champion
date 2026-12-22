@@ -40,6 +40,25 @@ PLAY_CUTS = [
 ULT_CUTS = [("editor2", 10, 290)] + [(f"u_{w}", 60, 190) for w in [
     "sword", "greatsword", "daggers", "spear", "staff", "shuriken", "fists", "kusarigama",
     "hammer", "bow", "pistol", "magic", "squad"]] + [("finish", 12, 228)]
+# 2026-12-22 새 소개영상 (-- v2): 캐릭터 만들기 → 막고·피하고·스킬 섞는 결투 → 무기별 필살기 → (2대2·협공) → 마지막 한 방
+# 장면은 tests/trailer_video.gd 의 d_* (어려움 AI, dyn), 필살기는 대개 70·165 프레임 즈음
+CUTS_V2 = [
+    ("editor2", 20, 110, "c_make"),
+    ("d_sword", 42, 100, "c_parry"),
+    ("d_daggers", 14, 62, "c_skill"),
+    ("d_spear", 112, 58, None),
+    ("d_staff", 56, 56, None),
+    ("d_greatsword", 62, 62, "c_ult"),
+    ("d_fists", 156, 62, None),
+    ("d_kusa", 62, 58, None),
+    ("d_bow", 62, 72, None),
+    ("d_hammer", 58, 58, None),
+    ("d_pistol", 62, 60, None),
+    ("d_magic", 62, 62, None),
+    ("d_shuriken", 158, 64, None),
+    ("u_squad", 60, 100, "c_coop"),
+    ("d_finish", 128, 112, None),
+]
 TITLE = 75     # 처음 로고 (프레임)
 ENDING = 120   # 끝 로고
 
@@ -102,6 +121,10 @@ def main():
     if sys.argv[1] == "ults":
         play(sys.argv[2], sys.argv[3], ULT_CUTS)
         return
+    cuts = CUTS
+    if sys.argv[1] == "v2":
+        cuts = CUTS_V2
+        sys.argv.pop(1)
     avi_dir, png_dir, out = sys.argv[1], sys.argv[2], sys.argv[3]
     root = os.path.dirname(os.path.abspath(__file__))
     music = os.path.join(root, "..", "..", "audio", "music", "arena.ogg")
@@ -109,7 +132,7 @@ def main():
     os.makedirs(work, exist_ok=True)
     parts = [f"{work}/00_title.mp4"]
     title(png_dir, parts[0], "title_logo", TITLE)
-    for i, (name, start, length, cap) in enumerate(CUTS):
+    for i, (name, start, length, cap) in enumerate(cuts):
         p = f"{work}/{i + 1:02d}_{name}.mp4"
         cut(avi_dir, png_dir, p, name, start, length, cap)
         parts.append(p)
@@ -120,11 +143,13 @@ def main():
             f.write(f"file '{os.path.abspath(p)}'\n")
     body = f"{work}/body.mp4"
     run(["ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", f"{work}/list.txt", "-c", "copy", body])
-    total = (TITLE + ENDING + sum(c[2] for c in CUTS)) / FPS
+    total = (TITLE + ENDING + sum(c[2] for c in cuts)) / FPS
     # 배경음악은 계속 깔고, 끝에서 줄인다. 게임 소리(칼·발소리)는 그 위에
-    fc = (f"[1:a]volume=0.55,afade=t=in:d=0.6,afade=t=out:st={total - 2.0}:d=2.0[m];"
+    # 경기 음악의 '긴박한 층'(arena_epic)을 함께 깔아 더 박진감 있게 (게임 속 긴박한 순간과 같은 소리)
+    epic = music.replace("arena.ogg", "arena_epic.ogg")
+    fc = (f"[1:a][2:a]amix=inputs=2:normalize=0,volume=0.5,afade=t=in:d=0.6,afade=t=out:st={total - 2.0}:d=2.0[m];"
           f"[0:a]volume=1.1[g];[g][m]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.95[a]")
-    run(["ffmpeg", "-y", "-i", body, "-stream_loop", "-1", "-i", music, "-filter_complex", fc,
+    run(["ffmpeg", "-y", "-i", body, "-stream_loop", "-1", "-i", music, "-stream_loop", "-1", "-i", epic, "-filter_complex", fc,
          "-map", "0:v", "-map", "[a]", "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-t", str(total),
          "-movflags", "+faststart", out])
     print(f"=> {out} ({total:.1f}s)")
