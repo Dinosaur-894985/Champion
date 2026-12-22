@@ -22,6 +22,16 @@ const SPOTS := {
 		["3_altar", Vector3(6, 7.5, -7), Vector3(-1, 4.5, -14)], ["4_ice", Vector3(1, 2.0, 1), Vector3(6.5, 0, 7.5)], ["1_over", Vector3(0, 21, 27), Vector3(0, 0, -2)],
 		["5_hall", Vector3(-6, 3.0, 9), Vector3(-15, 3.5, 3)], ["6_lantern", Vector3(1, 7.0, -1), Vector3(9.5, 2.0, -9.5)],
 		["7_bell", Vector3(-12, 2.5, -12), Vector3(-19, 4.0, -19)], ["8_lamp", Vector3(-13, 5.0, -6), Vector3(-20, 2.5, 2)]],
+	"e": [["0_warm", Vector3(16, 15, 30), Vector3(0, 0, -6)], ["1_over", Vector3(16, 15, 30), Vector3(0, 0, -6)],
+		["2_eye", Vector3(0, 1.7, 8), Vector3(0, 2.0, -20)], ["3_close", Vector3(1.5, 2.0, 2), Vector3(-5, 2.4, -3.4)],
+		["4_cabin", Vector3(-1.5, 2.0, -12.5), Vector3(4.6, 2.0, -22)], ["5_tank", Vector3(1, 2.2, -18), Vector3(-5, 3, -24)],
+		["6_side", Vector3(-6, 2.0, 6), Vector3(-13, 0, -8)], ["7_front", Vector3(-24, 6, -58), Vector3(0, -1, -34)],
+		["8_far", Vector3(-46, 10, 26), Vector3(0, -4, -6)], ["9_gap", Vector3(-3, 3.0, -8.5), Vector3(3, -2, -13)]],
+	"f": [["0_warm", Vector3(0, 21, 27), Vector3(0, 0, -2)], ["1_over", Vector3(0, 21, 27), Vector3(0, 0, -2)],
+		["2_eye", Vector3(0, 1.7, 9), Vector3(0, 5.0, -10)], ["3_gears", Vector3(-4, 2.4, 10), Vector3(-13, 3.0, 4)],
+		["4_wheel", Vector3(3, 3.2, -4), Vector3(9.6, 5.0, -14.6)], ["5_hand", Vector3(-3, 8.2, 11), Vector3(3, 6.0, -4)],
+		["6_edge", Vector3(22, 5, 25), Vector3(-6, 6, -10)], ["7_case", Vector3(-13, 2.2, 16), Vector3(-20, 3, 11)],
+		["8_up", Vector3(4, 1.7, 14), Vector3(-4, 22, -8)], ["9_out", Vector3(34, 14, 40), Vector3(0, 0, 0)]],
 }
 var _game: Node
 var _frame := 0

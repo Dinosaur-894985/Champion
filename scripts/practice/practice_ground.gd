@@ -166,14 +166,15 @@ func _place_targets() -> void:
 
 ## ② 에임 연습장 앞 맵 버튼 + ④ 대련장 반격 버튼
 func _place_buttons() -> void:
-	var xs := [6.5, 8.3, 10.1, 11.9]
+	var xs := [5.6, 7.0, 8.4, 9.8, 11.2, 12.6]
 	for i in Arena.MAP_ORDER.size():
 		var m: String = Arena.MAP_ORDER[i]
 		var b := PracticeTarget.new()
 		b.kind = "button"
 		b.id = m
 		b.caption = m.to_upper()
-		b.color = [Color(0.30, 0.58, 0.92), Color(0.10, 0.62, 0.72), Color(0.95, 0.52, 0.36), Color(0.62, 0.74, 0.92)][i]
+		b.color = [Color(0.30, 0.58, 0.92), Color(0.10, 0.62, 0.72), Color(0.95, 0.52, 0.36), Color(0.62, 0.74, 0.92),
+				Color(0.34, 0.62, 0.34), Color(0.80, 0.60, 0.30)][i]
 		b.position = Vector3(xs[i], 0.1, -6.6)
 		add_child(b)
 		b.pressed.connect(func(id: String): map_chosen.emit(id))
@@ -190,7 +191,7 @@ func _place_buttons() -> void:
 
 func _place_signs() -> void:
 	_sign(Vector3(-6.5, 0, -6.5), "① 기술 연습장", "벽 타기 · 벽 달리기 · 떠 있는 바위\n짚라인 · 바람 발판 · 높은 곳 허수아비", Color(0.10, 0.56, 0.52))
-	_sign(Vector3(9.2, 0, -8.0), "② 에임 연습장", "버튼 A·B·C·D 를 치면 그 맵에서 45초 표적 맞히기\n뒤쪽 사격장은 지금 바로 연습", Color(0.95, 0.70, 0.20), 0.0)
+	_sign(Vector3(9.2, 0, -8.0), "② 에임 연습장", "버튼 A~F 를 치면 그 맵에서 45초 표적 맞히기\n뒤쪽 사격장은 지금 바로 연습", Color(0.95, 0.70, 0.20), 0.0)
 	_sign(Vector3(-6.5, 0, 6.5), "③ 허수아비 마당", "피해 숫자 · 초당 피해 측정\n큰 허수아비는 체력 1000", Color(0.93, 0.47, 0.22))
 	_sign(Vector3(9.5, 0, -38.5), "⑤ 원거리 사격장", "20 · 30 · 40m 표지판 너머 멀리 선 과녁\n열기구를 타고 움직이며 쏘기", Color(0.10, 0.56, 0.52), 0.0)
 	_sign(Vector3(6.5, 0, 6.5), "④ 대련장", "이리저리 움직이며 막고 피하는 상대 둘\n옆 버튼으로 반격 켜고 끄기", Color(0.30, 0.32, 0.52))
