@@ -775,7 +775,11 @@ func show_menu(kind: String) -> void:
 	var my_build := _player.build.summary() if _player else ""
 	var mk := kind
 	if Net.online and kind in ["win", "lose"]:
-		mk = "online_result"   # 친구와 대결 결과: AI 난이도 말고 다시 대결만
+		mk = "team_result" if Net.link().team else "online_result"   # 친구와 대결 결과: AI 난이도 말고 다시 대결만
+	elif kind == "team_lobby" and Net.link().team == null:
+		_menu_kind = "online"   # 그사이 방이 닫혔다
+		kind = "online"
+		mk = kind
 	match mk:
 		"start":
 			# 왼쪽 버튼 줄, 오른쪽 내 캐릭터, 오른쪽 위 설정 (scripts/ui/start_screen.gd)
@@ -809,6 +813,8 @@ func show_menu(kind: String) -> void:
 				# 온라인: 게임은 멈추지 않는다. 다시 하기나 다른 상대는 경기가 끝난 뒤에
 				_menu_sub.text = match_line() + "\n\n게임은 멈추지 않아요! 상대는 계속 움직여요"
 				_add_button("계속하기", "resume", true)
+				if Net.link().team and Net.link().team.is_host() and Net.link().team.humans() > 1:
+					_add_note("내가 방장이라, 나가면 친구들 경기도 끝나요")
 				_add_button("경기 나가기 (처음 화면)", "home")
 				_add_button("설정 (감도 · 키 · 화면 · 소리)", "settings")
 			elif _mode == "aim":
@@ -844,6 +850,18 @@ func show_menu(kind: String) -> void:
 			if not rk.is_empty():
 				_add_button("새 상대 찾기 (빠른 대전)", "online_quick")
 			_add_button("처음 화면으로", "home")
+		"team_result":
+			_menu_title.text = "승리!" if kind == "win" else "패배"
+			_menu_sub.text = "우리 팀이 %s%s" % ["이겼어요" if kind == "win" else "졌어요", _score_text()]
+			_add_result_panel(kind == "win")
+			if Net.link().team.is_host():
+				_add_button("같은 팀으로 다시 대결", "team_again", true)
+				_add_button("대기방으로 (팀 · 맵 바꾸기)", "team_lobby")
+			else:
+				_add_note("방장이 '다시 대결'이나 '대기방으로'를 고르면 같이 넘어가요")
+			_add_button("방 나가기 (처음 화면)", "home")
+		"team_lobby":
+			_team_lobby()
 		"online":
 			_menu_title.text = "온라인 대전"
 			_menu_sub.text = "내 점수:  " + Rank.describe()
@@ -853,10 +871,10 @@ func show_menu(kind: String) -> void:
 			_add_button("빠른 대전  ·  실력 비슷한 사람과 바로", "online_quick", true)
 			_add_note("이기면 점수가 오르고 등급이 바뀌어요 (브론즈 · 실버 · 골드 · 다이아)  ·  3판 2선승, 경기장 랜덤")
 			_add_section("친구와 대결 (방 코드)")
-			_add_note("한 명이 방을 만들어 코드를 알려 주면 다른 한 명이 코드로 들어와요. 경기장·판 수는 방장 마음대로 (점수 없음)")
+			_add_note("한 명이 방을 만들어 코드를 알려 주면 친구가 코드로 들어와요. 2대2 방은 넷까지, 빈자리는 AI가 채워요 (점수 없음)")
 			_add_rounds_row()
 			_add_arena_row()
-			_add_button("방 만들기", "online_host")
+			_add_room_row()
 			_add_join_row()
 			_add_net_status()
 			_add_button("뒤로", "back")
@@ -1013,6 +1031,48 @@ func _add_squad_row() -> void:
 
 
 ## 친구와 대결: 코드 넣는 칸 + 들어가기
+func _add_room_row() -> void:
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 8)
+	for it in [["1대1 방 만들기", "online_host"], ["2대2 방 만들기", "team_open"]]:
+		var b := Button.new()
+		b.text = it[0]
+		b.custom_minimum_size = Vector2(230, 46)
+		b.add_theme_font_size_override("font_size", 18)
+		b.set_meta("sfx", "ui_confirm")
+		var c: String = it[1]
+		b.pressed.connect(func(): menu_choice.emit(c))
+		row.add_child(b)
+	_menu_buttons.add_child(row)
+
+
+## 2대2 대기방: 방 코드, 자리표(scripts/ui/team_lobby.gd), 방장이면 경기 설정과 시작 단추
+func _team_lobby() -> void:
+	var net := Net.link()
+	var team := net.team
+	_menu_title.text = "2대2 대기방"
+	_menu_sub.text = "친구에게 코드를 알려 주세요. 넷이 안 모여도 시작할 수 있어요" if team.is_host() else "방장이 시작하면 바로 경기로 가요"
+	_add_room_code(true)
+	var seats := TeamLobby.new()
+	seats.setup(team)
+	seats.choice.connect(func(c: String): menu_choice.emit(c))
+	_menu_buttons.add_child(seats)
+	_add_character_row()
+	if team.is_host():
+		_add_difficulty_row(false)
+		_add_rounds_row()
+		_add_arena_row()
+	else:
+		_add_note(TeamLobby.rules_text(net.settings))
+	_add_net_status()
+	if team.is_host():
+		var empty := TeamNet.SEATS - team.humans()
+		_add_button("경기 시작" + ("  ·  빈자리 %d개는 AI" % empty if empty > 0 else ""), "team_start", true)
+	_add_button("방 나가기", "team_leave")
+	_menu_buttons.get_child(-1).size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+
+
 func _add_join_row() -> void:
 	var row := HBoxContainer.new()
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -1121,11 +1181,12 @@ func _add_rank_change(rk: Dictionary) -> void:
 
 
 ## 방 코드 크게 + 복사 버튼 (코드는 소개 서버 사정으로 바뀔 수 있어 상태가 바뀔 때마다 다시 쓴다)
-func _add_room_code() -> void:
+## compact: 대기방처럼 줄이 많은 화면에서는 작은 글자로, 복사 단추를 옆에 둔다
+func _add_room_code(compact := false) -> void:
 	var l := Label.new()
 	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	l.add_theme_font_override("font", UiStyle.display())
-	l.add_theme_font_size_override("font_size", 84)
+	l.add_theme_font_size_override("font_size", 56 if compact else 84)
 	l.add_theme_color_override("font_color", UiStyle.GOLD)
 	var net := Net.link()
 	var show := func(_t := ""):
@@ -1134,7 +1195,6 @@ func _add_room_code() -> void:
 	show.call()
 	net.status_changed.connect(show)
 	l.tree_exiting.connect(func(): net.status_changed.disconnect(show))
-	_menu_buttons.add_child(l)
 	var b := Button.new()
 	b.text = "코드 복사"
 	b.custom_minimum_size = Vector2(200, 44)
@@ -1142,7 +1202,18 @@ func _add_room_code() -> void:
 	b.set_meta("sfx", "ui_click")
 	b.pressed.connect(func():
 		DisplayServer.clipboard_set(net.room_code)
-		show_event("복사했어요: " + net.room_code, Color(0.7, 0.95, 1.0)))
+		show_event("복사했어요: " + net.room_code, Color(0.7, 0.95, 1.0))
+		b.text = "복사했어요!")
+	if compact:
+		var row := HBoxContainer.new()
+		row.alignment = BoxContainer.ALIGNMENT_CENTER
+		row.add_theme_constant_override("separation", 26)
+		row.add_child(l)
+		b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		row.add_child(b)
+		_menu_buttons.add_child(row)
+		return
+	_menu_buttons.add_child(l)
 	var c := CenterContainer.new()
 	c.add_child(b)
 	_menu_buttons.add_child(c)
@@ -1172,7 +1243,7 @@ func _add_net_status() -> void:
 func match_line() -> String:
 	var need := Game.wins_needed()
 	if Net.online:
-		var head := "친구와 대결 중  ·  핑 %dms" % int(Net.link().ping_ms)
+		var head := ("2대2 대결 중" if Net.link().team else "친구와 대결 중") + "  ·  핑 %dms" % int(Net.link().ping_ms)
 		if need <= 1:
 			return head + "  ·  단판"
 		return head + "  ·  %s  ·  %d 라운드  ·  %d : %d" % [Game.ROUND_NAMES[need], Game.match_round, Game.match_wins[0], Game.match_wins[1]]
@@ -1225,12 +1296,14 @@ func _choice_row(title: String, items: Array, now: String, width: int) -> void:
 
 
 ## 상대 고르기 화면 맨 위: 쉬움 / 보통 / 어려움 (고른 것이 밝게)
-func _add_difficulty_row() -> void:
+func _add_difficulty_row(with_info := true) -> void:
 	var now := Game.ai_difficulty()
 	var items := []
 	for d in ["easy", "normal", "hard"]:
 		items.append([Duelist.DIFFICULTY_NAMES[d], "diff_" + d, d])
 	_choice_row("난이도", items, now, 88)
+	if not with_info:
+		return
 	var info := Label.new()
 	info.text = DIFFICULTY_INFO[now]
 	info.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -1804,7 +1877,7 @@ func set_squad(list: Array, squad: SquadDirector) -> void:
 ## 큰 체력 막대·기력·필살기 게이지를 이 상대로 바꾼다
 func set_focus(d: Duelist) -> void:
 	focus = d
-	set_enemy(d.build)
+	set_enemy(d.build, str(d.get_meta("title", "")))
 	_enemy_bar.set_value_now(d.hp, d.max_hp)
 	_enemy_dmg_t = 0.0
 	_enemy_dmg.modulate.a = 0.0
@@ -1812,9 +1885,36 @@ func set_focus(d: Duelist) -> void:
 	_enemy_gauge.set_value_now(d.gauge, Weapons.GAUGE_MAX)
 	if _squad_strip:
 		_squad_strip.focus = d
-		_enemy_title = "AI %d명" % _squad_strip.members.size()
+		_enemy_title = "상대 팀" if _squad_strip is TeamStrip else "AI %d명" % _squad_strip.members.size()
 		_board.foe = _enemy_title
 		_board.queue_redraw()
+
+
+## 2대2: 상대 둘과 우리 편의 카드, 머리 위 이름표 (scripts/ui/team_strip.gd)
+func set_team(foes: Array, mate: Duelist) -> void:
+	var strip := TeamStrip.new()
+	strip.members = foes
+	strip.mate = mate
+	strip.me = _player
+	_squad_strip = strip
+	_fight.add_child(strip)
+	_fight.move_child(strip, 0)
+	for d in foes:
+		if d != focus:
+			d.gauge_changed.connect(_on_focus_gauge.bind(d))
+
+
+## 2대2: 내가 쓰러져 우리 편을 보는 중. 내 조준점과 스킬 칸은 치우고 누구를 보는지 알려 준다
+func set_spectating(who: String) -> void:
+	_crosshair.visible = false
+	_dir_ind.visible = false
+	for s in _slots:
+		s.modulate.a = 0.25
+	var l := _chip_label("%s 보는 중  ·  우리 편이 이기면 라운드 승리" % who, 18)
+	l.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	l.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	l.position = Vector2(0, -150)
+	_fight.add_child(l)
 
 
 ## 조준점 둘레 방향 표시가 따라갈 상대 (여럿이면 지금 공격 차례인 상대)
@@ -2002,7 +2102,8 @@ func show_big_sub(text: String, color: Color, hold := 1.0) -> void:
 
 ## 라운드 시작: 나 VS 상대 (sub: "2 라운드  1 : 0" 같은 밑줄)
 func versus(sub := "") -> void:
-	_match_fx.versus(_my_name.text if _my_name.text != "" else "나", _enemy_title, sub)
+	var me := _my_name.text if _my_name.text != "" else "나"
+	_match_fx.versus("우리 팀" if _squad_strip is TeamStrip else me, _enemy_title, sub)
 
 
 func count(text: String) -> void:

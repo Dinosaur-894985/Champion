@@ -77,6 +77,15 @@ var _probing := {}                # 이번에 "같이 하자"를 보낸 자리 �
 var _closed_tries := 0           # 자리 이름을 받지 못하고 닫힌 횟수 (계속되면 인터넷 문제)
 var _avoid := {}                  # 피할 상대 이름 -> 피하기 끝나는 search_time
 
+# 2대2 방: 방장 하나에 손님 셋까지. 방장이 모두와 직접 잇고, 손님끼리의 소식은 방장이 전해 준다 (TeamNet)
+const TEAM_GUESTS := 3
+const REOPEN_EVERY := 4.0         # 기다리던 중 소개 서버와 끊기면 이만큼 뒤에 같은 코드로 다시 연다
+var team := false                 # 방장: 2대2 방을 연다 / 손님: 들어가 보니 2대2 방이다
+var _guests := {}                 # 소개 서버 이름 -> {num, conn, t(잇기 시작한 뒤 지난 시간), done}
+var _opened := false              # 한 번은 방이 열렸다 (그 뒤로 끊기면 조용히 다시 연다)
+var _reopen_t := -1.0
+var _paused := false              # 경기 중에는 방을 닫아 둔다
+
 ## 빠른 대전: 연결하다 실패해 다시 찾는다 (Net 은 만들어 둔 연결을 버린다)
 signal peer_dropped
 
@@ -94,8 +103,112 @@ func host() -> void:
 	role = "host"
 	code = _random(CODE_LEN)
 	_my_id = ID_PREFIX + code
+	if team:
+		_rtc = WebRTCMultiplayerPeer.new()
+		if not supported() or _rtc.create_server() != OK:
+			_fail.call_deferred("이 버전에는 온라인 연결 부품이 없어요")
+			return
+		peer_created.emit(_rtc)
 	_open_ws()
 	status.emit("방 만드는 중")
+
+
+# ---------------- 2대2 방 (방장) ----------------
+
+## 손님이 들어오고 싶어 한다: 빈 번호(2~4)를 주고 직접 연결을 시작한다
+func _team_join(src: String, payload: Dictionary) -> void:
+	if int(payload.get("v", 0)) != Net.PROTO:
+		_send_to(src, "OFFER", {"k": "version"})
+		return
+	if _guests.has(src):
+		return
+	var used := []
+	for g in _guests.values():
+		used.append(int(g.num))
+	var num := 2
+	while num in used:
+		num += 1
+	if num > TEAM_GUESTS + 1:
+		_send_to(src, "OFFER", {"k": "full"})
+		return
+	var conn := WebRTCPeerConnection.new()
+	if conn.initialize({"iceServers": ICE_SERVERS}) != OK or _rtc.add_peer(conn, num) != OK:
+		_send_to(src, "OFFER", {"k": "failed"})
+		return
+	_guests[src] = {"num": num, "conn": conn, "t": 0.0, "done": false}
+	conn.session_description_created.connect(func(type: String, sdp: String):
+		if not _guests.has(src):
+			return
+		(_guests[src].conn as WebRTCPeerConnection).set_local_description(type, sdp)
+		_send_to(src, "OFFER", {"k": "sdp", "sdp": sdp, "n": num, "team": 1}))
+	conn.ice_candidate_created.connect(func(mid: String, index: int, name: String):
+		if name != "":
+			_send_to(src, "CANDIDATE", {"mid": mid, "index": index, "name": name}))
+	conn.create_offer()
+	status.emit("친구가 들어오는 중")
+
+
+## 이 번호 손님과 직접 이어졌다 (TeamNet 이 부른다)
+func guest_ready(num: int) -> void:
+	for g in _guests.values():
+		if int(g.num) == num:
+			g.done = true
+	_team_status()
+
+
+## 이 번호 손님이 나갔다: 번호를 비운다
+func guest_gone(num: int) -> void:
+	for src in _guests.keys():
+		if int(_guests[src].num) == num:
+			_guests.erase(src)
+	if _rtc and _rtc.has_peer(num):
+		_rtc.remove_peer(num)
+	_team_status()
+
+
+func _team_status() -> void:
+	if not _paused and _ws_open:
+		status.emit("친구를 기다리는 중")
+
+
+func _team_tick(delta: float) -> void:
+	for src in _guests.keys():
+		var g: Dictionary = _guests[src]
+		if g.done:
+			continue
+		g.t += delta
+		if g.t > CONNECT_TIMEOUT:
+			_send_to(src, "OFFER", {"k": "failed"})
+			guest_gone(int(g.num))
+			status.emit("한 친구와 직접 연결이 안 됐어요. 그 친구가 다른 인터넷(예: 휴대폰 핫스팟)으로 해 보면 될 수 있어요")
+
+
+## 경기 중에는 방을 닫고(소개 서버를 놓고), 대기방으로 돌아오면 같은 코드로 다시 연다
+func set_paused(on: bool) -> void:
+	if on == _paused:
+		return
+	_paused = on
+	if on:
+		_ws.close()
+		_ws_open = false
+		for src in _guests.keys():
+			if not _guests[src].done:
+				guest_gone(int(_guests[src].num))
+	else:
+		_reopen_t = -1.0
+		_open_ws()
+
+
+## 이미 열었던 2대2 방의 소개 서버 연결이 끊겼다: 들어와 있는 친구들은 그대로 두고 다시 연다
+func _reopen_later(delta: float) -> void:
+	if _reopen_t < 0.0:
+		_ws_open = false
+		_reopen_t = REOPEN_EVERY
+		status.emit("방을 다시 여는 중 (들어와 있는 친구는 괜찮아요)")
+	_reopen_t -= delta
+	if _reopen_t <= 0.0:
+		_reopen_t = -1.0
+		_open_ws()
 
 
 ## 방 들어가기
@@ -270,7 +383,12 @@ static func _plain_payload(payload: Dictionary) -> Dictionary:
 
 
 func _process(delta: float) -> void:
-	if _done:
+	if _done or _paused:
+		return
+	if team and role == "host":
+		_team_tick(delta)
+	if _reopen_t >= 0.0:
+		_reopen_later(delta)
 		return
 	_ws.poll()
 	var st := _ws.get_ready_state()
@@ -280,6 +398,10 @@ func _process(delta: float) -> void:
 		if before < WAKE_HINT and _open_t >= WAKE_HINT:
 			status.emit("서버를 깨우는 중이에요 (처음엔 1분쯤 걸려요)")
 		if _open_t > OPEN_TIMEOUT:
+			if _opened:
+				_ws.close()
+				_reopen_later(0.0)
+				return
 			_fail("소개 서버가 답하지 않아요. 잠시 뒤 다시 해 주세요")
 			return
 	if st == WebSocketPeer.STATE_OPEN:
@@ -302,6 +424,10 @@ func _process(delta: float) -> void:
 			if v2 is Dictionary:
 				_on_signal(v2)
 		if old != _ws or _done:
+			return
+		if _opened:
+			if _reopen_t < 0.0:
+				_reopen_later(0.0)
 			return
 		if mode == "quick" and not _ws_open and _closed_tries < SLOTS + 2:
 			# 자리 이름을 받기 전에 닫혔다: 그 자리를 누가 쓰고 있다는 뜻 (ID-TAKEN 이 못 오고 닫히기도 한다)
@@ -344,6 +470,7 @@ func _on_signal(m: Dictionary) -> void:
 			if mode == "quick":
 				status.emit("상대를 찾는 중")
 			elif role == "host":
+				_opened = team
 				status.emit("친구를 기다리는 중")
 			else:
 				_remote = ID_PREFIX + code
@@ -353,6 +480,9 @@ func _on_signal(m: Dictionary) -> void:
 			if mode == "quick":
 				_slot += 1   # 이 자리엔 누가 기다리고 있다: 다음 자리에서 기다리며 그 사람에게 묻는다
 				_claim()
+			elif _opened:
+				_ws.close()   # 끊기기 전의 내 연결이 아직 남아 있다: 조금 뒤 다시
+				_reopen_later(0.0)
 			elif role == "host" and _retries < 3:
 				_retries += 1   # 같은 코드가 이미 쓰이고 있다: 다른 코드로
 				_ws.close()
@@ -362,13 +492,18 @@ func _on_signal(m: Dictionary) -> void:
 			else:
 				_fail("방을 만들지 못했어요. 잠시 뒤 다시 해 주세요")
 		"ERROR":
-			_fail("소개 서버 오류: %s" % str(payload.get("msg", "")))
+			if not _opened:
+				_fail("소개 서버 오류: %s" % str(payload.get("msg", "")))
 		"EXPIRE":
 			if mode == "quick":
 				pass   # 빈 자리에 물었다: 괜찮다
 			elif role == "guest" and _rtc == null:
 				_fail("방을 찾지 못했어요. 코드를 확인해 주세요")
 		"LEAVE":
+			if team and role == "host":
+				if _guests.has(src) and not _guests[src].done:
+					guest_gone(int(_guests[src].num))   # 잇는 도중에 그만뒀다
+				return
 			if src == _remote and _remote != "":
 				if mode == "quick":
 					_give_up_peer()
@@ -380,19 +515,31 @@ func _on_signal(m: Dictionary) -> void:
 			if mode == "quick":
 				_quick_offer(src, payload)
 			elif role == "host" and str(payload.get("k", "")) == "join":
-				_on_join(src, payload)
+				if team:
+					_team_join(src, payload)
+				else:
+					_on_join(src, payload)
 			elif role == "guest" and src == _remote:
 				match str(payload.get("k", "")):
 					"sdp":
-						_guest_offer(str(payload.get("sdp", "")))
+						team = int(payload.get("team", 0)) == 1
+						_guest_offer(str(payload.get("sdp", "")), clampi(int(payload.get("n", 2)), 2, TEAM_GUESTS + 1))
+					"failed":
+						_fail("방은 찾았지만 방장과 직접 연결이 안 됐어요. 다른 인터넷(예: 휴대폰 핫스팟)으로 해 보세요")
 					"full":
 						_fail("방에 이미 다른 사람이 들어와 있어요")
 					"version":
 						_fail("게임 버전이 달라요. 둘 다 최신 버전으로 해 주세요")
 		"ANSWER":
+			if _guests.has(src):
+				(_guests[src].conn as WebRTCPeerConnection).set_remote_description("answer", str(payload.get("sdp", "")))
+				return
 			if role == "host" and src == _remote and _conn:
 				_conn.set_remote_description("answer", str(payload.get("sdp", "")))
 		"CANDIDATE":
+			if _guests.has(src):
+				(_guests[src].conn as WebRTCPeerConnection).add_ice_candidate(str(payload.get("mid", "")), int(payload.get("index", 0)), str(payload.get("name", "")))
+				return
 			if src == _remote and _conn:
 				_conn.add_ice_candidate(str(payload.get("mid", "")), int(payload.get("index", 0)), str(payload.get("name", "")))
 
@@ -452,17 +599,17 @@ func _on_join(src: String, payload: Dictionary) -> void:
 	_conn.create_offer()
 
 
-func _guest_offer(sdp: String) -> void:
-	if _conn == null and not _make_conn(2):
+func _guest_offer(sdp: String, num := 2) -> void:
+	if _conn == null and not _make_conn(num):
 		return
 	_conn.set_remote_description("offer", sdp)
 	status.emit("방을 찾았어요! 연결하는 중")
 
 
-## 내 번호: 방장 1, 들어온 쪽 2 (WebRTCMultiplayerPeer)
+## 내 번호: 방장 1, 들어온 쪽 2 (2대2 방은 2~4) (WebRTCMultiplayerPeer)
 func _make_conn(my_num: int) -> bool:
 	_rtc = WebRTCMultiplayerPeer.new()
-	var err := _rtc.create_server() if my_num == 1 else _rtc.create_client(2)
+	var err := _rtc.create_server() if my_num == 1 else _rtc.create_client(my_num)
 	if err != OK:
 		_fail("연결 준비에 실패했어요 (%s)" % error_string(err))
 		return false

@@ -77,6 +77,10 @@ func _draw_arrow() -> void:
 	var d := squad.holder
 	if d == null or not is_instance_valid(d) or d.dead or squad.alive().size() <= 1:
 		return
+	_arrow_to(d)
+
+
+func _arrow_to(d: Duelist) -> void:
 	var p := d.global_position + Vector3.UP * 1.2
 	var vp := size
 	var behind := camera.is_position_behind(p)

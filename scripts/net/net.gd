@@ -7,6 +7,8 @@ extends Node
 ##              게임 장면 바깥(root)에 붙어 산다. 연결 방법(MultiplayerPeer)은 바꿔 끼울 수 있다:
 ##              지금은 ENet(같은 컴퓨터·같은 공유기, 점검용), 다음 단계에서 WebRTC(인터넷, 웹 버전).
 ##   NetMatch   대결 한 판: 내 캐릭터 움직임을 보내고, 받은 것을 상대 캐릭터에 입힌다.
+##   TeamNet    2대2 방: 자리(팀), 대기방, 빈자리 AI, 방장이 거쳐 주는 전달 (team_net.gd)
+##   TeamMatch  2대2 한 판: NetMatch 의 네 명짜리 (team_match.gd)
 ##   NetDuelist 상대 캐릭터: AI 대신 상대 컴퓨터가 보낸 대로 움직이고 휘두른다.
 ##
 ## 판정 규칙: "맞는 쪽 화면 기준". 상대의 공격은 내 컴퓨터에서 내 캐릭터에 닿았는지, 막았는지 정하고
@@ -23,7 +25,9 @@ signal snapshot(s: Array)           # 위치·상태
 signal status_changed(text: String) # 방 만들기·들어가기 진행 상황 (화면에 보여 준다)
 signal match_found                  # 빠른 대전: 상대를 찾았다 (잠시 뒤 경기 시작. 기다리며 AI와 연습하던 화면에 알린다)
 
-const PROTO := 2                    # 서로 다른 버전끼리는 이어지지 않게 (2: 위치에 보낸 시각을 붙인다)
+signal team_changed                 # 2대2 대기방: 사람·자리·설정이 바뀌었다
+
+const PROTO := 3                    # 서로 다른 버전끼리는 이어지지 않게 (2: 위치에 보낸 시각을 붙인다, 3: 2대2 방)
 const DEFAULT_PORT := 24680
 const PING_EVERY := 1.0
 
@@ -45,6 +49,7 @@ var status := "":                   # 화면에 보여 줄 연결 상태
 		status_changed.emit(v)
 var room: NetRoom                   # 방 코드로 이어 주는 중 (이어지면 사라진다)
 var room_code := ""
+var team: TeamNet                   # 2대2 방이면 자리·팀·전달을 맡는다 (1대1 이면 null)
 var _auto_begin := false            # 방으로 이어지면 바로 경기를 시작한다
 var my_build: CharacterBuild
 ## 빠른 대전(실력 점수가 걸린 경기)인가. 친구와 대결(방 코드)은 false
@@ -104,7 +109,7 @@ static func now_ms() -> float:
 
 ## 연결 상태: "good" / "slow"(핑이 높음) / "unstable"(0.4초 넘게 아무것도 안 옴)
 func quality() -> String:
-	if remote_id == 0:
+	if remote_id == 0 and (team == null or team.guest_count() == 0):
 		return "good"
 	if now_ms() - last_heard > 400.0:
 		return "unstable"
@@ -117,8 +122,8 @@ func multiplayer_ready() -> void:
 	mp.peer_connected.connect(_on_peer_connected)
 	mp.peer_disconnected.connect(_on_peer_disconnected)
 	mp.peer_packet.connect(_on_packet)
-	mp.server_disconnected.connect(func(): _lost("방이 닫혔어요"))
-	mp.connection_failed.connect(func(): _lost("연결하지 못했어요"))
+	mp.server_disconnected.connect(func(): _lost.call_deferred("방이 닫혔어요"))
+	mp.connection_failed.connect(func(): _lost.call_deferred("연결하지 못했어요"))
 
 
 # ---------------- 연결 ----------------
@@ -146,6 +151,52 @@ func join_enet(build: CharacterBuild, address := "127.0.0.1", port := DEFAULT_PO
 	_use_peer(p, "guest", build)
 	status = "연결하는 중"
 	return OK
+
+
+## 2대2 방 만들기 (인터넷). 친구 셋까지 같은 코드로 들어와 대기방에서 팀을 고르고, 방장이 시작한다
+func host_team_room(build: CharacterBuild, match_settings: Dictionary) -> void:
+	close()
+	settings = match_settings.duplicate()
+	_make_team("host", build)
+	_start_room(build, match_settings, "", false, true)
+
+
+## 2대2 방 (ENet: 같은 컴퓨터, 점검용)
+func host_team_enet(build: CharacterBuild, match_settings: Dictionary, port := DEFAULT_PORT) -> Error:
+	close()
+	var p := ENetMultiplayerPeer.new()
+	var err := p.create_server(port, NetRoom.TEAM_GUESTS)
+	if err != OK:
+		return err
+	settings = match_settings.duplicate()
+	_make_team("host", build)
+	_use_peer(p, "host", build)
+	return OK
+
+
+func join_team_enet(build: CharacterBuild, address := "127.0.0.1", port := DEFAULT_PORT) -> Error:
+	close()
+	var p := ENetMultiplayerPeer.new()
+	var err := p.create_client(address, port)
+	if err != OK:
+		return err
+	_make_team("guest", build)
+	_use_peer(p, "guest", build)
+	return OK
+
+
+func _make_team(new_role: String, build: CharacterBuild) -> void:
+	_drop_team()
+	team = TeamNet.new()
+	team.name = "Team"
+	team.setup(self, new_role, build)
+	add_child(team)
+
+
+func _drop_team() -> void:
+	if team:
+		team.queue_free()
+	team = null
 
 
 ## 인터넷 방 만들기: 방 코드를 받아 친구에게 알려 준다. 이어지면 바로 경기를 시작한다.
@@ -176,10 +227,12 @@ func search_time() -> float:
 	return room.search_time if room else 0.0
 
 
-func _start_room(build: CharacterBuild, match_settings: Dictionary, code: String, quick := false) -> void:
-	close()
+func _start_room(build: CharacterBuild, match_settings: Dictionary, code: String, quick := false, for_team := false) -> void:
+	if not for_team:
+		close()
 	room = NetRoom.new()
 	room.name = "Room"
+	room.team = for_team
 	add_child(room)
 	room.status.connect(func(t: String):
 		if room:
@@ -190,9 +243,12 @@ func _start_room(build: CharacterBuild, match_settings: Dictionary, code: String
 		status = reason
 		disconnected.emit(reason))
 	room.peer_created.connect(func(p: WebRTCMultiplayerPeer):
+		if room.team and team == null:
+			_make_team("guest", build)   # 코드로 들어가 보니 2대2 방이다
+			_auto_begin = false
 		use_peer(p, room.role, build, match_settings))
 	room.peer_dropped.connect(_on_room_dropped)
-	_auto_begin = true
+	_auto_begin = not for_team
 	if quick:
 		return
 	if code == "":
@@ -236,6 +292,9 @@ func _use_peer(p: MultiplayerPeer, new_role: String, build: CharacterBuild) -> v
 	_close_peer()
 	role = new_role
 	my_build = build.duplicate_build()
+	# 2대2: 손님끼리의 소식은 TeamNet 이 확인하고 전한다 (엔진의 자동 전달은 끈다. 연결을 비운 채로만 바꿀 수 있다)
+	mp.multiplayer_peer = null
+	(mp as SceneMultiplayer).server_relay = team == null
 	mp.multiplayer_peer = p
 	# WebRTC 처럼 이미 이어진 연결이면 peer_connected 가 다시 안 올 수 있다
 	for id in mp.get_peers():
@@ -246,8 +305,11 @@ func _use_peer(p: MultiplayerPeer, new_role: String, build: CharacterBuild) -> v
 func close() -> void:
 	_auto_begin = false
 	ranked = false
+	if team and role == "host":
+		team.send_all({"t": "bye"})
 	_drop_room()
 	_close_peer()
+	_drop_team()
 
 
 func _close_peer() -> void:
@@ -273,6 +335,9 @@ func _close_peer() -> void:
 
 
 func _on_peer_connected(id: int) -> void:
+	if team and role == "host":
+		team.peer_in(id)
+		return
 	if remote_id != 0 and remote_id != id:
 		return   # 1대1: 세 번째 사람은 받지 않는다
 	remote_id = id
@@ -281,6 +346,9 @@ func _on_peer_connected(id: int) -> void:
 		room.finish()
 		room.queue_free()
 		room = null
+	if team:
+		team.hello()
+		return
 	if not _hello_sent:
 		_hello_sent = true
 		var hello := {"t": "hello", "v": PROTO, "build": build_to_dict(my_build), "nick": PlayerProfile.display()}
@@ -292,11 +360,16 @@ func _on_peer_connected(id: int) -> void:
 
 
 func _on_peer_disconnected(id: int) -> void:
-	if id == remote_id:
-		_lost("상대와 연결이 끊겼어요")
+	if team and role == "host":
+		team.peer_out(id)
+	elif id == remote_id:
+		# 연결 부품이 이 소식을 알리는 도중에 그 연결을 지우면 게임이 꺼진다 → 이번 일을 마친 다음에
+		_lost.call_deferred("방장과 연결이 끊겼어요" if team else "상대와 연결이 끊겼어요")
 
 
 func _lost(reason: String) -> void:
+	if role == "" and room == null:
+		return   # 이미 끊고 정리했다 (같은 소식이 두 번 온 것)
 	if in_quick() and not online:
 		return   # 빠른 대전 연결 시도가 실패했다: 소개 쪽(NetRoom)이 알아서 다음 상대를 찾는다
 	var was := online or remote_id != 0 or role != ""
@@ -333,6 +406,10 @@ func _can_send() -> bool:
 
 
 func _on_packet(id: int, bytes: PackedByteArray) -> void:
+	if team and role == "host":
+		last_heard = now_ms()
+		team.receive(id, bytes_to_var(bytes))
+		return
 	if id != remote_id:
 		return
 	# 물건(Object)은 받지 않는다: 숫자, 글자, 배열, 사전만
@@ -361,6 +438,9 @@ func _physics_process(_delta: float) -> void:
 
 func _deliver(v) -> void:
 	last_heard = now_ms()
+	if team and not (v is Dictionary and str(v.get("t", "")) in ["ping", "pong", "bye"]):
+		team.receive(remote_id, v)
+		return
 	if v is Array:
 		if online and v.size() > 0 and v[0] == "s":
 			snapshot.emit(v)
@@ -403,7 +483,7 @@ func _deliver(v) -> void:
 			var rtt := float(Time.get_ticks_msec() - int(msg.get("c", 0)))
 			ping_ms = rtt if ping_ms <= 0.0 else lerpf(ping_ms, rtt, 0.25)
 		"bye":
-			_lost("상대가 나갔어요")
+			_lost("방장이 방을 닫았어요" if team else "상대가 나갔어요")
 		"ready":
 			remote_ready = str(msg.get("k", ""))
 			message.emit(msg)

@@ -1,5 +1,5 @@
 class_name Player
-extends CharacterBody3D
+extends Fighter
 ## 1인칭 플레이어.
 ## 몸 움직임은 두 겹으로 나뉜다.
 ##   아래 몸(이동): 걷기, 달리기, 점프 — _physics_process 에서 늘 계산
@@ -76,37 +76,23 @@ const BLOCK_LOOK_SENS := 0.35  # 막는 동안은 마우스가 화면보다 막�
 const LOCK_TURN := 7.0         # 막는 동안 상대 쪽으로 저절로 돌아보는 빠르기
 const LOCK_RANGE := 9.0
 
-## 내 캐릭터 (능력치, 특수 스킬). 씬에 넣기 전에 정해 둔다. 없으면 기본 캐릭터.
-var build: CharacterBuild
 ## 이 캐릭터가 쓸 수 있는 이동 기술 (MoveSet.TRAVERSAL). 빌드의 '벽타기' 스킬로 켜진다.
 var traits := {"wall_climb": true, "wall_run": true}
-## 들고 있는 무기 (Weapons.WEAPONS). 빌드에서 정해진다.
-var weapon := "sword"
 ## 필살기 게이지 (0 ~ Weapons.GAUGE_MAX). 다 차면 V 로 필살기.
 var gauge := 0.0
 var ammo := 0                     # 들고 있는 수리검 수 (던지는 무기만)
-var ammo_max := 0
 var _ammo_t := 0.0
 
-var max_hp := MAX_HP
 var max_stamina := MAX_STAMINA
-var hp := MAX_HP
 var stamina := MAX_STAMINA
-var skills: SkillKit
 ## 높이 규칙 (밀려 떨어지기, 낭떠러지, 난간, 아이템) — scripts/combat/vertical_kit.gd
 var vkit: VerticalKit
 var arena: Arena
 var controls_enabled := true
-var dead := false
-var blocking: bool:
-	get: return sm.state == "block"
-## 막기 방향 (AttackDir: "high" 위 / "side" 옆 / "mid" 찌르기). 막을 때 마우스를 위/옆/아래로 움직여 바꾼다.
-var guard_dir := AttackDir.SIDE
 ## 막는 동안 저절로 바라볼 상대 (대결에서 Game 이 정해 준다)
 var opponent: Node3D
 
-## 행동 상태: free, block, attack, charge, dash, stagger, climb(벽 오르기), wallrun(벽 달리기)
-var sm := StateMachine.new()
+## 행동 상태(sm): free, block, attack, charge, dash, stagger, climb(벽 오르기), wallrun(벽 달리기)
 
 var _regen_wait := 0.0
 var _coyote := 0.0
@@ -1771,7 +1757,7 @@ func _check_grab(data: Dictionary) -> void:
 	var best_d := float(data.reach) + 0.4
 	for n in get_tree().get_nodes_in_group("grabbable"):
 		var b := n as Node3D
-		if b == null or b == self:
+		if b == null or b == self or is_ally(b) or (team != 0 and b.get("dead") == true):
 			continue
 		var to := b.global_position - global_position
 		if absf(to.y) > 1.2:
@@ -1821,6 +1807,8 @@ func _grab_result(result: String, target: Node3D) -> void:
 ## 상대가 나를 잡았을 때. 결과: "thrown" 던져짐, "beaten" 내 공격이 잡기를 끊음, "clash" 맞잡기,
 ## "dodged" 피함, "blocked" (철벽)
 func take_grab(info: Dictionary, attacker: Node3D) -> String:
+	if is_ally(attacker):
+		return "none"
 	var r := _take_grab(info, attacker)
 	attack_received.emit("grabbed" if r == "thrown" else "grab_" + r)
 	return r
@@ -1973,9 +1961,15 @@ func _react(kind: String, from_dir: Vector3) -> void:
 	sm.go("stagger", {"kind": kind, "from": from_dir})
 
 
+func hit_by(info: Dictionary, attacker: Node3D) -> String:
+	return receive_attack(info, attacker)
+
+
 ## 상대의 공격이 나에게 닿았을 때 불린다.
 ## info: {"damage", "react", "guard"} — 결과: "hit", "blocked", "parried", "dodged", "guard_broken"
 func receive_attack(info: Dictionary, attacker: Node3D) -> String:
+	if is_ally(attacker):
+		return "none"   # 우리 편 공격은 그냥 지나간다
 	if sm.state == "hang" and not dead:
 		var hung := _hit_while_hanging(info, attacker)
 		attack_received.emit(hung)
@@ -2205,7 +2199,7 @@ func _check_hits(data: Dictionary) -> void:
 	var results := get_world_3d().direct_space_state.intersect_shape(_hit_query, 8)
 	for r in results:
 		var body: Object = r.collider
-		if body == null or _already_hit.has(body.get_instance_id()):
+		if body == null or _already_hit.has(body.get_instance_id()) or is_ally(body):
 			continue
 		if not body.has_method("take_hit"):
 			continue
@@ -2641,7 +2635,6 @@ func use_skill(skill: String) -> bool:
 
 # --- 새 스킬: 분신, 시간 감속, 반사 방벽, 되감기, 표식, 질주 모드 (효과 모양은 scripts/combat/skill_fx.gd) ---
 
-var decoy: Decoy                   # 내가 남긴 분신 (AI 가 노린다)
 var _barrier: MeshInstance3D       # 반사 방벽 (화면 앞)
 var _barrier_flash := 0.0
 var _iron_shield: MeshInstance3D   # 철벽: 눈앞의 금빛 육각 방패
@@ -3577,7 +3570,7 @@ func _plunge_impact() -> void:
 	var landed := false
 	for r in get_world_3d().direct_space_state.intersect_shape(q, 8):
 		var body: Object = r.collider
-		if body == null or not body.has_method("take_hit"):
+		if body == null or not body.has_method("take_hit") or is_ally(body):
 			continue
 		var to_t: Vector3 = (body as Node3D).global_position - global_position
 		to_t.y = 0
@@ -4585,7 +4578,7 @@ func _special_sweep(radius: float, min_dot: float, extra := {}) -> int:
 	var count := 0
 	for r in get_world_3d().direct_space_state.intersect_shape(_sp_query, 8):
 		var body: Object = r.collider
-		if body == null or not body.has_method("take_hit") or _already_hit.has(body.get_instance_id()):
+		if body == null or not body.has_method("take_hit") or _already_hit.has(body.get_instance_id()) or is_ally(body):
 			continue
 		var to: Vector3 = (body as Node3D).global_position - global_position
 		if absf(to.y) > 1.9:
@@ -4661,7 +4654,7 @@ func _special_target(max_range: float) -> Node3D:
 			return opponent
 	for n in get_tree().get_nodes_in_group("grabbable"):
 		var b := n as Node3D
-		if b == null or b == self or b.get("down") == true:
+		if b == null or b == self or b.get("down") == true or is_ally(b) or (team != 0 and b.get("dead") == true):
 			continue
 		var d := b.global_position.distance_to(global_position)
 		if d < best_d:
@@ -5046,7 +5039,7 @@ func _yank_target() -> Node3D:
 	if opponent and is_instance_valid(opponent) and not opponent.get("dead"):
 		cands.append(opponent)
 	for n in get_tree().get_nodes_in_group("grabbable"):
-		if n != self and n is Node3D and n.get("down") != true:
+		if n != self and n is Node3D and n.get("down") != true and not is_ally(n):
 			cands.append(n)
 	for c in cands:
 		var b := c as Node3D

@@ -73,7 +73,7 @@ func _process(delta: float) -> void:
 
 ## 칼이나 수리검이 닿았다. 분신을 남긴 사람 자신의 공격은 지나간다.
 func take_hit(info: Dictionary, _dir: Vector3, attacker: Node3D = null) -> String:
-	if popped or attacker == by:
+	if popped or attacker == by or (is_instance_valid(by) and by is Fighter and (by as Fighter).is_ally(attacker)):
 		return "none"
 	var melee := not bool(info.get("projectile", false))
 	if melee and attacker != null and is_instance_valid(attacker) and attacker.has_method("decoy_trapped"):

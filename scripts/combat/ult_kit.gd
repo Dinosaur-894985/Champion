@@ -80,18 +80,20 @@ static func impact_fx(owner: Node3D, body: Node3D, info: Dictionary, effect: Str
 # ---------------- 상대 찾기, 때리기 ----------------
 
 ## owner 가 때릴 수 있는 상대들 (가까운 순). AI 는 자기 상대 하나, 플레이어는 둘레의 모든 결투사·허수아비.
+## 2대2 에서는 누구든 상대 팀 모두 (같은 편은 빼고).
 static func foes(owner: Node3D, max_range := 999.0) -> Array:
 	var out := []
 	if owner == null or not owner.is_inside_tree():
 		return out
+	var me := owner as Fighter
 	var t = owner.get("target")
-	if t is Node3D:
+	if t is Node3D and (me == null or me.team == 0):
 		if is_instance_valid(t) and t.get("dead") != true and (t as Node3D).global_position.distance_to(owner.global_position) <= max_range:
 			out.append(t)
 		return out
 	for n in owner.get_tree().get_nodes_in_group("grabbable"):
 		var b := n as Node3D
-		if b == null or b == owner or b.get("dead") == true or b.get("down") == true:
+		if b == null or b == owner or b.get("dead") == true or b.get("down") == true or (me and me.is_ally(b)):
 			continue
 		if b.global_position.distance_to(owner.global_position) <= max_range:
 			out.append(b)
