@@ -1,7 +1,8 @@
 shader_type spatial;
 // 결투사 몸 (Quaternius 모델) 재질: 그림 한 장 + 피부색 + 옷 물들이기 + 테두리 빛
 // dye_mode 0: 그대로, 1: 초록 천(레인저 옷)을 물들임, 2: 밝은 천(평민 옷)을 물들임, 3: 피부(곱하기)
-render_mode cull_back, diffuse_burley, specular_schlick_ggx;
+render_mode cull_back, diffuse_toon, specular_schlick_ggx;
+#include "res://scripts/shaders/cel.gdshaderinc"
 
 uniform sampler2D albedo_tex : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform vec4 base_color = vec4(1.0);
@@ -62,8 +63,9 @@ void fragment() {
 		cs = mix(cs * shade, dyed, mask);
 	}
 	ALBEDO = gamma_space ? cs : srgb2lin(cs);
-	ROUGHNESS = rough;
-	SPECULAR = 0.35;
+	EMISSION = cel_edge(NORMAL, VIEW, ALBEDO);
+	ROUGHNESS = cel_rough(rough, 0.0);
+	SPECULAR = 0.12;   // 툰 명암에선 천이 번들거리지 않게 낮춘다
 	RIM = rim_amt;
 	RIM_TINT = 0.6;
 }

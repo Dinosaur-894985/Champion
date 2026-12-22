@@ -7,10 +7,17 @@ class_name PracticeLayout
 ##   북동 ② 에임 연습장 : 사격 단상, 낮은 엄폐 담, 높이가 다른 기둥과 지붕 (표적은 PracticeGround 가 놓는다)
 ##   남서 ③ 허수아비     : 허수아비 마당, 오두막 지붕, 관람 단상
 ##   남동 ④ 대련장       : 낮은 담으로 둘러싼 둥근 마당 (움직이는 상대 둘), 엄폐 바위, 발코니
+##
+## 바깥 띠 (2026-12 넓힘, 80m → 120m): 넓은 땅에 건물·탑·상자를 흩어 놓은 훈련 마을
+##   서쪽 흙벽 마을   : 높이가 다른 흙벽 집들, 두 지붕 사이 밧줄 다리, 물탱크 탑, 지붕에서 내려가는 짚라인
+##   동쪽 보급 기지   : 2층 흙벽 집 둘 + 밧줄 다리, 계단처럼 쌓인 상자 더미, 물탱크 탑(바람 발판으로 오른다)
+##   북쪽 원거리 사격장: 에임 연습장 뒤로 길게 열린 모래밭 (멀리 선 과녁·거리 표지판·엄폐 상자), 서쪽 망루(밑으로 지나갈 수 있다)
+##   남쪽 바위 언덕   : 붉은 바위 덩어리, 두 바위 기둥 사이 밧줄 다리, 상자, 낮은 무대
+##   열기구 발판 둘   : 망루 → 사격장 위 하늘 → 동쪽 사격 망대, 남쪽 바위 언덕 위를 오간다 (움직이며 쏘기·뛰어 건너기)
 ## 표의 모양은 Arena.BLOCKS 와 같다 (Arena 가 모양·충돌·AI 길찾기를 함께 만든다).
 
-const HALF := 40.0
-const RINGS := [14.0, 24.0, 32.0, 40.0]
+const HALF := 60.0
+const RINGS := [14.0, 24.0, 32.0, 60.0]   # 바깥 띠는 한 고리로 합친다 (재질마다 한 번만 그린다)
 const TOWER := 8.0             # 가운데 감시탑 윗면
 const WALL := 3.0              # 성벽 길 높이
 
@@ -62,6 +69,51 @@ const BLOCKS := [
 	{"id": "sp_c1", "c": Vector2(17.5, 24.5), "s": Vector2(1.6, 1.6), "base": 0.0, "h": 2.2, "style": "step"},
 	{"id": "sp_c2", "c": Vector2(24.5, 17.5), "s": Vector2(1.6, 1.6), "base": 0.0, "h": 2.2, "style": "step"},
 	{"id": "sp_bal", "c": Vector2(34, 11), "s": Vector2(4, 6), "base": 0.0, "h": 3.0, "style": "terrace"},
+	# ======== 바깥 띠 ========
+	# ---- 서쪽 흙벽 마을 ----
+	{"id": "vw1", "c": Vector2(-50, -32), "s": Vector2(8, 7), "base": 0.0, "h": 3.5, "style": "house"},
+	{"id": "vw2", "c": Vector2(-50, -20), "s": Vector2(7, 6), "base": 0.0, "h": 5.5, "style": "house"},
+	{"id": "vw_br", "c": Vector2(-50, -13.25), "s": Vector2(2.4, 7.5), "base": 5.0, "h": 0.5, "style": "plank", "float": true},
+	{"id": "vw3", "c": Vector2(-50, -6), "s": Vector2(7, 7), "base": 0.0, "h": 5.5, "style": "house"},
+	{"id": "vw_cr1", "c": Vector2(-43, -14), "s": Vector2(2.2, 2.2), "base": 0.0, "h": 2.2, "style": "crates"},
+	{"id": "vw_cr2", "c": Vector2(-43.5, 4), "s": Vector2(3.3, 2.2), "base": 0.0, "h": 1.1, "style": "crates"},
+	{"id": "vw4", "c": Vector2(-50, 12), "s": Vector2(8, 7), "base": 0.0, "h": 3.0, "style": "house"},
+	{"id": "vw_tank", "c": Vector2(-47, 24), "s": Vector2(3, 3), "base": 0.0, "h": 10.0, "style": "tank"},
+	{"id": "vw5", "c": Vector2(-50, 36), "s": Vector2(9, 8), "base": 0.0, "h": 4.5, "style": "house"},
+	{"id": "vw_cr3", "c": Vector2(-54, 24), "s": Vector2(2.2, 2.2), "base": 0.0, "h": 1.1, "style": "crates"},
+	# ---- 동쪽 보급 기지 ----
+	{"id": "eo1", "c": Vector2(50, -32), "s": Vector2(8, 7), "base": 0.0, "h": 4.0, "style": "house"},
+	{"id": "eo_br", "c": Vector2(50, -25.25), "s": Vector2(2.4, 6.5), "base": 3.5, "h": 0.5, "style": "plank", "float": true},
+	{"id": "eo2", "c": Vector2(50, -19), "s": Vector2(7, 6), "base": 0.0, "h": 4.0, "style": "house"},
+	{"id": "eo2_top", "c": Vector2(51, -19), "s": Vector2(4, 4), "base": 4.0, "h": 3.2, "style": "house", "on": "eo2"},
+	{"id": "eo_cr1", "c": Vector2(45.5, -6), "s": Vector2(2.2, 2.2), "base": 0.0, "h": 1.1, "style": "crates"},
+	{"id": "eo_cr2", "c": Vector2(48.5, -5), "s": Vector2(2.2, 2.2), "base": 0.0, "h": 2.2, "style": "crates"},
+	{"id": "eo_cr3", "c": Vector2(51.8, -6), "s": Vector2(2.2, 3.3), "base": 0.0, "h": 3.3, "style": "crates"},
+	{"id": "eo_cr4", "c": Vector2(55.5, -2.5), "s": Vector2(3.3, 3.3), "base": 0.0, "h": 1.1, "style": "crates"},
+	{"id": "eo_tank", "c": Vector2(52, 8), "s": Vector2(3, 3), "base": 0.0, "h": 10.0, "style": "tank"},
+	{"id": "eo3", "c": Vector2(50, 24), "s": Vector2(8, 8), "base": 0.0, "h": 3.5, "style": "house"},
+	{"id": "eo_cr5", "c": Vector2(44.5, 37), "s": Vector2(3.3, 2.2), "base": 0.0, "h": 1.1, "style": "crates"},
+	{"id": "eo_cr6", "c": Vector2(54, 44), "s": Vector2(2.2, 2.2), "base": 0.0, "h": 2.2, "style": "crates"},
+	# ---- 북쪽 원거리 사격장 + 망루 ----
+	{"id": "lr_cr1", "c": Vector2(12, -46), "s": Vector2(2.2, 1.1), "base": 0.0, "h": 1.1, "style": "crates"},
+	{"id": "lr_cr2", "c": Vector2(25, -48.5), "s": Vector2(2.2, 2.2), "base": 0.0, "h": 2.2, "style": "crates"},
+	{"id": "lr_cr3", "c": Vector2(35, -55), "s": Vector2(3.3, 2.2), "base": 0.0, "h": 1.1, "style": "crates"},
+	{"id": "lr_perch", "c": Vector2(40, -50), "s": Vector2(5, 5), "base": 0.0, "h": 4.0, "style": "house"},
+	{"id": "lk_p1", "c": Vector2(-25, -53), "s": Vector2(0.6, 0.6), "base": 0.0, "h": 3.6, "style": "post"},
+	{"id": "lk_p2", "c": Vector2(-19, -53), "s": Vector2(0.6, 0.6), "base": 0.0, "h": 3.6, "style": "post"},
+	{"id": "lk_p3", "c": Vector2(-25, -47), "s": Vector2(0.6, 0.6), "base": 0.0, "h": 3.6, "style": "post"},
+	{"id": "lk_p4", "c": Vector2(-19, -47), "s": Vector2(0.6, 0.6), "base": 0.0, "h": 3.6, "style": "post"},
+	{"id": "lk_deck", "c": Vector2(-22, -50), "s": Vector2(7, 7), "base": 3.6, "h": 0.4, "style": "deck", "float": true},
+	{"id": "lk_cr", "c": Vector2(-36, -52), "s": Vector2(2.2, 2.2), "base": 0.0, "h": 2.2, "style": "crates"},
+	# ---- 남쪽 바위 언덕 ----
+	{"id": "sa_p1", "c": Vector2(-6, 50), "s": Vector2(2.4, 2.4), "base": 0.0, "h": 6.0, "style": "rock"},
+	{"id": "sa_br", "c": Vector2(0, 50), "s": Vector2(9.6, 2.4), "base": 5.5, "h": 0.5, "style": "plank", "float": true},
+	{"id": "sa_p2", "c": Vector2(6, 50), "s": Vector2(2.4, 2.4), "base": 0.0, "h": 6.0, "style": "rock"},
+	{"id": "s_rock1", "c": Vector2(-30, 52), "s": Vector2(6, 5), "base": 0.0, "h": 3.0, "style": "rock"},
+	{"id": "s_rock2", "c": Vector2(-19, 55), "s": Vector2(4, 4), "base": 0.0, "h": 5.0, "style": "rock"},
+	{"id": "s_cr1", "c": Vector2(16, 47), "s": Vector2(2.2, 2.2), "base": 0.0, "h": 2.2, "style": "crates"},
+	{"id": "s_cr2", "c": Vector2(20, 54), "s": Vector2(3.3, 2.2), "base": 0.0, "h": 1.1, "style": "crates"},
+	{"id": "s_stage", "c": Vector2(31, 50), "s": Vector2(10, 6), "base": 0.0, "h": 1.1, "style": "terrace"},
 ]
 
 const RAMPS := [
@@ -76,6 +128,14 @@ const RAMPS := [
 	{"from": Vector3(-28, 0, 20.5), "to": Vector3(-28, 3.0, 15), "w": 2.6, "top": "dm_hall", "stairs": true},
 	{"from": Vector3(-8, 0, 31), "to": Vector3(-13, 2.0, 31), "w": 2.4, "top": "dm_stand", "stairs": false},
 	{"from": Vector3(34, 0, 19.5), "to": Vector3(34, 3.0, 14), "w": 2.6, "top": "sp_bal", "stairs": true},
+	# 바깥 띠
+	{"from": Vector3(-40.0, 0, -31), "to": Vector3(-45.6, 3.5, -31), "w": 2.6, "top": "vw1", "stairs": true},
+	{"from": Vector3(-38.5, 0, 37), "to": Vector3(-45.1, 4.5, 37), "w": 2.6, "top": "vw5", "stairs": true},
+	{"from": Vector3(-42.0, 0, 12), "to": Vector3(-45.6, 3.0, 12), "w": 2.6, "top": "vw4", "stairs": true},
+	{"from": Vector3(40.0, 0, -33), "to": Vector3(45.6, 4.0, -33), "w": 2.6, "top": "eo1", "stairs": true},
+	{"from": Vector3(50, 0, 34), "to": Vector3(50, 3.5, 28.6), "w": 2.6, "top": "eo3", "stairs": true},
+	{"from": Vector3(41, 0, -41.5), "to": Vector3(41, 4.0, -47.1), "w": 2.4, "top": "lr_perch", "stairs": true},
+	{"from": Vector3(-26.5, 0, -40.5), "to": Vector3(-26.5, 4.0, -46.0), "w": 2.4, "top": "lk_deck", "stairs": true},
 ]
 
 const LIFTS := [
@@ -89,15 +149,30 @@ const ZIPLINES := [
 	{"id": "zip_sw", "a": Vector3(-1.3, TOWER + 2.45, 1.3), "b": Vector3(-26.5, 3.0 + 2.3, 11.5), "from": "tower_c", "to": "dm_hall"},
 	{"id": "zip_se", "a": Vector3(1.3, TOWER + 2.45, 1.3), "b": Vector3(34.0, 3.0 + 2.3, 10.0), "from": "tower_c", "to": "sp_bal"},
 	{"id": "zip_sk", "a": Vector3(-18.6, 5.0 + 2.45, -26.4), "b": Vector3(-25.2, 3.5 + 2.3, -15.0), "from": "sk_spire", "to": "sk_hall"},
+	# 바깥: 마을 지붕에서 허수아비 오두막으로, 물탱크 탑에서 대련장 발코니로
+	{"id": "zip_vw", "a": Vector3(-48.5, 5.5 + 2.45, -4.5), "b": Vector3(-27.0, 3.0 + 2.3, 10.5), "from": "vw3", "to": "dm_hall"},
+	{"id": "zip_eo", "a": Vector3(51.0, 10.0 + 2.45, 9.0), "b": Vector3(35.0, 3.0 + 2.3, 11.0), "from": "eo_tank", "to": "sp_bal"},
 ]
 
-const JUMP_LINKS := [["sk_s1", "sk_s2"], ["sk_s2", "sk_f1"], ["sk_f1", "sk_f2"], ["sk_f2", "sk_spire"]]
+const JUMP_LINKS := [["sk_s1", "sk_s2"], ["sk_s2", "sk_f1"], ["sk_f1", "sk_f2"], ["sk_f2", "sk_spire"],
+	["eo_cr1", "eo_cr2"], ["eo_cr2", "eo_cr3"]]
 const TOP_LINKS := [["wall_n1", "gate_n"], ["gate_n", "wall_n2"], ["wall_s1", "gate_s"], ["gate_s", "wall_s2"],
-	["wall_w1", "gate_w"], ["gate_w", "wall_w2"], ["wall_e1", "gate_e"], ["gate_e", "wall_e2"]]
+	["wall_w1", "gate_w"], ["gate_w", "wall_w2"], ["wall_e1", "gate_e"], ["gate_e", "wall_e2"],
+	["vw2", "vw_br"], ["vw_br", "vw3"], ["eo1", "eo_br"], ["eo_br", "eo2"], ["sa_p1", "sa_br"], ["sa_br", "sa_p2"]]
 
 const PADS := [
 	{"id": "pad_sk", "c": Vector2(-34, -25), "to": Vector3(-28, 3.5 + 3.5, -13), "apex": 10.0, "area": "sk_top"},
 	{"id": "pad_aim", "c": Vector2(35, -35), "to": Vector3(29, 6.0, -30), "apex": 9.0, "area": "aim_p1"},
+	{"id": "pad_eo", "c": Vector2(45, 14), "to": Vector3(52, 10.0, 8), "apex": 13.5, "area": "eo_tank"},
+	{"id": "pad_vw", "c": Vector2(-41, 24), "to": Vector3(-47, 10.0, 24), "apex": 13.5, "area": "vw_tank"},
+]
+
+## 열기구 발판 (TempleMotion·LanternFerry 가 움직인다): 멈추는 자리를 차례로 돈다 (윗면 가운데)
+const BALLOONS := [
+	{"stops": [{"at": Vector3(-21.5, 4.0, -44.6), "wait": 2.2}, {"at": Vector3(5, 9.0, -50), "wait": 1.2},
+		{"at": Vector3(35.8, 4.1, -50), "wait": 2.2}, {"at": Vector3(8, 8.0, -47), "wait": 1.2}], "phase": 0.0},
+	{"stops": [{"at": Vector3(-24, 1.15, 45.8), "wait": 2.0}, {"at": Vector3(0, 8.2, 46.3), "wait": 1.2},
+		{"at": Vector3(31, 2.6, 45.4), "wait": 2.0}, {"at": Vector3(2, 8.6, 45.6), "wait": 1.2}], "phase": 0.5},
 ]
 
 const SAFE_SPOTS := [Vector3(0, 0.1, 7), Vector3(6, 0.1, 6), Vector3(-6, 0.1, 6), Vector3(0, 0.1, -7)]
@@ -105,7 +180,7 @@ const SAFE_SPOTS := [Vector3(0, 0.1, 7), Vector3(6, 0.1, 6), Vector3(-6, 0.1, 6)
 ## Arena.LAYOUTS 에 넣는 한 벌
 const LAYOUT := {"name": "P 협곡 훈련장", "blocks": BLOCKS, "ramps": RAMPS, "lifts": LIFTS, "ziplines": ZIPLINES,
 	"jump_links": JUMP_LINKS, "top_links": TOP_LINKS, "pads": PADS, "safe_spots": SAFE_SPOTS,
-	"half": HALF, "rings": RINGS}
+	"half": HALF, "rings": RINGS, "lanterns": BALLOONS}
 
 
 # ---------------- 풍경: 붉은 사암 협곡 ----------------
@@ -118,6 +193,8 @@ static func build_backdrop(a: Arena) -> void:
 	var sand := LowPoly.mat(Color(0.90, 0.72, 0.52), 0.95)
 	var red := LowPoly.mat(Color(0.74, 0.38, 0.26), 0.95)
 	var red2 := LowPoly.mat(Color(0.62, 0.30, 0.22), 0.95)
+	RenderStyle.surface(red, "rock", 9.0)
+	RenderStyle.surface(red2, "rock", 9.0)
 	var cream := LowPoly.mat(Color(0.95, 0.84, 0.68), 0.95)
 	var sage := LowPoly.mat(Color(0.52, 0.60, 0.36), 0.95)
 	var water := LowPoly.mat(Color(0.30, 0.62, 0.66), 0.15, 0.1)
@@ -133,7 +210,7 @@ static func build_backdrop(a: Arena) -> void:
 		var seg := LowPoly.part(root, LowPoly.box(Vector3(14, 0.1, 54)), water, Vector3(x, CANYON_Y + 0.05, z), Vector3(0, sin(k * 0.9 + 0.5) * 22.0, 0))
 		seg.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	# 우리 메사: 경기장 밑을 받치는 붉은 바위 (줄무늬 층)
-	var top_r := HALF * 1.05
+	var top_r := HALF * 1.12
 	for k in 4:
 		var y0 := -2.4 - k * 9.5
 		var r0 := top_r - k * 2.2
@@ -145,7 +222,7 @@ static func build_backdrop(a: Arena) -> void:
 	rng.seed = 31
 	for i in 11:
 		var ang := TAU * i / 11.0 + rng.randf_range(-0.15, 0.15)
-		var dist := rng.randf_range(95.0, 150.0)
+		var dist := rng.randf_range(118.0, 170.0)
 		var base := Vector3(cos(ang) * dist, CANYON_Y, sin(ang) * dist)
 		var w := rng.randf_range(10.0, 22.0)
 		var h := rng.randf_range(30.0, 58.0)
@@ -173,18 +250,50 @@ static func build_backdrop(a: Arena) -> void:
 		_no_shadow(arch)
 	for i in 9:
 		var ang := rng.randf() * TAU
-		var dist := rng.randf_range(58.0, 88.0)
+		var dist := rng.randf_range(92.0, 125.0)
 		var h := rng.randf_range(26.0, 44.0)
 		var p := Vector3(cos(ang) * dist, CANYON_Y + h * 0.5, sin(ang) * dist)
 		var sp := LowPoly.part(root, LowPoly.cyl(rng.randf_range(1.6, 2.6), rng.randf_range(3.0, 4.5), h, 6, 3), red if i % 2 == 0 else red2, p, Vector3.ZERO, 0.6, i + 300)
 		sp.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	# 골짜기 바닥의 덤불
-	for i in 40:
+	# 골짜기 바닥의 덤불·바위·마른 나무 (Nature 모델, 한 번에 그린다)
+	var flora := Nature.Batch.new(root, {"leaves": (sage as StandardMaterial3D).albedo_color, "rock": (red2 as StandardMaterial3D).albedo_color.lightened(0.1)})
+	for i in 72:
 		var ang := rng.randf() * TAU
 		var dist := rng.randf_range(50.0, 170.0)
-		var p := Vector3(cos(ang) * dist, CANYON_Y + 0.6, sin(ang) * dist)
-		var bush := LowPoly.part(root, LowPoly.sphere(rng.randf_range(1.2, 2.6), 6, 4), sage, p, Vector3.ZERO, 0.3, i + 400)
-		bush.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var p := Vector3(cos(ang) * dist, CANYON_Y, sin(ang) * dist)
+		if i % 4 == 3:
+			flora.add(Arena.ROCKS[i % Arena.ROCKS.size()], p, rng.randf() * TAU, rng.randf_range(3.5, 7.0))
+		else:
+			flora.add(Arena.BUSHES[i % 3], p, rng.randf() * TAU, rng.randf_range(3.0, 5.5), rng.randf_range(0.9, 1.05))
+	flora.done()
+	LowPoly.merge_static(root)
+
+
+## 바깥 띠 소품: 옥빛 깃발, 원거리 사격장 거리 표지판(에임 연습 단상 z -10.5 에서 잰 거리), 통·상자.
+## 모두 길을 막지 않는 자리 (벽 옆·구석). 충돌 없음, 한 덩어리로 합친다
+const AIM_LINE_Z := -10.5
+const BANNERS := [Vector3(-41.5, 0, -24), Vector3(-41.5, 0, 0), Vector3(-41.5, 0, 28), Vector3(41.5, 0, -12), Vector3(41.5, 0, 16),
+	Vector3(41.5, 0, 40), Vector3(-10, 0, -41.5), Vector3(4, 0, -41.5), Vector3(-12, 0, 41.5), Vector3(12, 0, 41.5),
+	Vector3(-57, 0, -57), Vector3(57, 0, -57), Vector3(-57, 0, 57), Vector3(57, 0, 57)]
+const BARRELS := [Vector3(-45.2, 0, -27.6), Vector3(-45.3, 0, -26.6), Vector3(45.4, 0, -14.0), Vector3(54.6, 0, 19.2),
+	Vector3(55.2, 0, 20.1), Vector3(-54.6, 0, 7.6), Vector3(33.5, 0, -53.0), Vector3(-30.5, 0, 48.6)]
+
+static func build_props(a: Arena) -> void:
+	var M: Dictionary = a._mats
+	if not CanyonKit.ok(M):
+		return
+	var root := Node3D.new()
+	root.name = "CanyonProps"
+	a.add_child(root)
+	for p in BANNERS:
+		var yaw := atan2(-p.x, -p.z)
+		CanyonKit.banner(root, M, a.place(p), a.yaw(yaw))
+	for i in BARRELS.size():
+		CanyonKit.put(root, "barrel", M, Transform3D(Basis(Vector3.UP, i * 1.3), a.place(BARRELS[i])))
+	# 원거리 사격장 거리 표지판 (단상 쪽을 본다)
+	for d in [20, 30, 40]:
+		var p := Vector3(4.5, 0, AIM_LINE_Z - d)
+		CanyonKit.dist_sign(root, M, a.place(p), a.yaw(0.0), "%dm" % d)
 	LowPoly.merge_static(root)
 
 

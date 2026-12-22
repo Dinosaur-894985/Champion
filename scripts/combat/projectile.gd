@@ -144,7 +144,7 @@ func _physics_process(delta: float) -> void:
 		velocity.y -= 18.0 * delta
 	else:
 		velocity.y -= GRAVITY * delta
-		if homing > 0.0 and is_instance_valid(target) and not bool(target.get("dead")):
+		if homing > 0.0 and is_instance_valid(target) and target.get("dead") != true:
 			var want := (_aim_point(target) - global_position)
 			if want.dot(velocity) > 0.0:   # 이미 지나쳤으면 따라가지 않는다
 				var spd := velocity.length()

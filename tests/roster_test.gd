@@ -57,8 +57,11 @@ func _check_storage() -> void:
 	# 2번 칸에 새 캐릭터 저장 → 지금 쓰는 캐릭터가 된다
 	var c := CharacterBuild.preset("암살자")
 	c.name = "  번개 발\n"
+	c.body = 1
 	c.save_to_slot(1)
 	b = CharacterBuild.load_saved()
+	_check("몸 모양 저장", b.body == 1 and CharacterBuild.load_slot(0).body == 0
+		and Net.build_from_dict(Net.build_to_dict(b)).body == 1, str(b.body))
 	_check("2번 칸 저장 → 지금 쓰는 캐릭터", CharacterBuild.active_slot() == 1 and b.weapon == "daggers" and b.name == "번개 발", b.name)
 	var all := CharacterBuild.load_all_slots()
 	_check("칸 목록", all.size() == 3 and all[0] != null and all[1] != null and all[2] == null)

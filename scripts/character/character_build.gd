@@ -45,8 +45,8 @@ const SKILLS := {
 	},
 	"grapple": {
 		"name": "갈고리", "cost": 2, "active": true, "cooldown": 7.0, "stamina": 12.0,
-		"range": 24.0, "speed": 24.0,
-		"desc": "조준한 곳(벽, 지붕, 땅, 작은 기둥·조형물, 상대)에 줄을 건다. 걸린 순간부터 줄이 점점 짧아져 휘며 끌려간다",
+		"range": 27.6, "speed": 24.0,
+		"desc": "조준한 곳(벽, 지붕, 땅, 작은 기둥·조형물, 상대)에 줄을 건다. 머리 위 높은 곳에 걸면 진자처럼 흔들려 날아간다(점프 키 꾹 = 감아 오르기, 앉기 키 꾹 = 줄 풀기, 한 번 더 = 놓기). 땅에 박고 점프하면 높이 튀어 오른다",
 	},
 	"haste": {
 		"name": "질풍", "cost": 1, "active": true, "cooldown": 12.0, "stamina": 0.0,
@@ -66,8 +66,8 @@ const SKILLS := {
 	},
 	"time_slow": {
 		"name": "시간 감속", "cost": 3, "active": true, "cooldown": 16.0, "stamina": 10.0,
-		"duration": 3.0, "slow": 0.42, "range": 16.0,
-		"desc": "3초 동안 주변 시간이 느려진다. 상대의 움직임·공격·날아오는 것이 느려진다",
+		"duration": 3.0, "slow": 0.42, "range": 16.0, "area": 7.0,
+		"desc": "3초 동안 주변 시간이 느려진다. 둘레의 모든 상대의 움직임·공격·날아오는 것이 느려지고, 그 자리에 남은 감속 구역에 들어와도 느려진다",
 	},
 	"reflect": {
 		"name": "반사 방벽", "cost": 2, "active": true, "cooldown": 8.0, "stamina": 12.0,
@@ -76,8 +76,8 @@ const SKILLS := {
 	},
 	"rewind": {
 		"name": "되감기", "cost": 3, "active": true, "cooldown": 15.0, "stamina": 10.0,
-		"back": 3.0, "heal": 0.5, "travel": 2.0,
-		"desc": "시간을 거슬러 3초 전 자리로 2초 동안 감겨 돌아가고, 그동안 잃은 체력의 절반을 되찾는다. 되감는 동안은 맞지 않는다",
+		"back": 3.0, "heal": 0.5, "travel": 1.8,
+		"desc": "시간을 거슬러 3초 전 자리로 1.8초 만에 감겨 돌아가고, 그동안 잃은 체력의 절반을 되찾는다. 되감는 동안은 맞지 않는다",
 	},
 	"mark": {
 		"name": "표식", "cost": 2, "active": true, "cooldown": 10.0, "stamina": 8.0,
@@ -111,13 +111,24 @@ const PRESETS := {
 	"마법사": {"weapon": "magic", "stats": {"str": 4, "vit": 5, "agi": 5, "tec": 6, "end": 5}, "skills": ["reflect", "time_slow"]},
 }
 const PRESET_ORDER := ["검객", "탱커", "암살자", "사냥꾼", "광전사", "봉술가", "수리검사", "격투가", "사슬꾼", "궁수", "망치꾼", "총잡이", "마법사"]
-## 정해진 상대의 겉모습 [색, 피부, 머리, 옷 한 벌]
+## 정해진 상대의 겉모습 [색, 피부, 머리, 옷 한 벌, (부위 바꾸기)]
+## 모두 우리만의 옷(하늘 근위대·질풍·노을 순례자·수정 기갑)을 바탕으로, 캐릭터마다 부위·장신구·가면을 섞어 다르게 한다.
+## 가면은 예전 모습 그대로 둬서 누구인지 알아보기 쉽게 한다.
 const PRESET_LOOKS := {
-	"검객": [0, 1, 0, "knight"], "탱커": [3, 2, 3, "heavy"], "암살자": [4, 0, 1, "rogue"], "사냥꾼": [5, 3, 2, "lancer"],
-	"광전사": [1, 2, 2, "heavy"], "봉술가": [6, 1, 1, "monk"], "수리검사": [2, 0, 0, "shadow"], "격투가": [7, 3, 3, "brawler"],
-	"사슬꾼": [4, 2, 0, "shadow"], "궁수": [5, 1, 1, "lancer"],
+	"검객": [0, 1, 0, "guard", {"head": "iron"}],
+	"탱커": [3, 2, 3, "mech", {"head": "helm", "back": "cape"}],
+	"암살자": [4, 0, 1, "gale", {"head": "hood"}],
+	"사냥꾼": [5, 3, 2, "pilgrim", {"head": "visor", "torso": "gale", "back": "scarf"}],
+	"광전사": [1, 2, 2, "mech", {"head": "helm", "arms": "guard", "back": "tails"}],
+	"봉술가": [6, 1, 1, "pilgrim", {"head": "wood"}],
+	"수리검사": [2, 0, 0, "gale", {"head": "goggle", "back": "tails"}],
+	"격투가": [7, 3, 3, "gale", {"head": "fox", "torso": "brawler", "arms": "brawler", "back": "none"}],
+	"사슬꾼": [4, 2, 0, "gale", {"head": "goggle", "arms": "mech"}],
+	"궁수": [5, 1, 1, "pilgrim", {"head": "visor", "torso": "guard", "back": "cape"}],
 	"망치꾼": [1, 3, 3, "mech"], "총잡이": [2, 1, 2, "gale"], "마법사": [6, 0, 1, "pilgrim"],
 }
+## 랜덤 상대가 한 벌로 맞춰 입는 옷 (우리만의 옷). 섞어 입는 부위는 모든 옷에서 고른다.
+const RANDOM_SETS := ["guard", "gale", "pilgrim", "mech"]
 
 ## 옷과 장비: 부위마다 따로 고른다 (무기와 상관없다). 모양 이름은 BodyRig 가 그린다.
 ## back = 장신구(등): 망토·목도리·허리 천 (OutfitGear.BACK_ORDER)
@@ -149,6 +160,8 @@ const COLORS := [
 	["주황", Color(0.9, 0.42, 0.1)], ["먹색", Color(0.2, 0.21, 0.24)],
 ]
 const SKINS := [Color(0.96, 0.8, 0.66), Color(0.87, 0.67, 0.5), Color(0.66, 0.46, 0.3), Color(0.42, 0.28, 0.18)]
+## 몸 모양 (SkinModel 이 고르는 기본 몸과 옷)
+const BODIES := ["남자", "여자"]
 const HAIRS := ["짧은 머리", "묶은 머리", "뻗친 머리", "민머리"]
 const HAIR_COLORS := [Color(0.1, 0.08, 0.07), Color(0.35, 0.2, 0.1), Color(0.75, 0.6, 0.35), Color(0.55, 0.55, 0.58)]
 
@@ -159,7 +172,8 @@ var skills: Array = ["wall", "double_jump"]
 var color := 0
 var skin := 1
 var hair := 0
-var parts := {"head": "knight", "torso": "knight", "arms": "knight", "legs": "knight", "feet": "knight", "back": "none"}
+var body := 0
+var parts := {"head": "helm", "torso": "guard", "arms": "guard", "legs": "guard", "feet": "guard", "back": "cape"}   # 새 캐릭터: 하늘 근위대
 
 
 ## 부위가 고른 모양 (없거나 틀리면 기사)
@@ -292,6 +306,7 @@ func duplicate_build() -> CharacterBuild:
 	b.color = color
 	b.skin = skin
 	b.hair = hair
+	b.body = body
 	b.parts = parts.duplicate()
 	return b
 
@@ -401,8 +416,10 @@ static func random_build(rng: RandomNumberGenerator = null) -> CharacterBuild:
 	b.color = rng.randi_range(0, COLORS.size() - 1)
 	b.skin = rng.randi_range(0, SKINS.size() - 1)
 	b.hair = rng.randi_range(0, HAIRS.size() - 1)
-	# 옷: 한 벌로 맞추거나, 부위마다 섞어 입는다
-	b.wear_set(STYLE_ORDER[rng.randi_range(0, STYLE_ORDER.size() - 1)])
+	# 몸은 난수를 더 뽑지 않고 정한다 (뽑는 순서가 바뀌면 AI 점검 결과가 달라진다)
+	b.body = (b.color + b.skin * 3 + b.hair) % BODIES.size()
+	# 옷: 우리 옷 한 벌로 맞추거나, 부위마다 섞어 입는다 (뽑는 횟수는 예전과 같다)
+	b.wear_set(RANDOM_SETS[rng.randi_range(0, STYLE_ORDER.size() - 1) % RANDOM_SETS.size()])
 	if rng.randf() < 0.5:
 		for p in PART_ORDER:
 			if p != "back" and rng.randf() < 0.5:
@@ -443,11 +460,14 @@ static func preset(preset_name: String) -> CharacterBuild:
 	b.weapon = p.get("weapon", "sword")
 	b.stats = p.stats.duplicate()
 	b.skills = p.skills.duplicate()
-	var look: Array = PRESET_LOOKS.get(preset_name, [0, 1, 0, "knight"])
+	var look: Array = PRESET_LOOKS.get(preset_name, [0, 1, 0, "guard"])
 	b.color = look[0]
 	b.skin = look[1]
 	b.hair = look[2]
 	b.wear_set(look[3])
+	if look.size() > 4:
+		for k in look[4]:
+			b.parts[k] = look[4][k]
 	return b
 
 
@@ -481,6 +501,7 @@ func save_to_slot(slot: int) -> void:
 	cfg.set_value(sec, "color", color)
 	cfg.set_value(sec, "skin", skin)
 	cfg.set_value(sec, "hair", hair)
+	cfg.set_value(sec, "body", body)
 	cfg.set_value(sec, "parts", parts)
 	cfg.set_value("roster", "active", slot)
 	cfg.save(SAVE_PATH)
@@ -534,6 +555,7 @@ static func _read(cfg: ConfigFile, sec: String, look_sec: String) -> CharacterBu
 	cand.color = clampi(int(cfg.get_value(look_sec, "color", 0)), 0, COLORS.size() - 1)
 	cand.skin = clampi(int(cfg.get_value(look_sec, "skin", 1)), 0, SKINS.size() - 1)
 	cand.hair = clampi(int(cfg.get_value(look_sec, "hair", 0)), 0, HAIRS.size() - 1)
+	cand.body = clampi(int(cfg.get_value(look_sec, "body", 0)), 0, BODIES.size() - 1)
 	var pt = cfg.get_value(look_sec, "parts", {})
 	if pt is Dictionary:
 		for p in PART_ORDER:

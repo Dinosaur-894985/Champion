@@ -29,6 +29,7 @@ var _side := {}                    # "r"/"l" → {bones, cal, len...}
 var _targets := {"r": null, "l": null}
 var _kinds := {"r": "grip", "l": "grip"}
 var _blend := {"r": 1.0, "l": 1.0}  # 1 = 쥘 자리, 0 = 내려 둔 자리
+var _straight := {"r": 0.0, "l": 0.0}  # 손목을 아래팔과 한 줄로 펴는 정도 (0~1)
 var _hide_pos := {}               # 마지막으로 계산한 손목 자리 (부드럽게 내리기)
 ## 손목 노드: 손목 관절 자리와 방향을 매 프레임 따라간다 (붕대 같은 것을 붙인다). 길이 단위는 이 노드 공간
 var wrist := {}
@@ -97,9 +98,11 @@ func _chain() -> Transform3D:
 
 
 ## 그 팔이 쥘 자리. node 가 null 이면 팔을 내려 둔다
-func set_target(s: String, node: Node3D, kind := "grip") -> void:
+## straight: 손목을 아래팔과 한 줄로 펴는 정도 (주먹은 기본 0.85: 꺾이지 않은 곧은 주먹)
+func set_target(s: String, node: Node3D, kind := "grip", straight := -1.0) -> void:
 	_targets[s] = node
 	_kinds[s] = kind
+	_straight[s] = straight if straight >= 0.0 else (0.85 if kind == "fist" else 0.0)
 
 
 func set_meshes_visible(v: bool) -> void:
@@ -119,8 +122,6 @@ func _solve(s: String, node: Node3D) -> void:
 	var sg := 1.0 if s == "r" else -1.0
 	var sp: Vector3 = d.rest_sp + shoulder_shift[s]
 	var pole := Vector3(POLE.x * sg, POLE.y, POLE.z).normalized()
-	var a: float = d.a
-	var b: float = d.b
 	var c := GRIP_DEPTH * VIEW_SCALE
 	# 손목 자리와 손 방향
 	var wp: Vector3
@@ -161,40 +162,32 @@ func _solve(s: String, node: Node3D) -> void:
 		wp = low
 		hb = Basis(Quaternion(Vector3.DOWN, (low - sp).normalized()))
 
-	# 두 마디 IK: 손이 닿지 않으면 어깨가 따라 나온다 (화면 밖이라 보이지 않는다)
-	var dv := wp - sp
-	var L := dv.length()
-	var reach := a + b - 0.002
-	if L > reach:
-		# 먼저 어깨를 앞으로만 내민다 (위로 올라오면 화면을 가린다)
-		var fwd := Vector3(dv.x * 0.3, 0.0, dv.z).normalized()
-		# |dv - fwd*t| = reach 인 가장 작은 t
-		var bq := dv.dot(fwd)
-		var disc := bq * bq - (L * L - reach * reach)
-		if disc >= 0.0:
-			sp += fwd * (bq - sqrt(disc))
-		else:
-			sp += fwd * bq
-			var r := wp - sp
-			sp = wp - r.normalized() * reach
-			sp.y = minf(sp.y, SHOULDER.y + 0.06)
-		dv = wp - sp
-		L = minf(dv.length(), reach)
-	L = maxf(L, absf(a - b) + 0.01)
-	var dn := dv.normalized()
-	if node != null and _kinds[s] == "grip" and _blend[s] > 0.001:
-		# 팔꿈치를 손이 향한 쪽(손목 뒤 = 손 +Y)으로 끌어 손목이 덜 꺾이게 한다.
-		# 아래팔이 손과 한 줄이 되는 팔꿈치 자리 쪽으로 pole 을 기울인다 (바깥 아래 기본값과 반씩)
-		var ideal := wp + hb.y * b - sp
-		var ip := ideal - dn * ideal.dot(dn)
-		if ip.length() > 0.01:
-			pole = (pole.normalized() * 0.4 + ip.normalized() * 0.6 * _blend[s]).normalized()
-	var perp := pole - dn * pole.dot(dn)
-	if perp.length() < 0.001:
-		perp = Vector3(0, -1, 0) - dn * -dn.y
-	perp = perp.normalized()
-	var cos_a := clampf((a * a + L * L - b * b) / (2.0 * a * L), -1.0, 1.0)
-	var e := sp + dn * a * cos_a + perp * a * sqrt(1.0 - cos_a * cos_a)
+	var ik := _ik(s, sp, wp, hb, node, pole)
+	# 손목 펴기: 손(주먹·시위 쥔 손)이 아래팔과 한 줄이 되도록 손 방향을 아래팔 쪽으로 돌리고 다시 푼다
+	var st: float = _straight[s] * _blend[s]
+	if node != null and st > 0.001:
+		for _pass in 2:
+			var fy0 := ((ik[1] as Vector3) - wp).normalized()
+			if _kinds[s] == "fist":
+				var y := hb.y.slerp(fy0, st).normalized()
+				var z := hb.z - y * hb.z.dot(y)
+				if z.length() > 0.01:
+					z = z.normalized()
+					hb = Basis(y.cross(z), y, z)
+			else:
+				var ax := -hb.z
+				var y := fy0 - ax * fy0.dot(ax)
+				if y.length() > 0.01:
+					y = hb.y.slerp(y.normalized(), st)
+					y = (y - ax * y.dot(ax)).normalized()
+					var z := -ax
+					var g0 := wp - hb.y * c
+					hb = Basis(y.cross(z), y, z)
+					wp = g0 + y * c
+			ik = _ik(s, sp, wp, hb, node, pole)
+	sp = ik[0]
+	var e: Vector3 = ik[1]
+	var perp: Vector3 = ik[2]
 
 	# 관절 방향 (뼈가 -Y 로 뻗는다). 팔꿈치는 팔뚝이 앞(-Z)으로 접히는 경첩
 	var uy := (sp - e).normalized()
@@ -226,3 +219,46 @@ func _solve(s: String, node: Node3D) -> void:
 	_sk.set_bone_pose_rotation(d.lower, (g_up.inverse() * g_lo).get_rotation_quaternion())
 	_sk.set_bone_pose_rotation(d.hand, (g_lo.inverse() * g_ha).get_rotation_quaternion())
 	(wrist[s] as Node3D).transform = Transform3D(hb, wp)
+
+
+## 두 마디 IK → [어깨 자리, 팔꿈치 자리, 팔꿈치 굽는 쪽]
+func _ik(s: String, sp: Vector3, wp: Vector3, hb: Basis, node: Node3D, pole: Vector3) -> Array:
+	var d: Dictionary = _side[s]
+	var a: float = d.a
+	var b: float = d.b
+	# 두 마디 IK: 손이 닿지 않으면 어깨가 따라 나온다 (화면 밖이라 보이지 않는다)
+	var dv := wp - sp
+	var L := dv.length()
+	var reach := a + b - 0.002
+	if L > reach:
+		# 먼저 어깨를 앞으로만 내민다 (위로 올라오면 화면을 가린다)
+		var fwd := Vector3(dv.x * 0.3, 0.0, dv.z).normalized()
+		# |dv - fwd*t| = reach 인 가장 작은 t
+		var bq := dv.dot(fwd)
+		var disc := bq * bq - (L * L - reach * reach)
+		if disc >= 0.0:
+			sp += fwd * (bq - sqrt(disc))
+		else:
+			sp += fwd * bq
+			var r := wp - sp
+			sp = wp - r.normalized() * reach
+			sp.y = minf(sp.y, SHOULDER.y + 0.06)
+		dv = wp - sp
+		L = minf(dv.length(), reach)
+	L = maxf(L, absf(a - b) + 0.01)
+	var dn := dv.normalized()
+	if node != null and _blend[s] > 0.001:
+		# 팔꿈치를 손이 향한 쪽(손목 뒤 = 손 +Y)으로 끌어 손목이 덜 꺾이게 한다.
+		# 아래팔이 손과 한 줄이 되는 팔꿈치 자리 쪽으로 pole 을 기울인다 (바깥 아래 기본값과 반씩)
+		var ideal := wp + hb.y * b - sp
+		var ip := ideal - dn * ideal.dot(dn)
+		if ip.length() > 0.01:
+			pole = (pole.normalized() * 0.4 + ip.normalized() * 0.6 * _blend[s]).normalized()
+	var perp := pole - dn * pole.dot(dn)
+	if perp.length() < 0.001:
+		perp = Vector3(0, -1, 0) - dn * -dn.y
+	perp = perp.normalized()
+	var cos_a := clampf((a * a + L * L - b * b) / (2.0 * a * L), -1.0, 1.0)
+	var e := sp + dn * a * cos_a + perp * a * sqrt(1.0 - cos_a * cos_a)
+
+	return [sp, e, perp]

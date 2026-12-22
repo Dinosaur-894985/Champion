@@ -1,12 +1,13 @@
 extends SceneTree
 ## 손·무기 맞물림 확인 사진 (눈으로 확인용): 무기마다 윗몸을 가까이서 세 방향(앞·옆·뒤옆)으로 찍는다.
 ##   장면: stance(서 있기) / run(달리기) / 공격 자세 몇 개 → 폴더에 grip_장면_무기_방향.png
-## 실행: xvfb-run godot --fixed-fps 60 --resolution 900x900 -s res://tests/grip_shots.gd -- shots=폴더 [only=spear,magic] [scenes=stance,run]
+##   hands=1 이면 두 손을 아주 가까이서 (손가락 쥐는 모양 확인): grip_장면_무기_hr/hl.png
+## 실행: xvfb-run godot --fixed-fps 60 --resolution 900x900 -s res://tests/grip_shots.gd -- shots=폴더 [only=spear,magic] [scenes=stance,run,windup,slash,block,cleave,sweep,overhead]
 
 const GAME := preload("res://scenes/main.tscn")
 const DT := 1.0 / 60.0
 const GAP := 4.0
-const VIEWS := {"front": 0.0, "side": 90.0, "back": 150.0}
+var VIEWS := {"front": 0.0, "side": 90.0, "back": 150.0}
 
 var _game: Node
 var _dir := ""
@@ -25,6 +26,8 @@ func _initialize() -> void:
 			_dir = a.substr(6)
 		elif a.begins_with("only="):
 			_only = a.substr(5)
+		elif a == "hands=1":
+			VIEWS = {"hr": 0.0, "hl": 0.0, "hr2": 1.0, "hl2": 1.0}
 		elif a.begins_with("scenes="):
 			_scenes = Array(a.substr(7).split(","))
 	Game.next_mode = "duel"
@@ -38,12 +41,16 @@ func _pose_for(scene: String, w: String) -> Array:
 	match scene:
 		"slash":
 			return Weapons.move(w, "slash1").body.strike
+		"slash2w":
+			return Weapons.move(w, "slash2").body.windup
 		"windup":
 			return Weapons.move(w, "slash1").body.windup
 		"thrust":
 			return Weapons.move(w, "thrust").body.strike if Weapons.move(w, "thrust").has("body") else MoveSet.BODY_POSES.guard
 		"block":
 			return Weapons.body_pose(w, "block")
+		"cleave", "sweep", "overhead", "heavy", "charge":
+			return Weapons.move(w, scene).body.strike
 	return MoveSet.BODY_POSES.guard
 
 
@@ -99,6 +106,9 @@ func _process(_d: float) -> bool:
 		var view: String = VIEWS.keys()[k % VIEWS.size()]
 		if i % 3 == 0:
 			var p := (r.get_parent() as Node3D).global_position
+			if view.begins_with("h"):
+				_hand_cam(r, view)
+				return false
 			# 몸 앞(-Z 가 몸 앞이고 몸이 PI 돌아 있으니 세계 +Z 쪽이 앞)
 			_cam.global_position = p + Vector3(0, 1.35, 2.7).rotated(Vector3.UP, deg_to_rad(VIEWS[view]))
 			_cam.look_at(p + Vector3(0, 1.15, 0))
@@ -117,4 +127,19 @@ func _start_scene() -> void:
 	_t = 0
 	var scene: String = _scenes[_scene_i]
 	for r in _rigs:
-		r.set_pose(_pose_for(scene, r.weapon), 30.0)
+		r.set_pose(_pose_for(scene, r.weapon), 12.0 if scene.begins_with("windup") or scene.ends_with("w") else 30.0)   # 준비 자세는 게임처럼 천천히
+
+
+## 손 가까이: 손뼈 자리를 몸 앞 비스듬히 / 손등 바깥쪽에서 본다
+func _hand_cam(r: BodyRig, view: String) -> void:
+	var sk: Skeleton3D = r._skin.skeleton
+	var hb := sk.find_bone("hand_r" if view.begins_with("hr") else "hand_l")
+	var mb := sk.find_bone("middle_01_r" if view.begins_with("hr") else "middle_01_l")
+	var hp := sk.global_transform * sk.get_bone_global_pose(hb).origin
+	var mp := sk.global_transform * sk.get_bone_global_pose(mb).origin
+	var c := hp.lerp(mp, 0.6)
+	var body := (r.get_parent() as Node3D).global_position
+	var out := Vector3(c.x - body.x, 0, c.z - body.z).normalized()
+	var off := (Vector3(0, 0.12, 0) + Vector3(0, 0, 1) * 0.38) if not view.ends_with("2") else (out * 0.28 + Vector3(0, 0.02, 0.3))
+	_cam.global_position = c + off
+	_cam.look_at(c)

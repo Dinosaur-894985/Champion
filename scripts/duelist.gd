@@ -44,21 +44,26 @@ var charge_chance := 0.18       # 거리가 벌어졌을 때 차지 베기
 var read_skill := 0.55          # 상대 공격 방향을 보고 맞게 막을 확률 (나머지는 버릇으로 짐작)
 var feint_chance := 0.3         # 공격 준비 중 방향을 바꾸거나 잡기로 바꾸는 속임수
 var grab_chance := 0.35         # 막고 있는 상대에게 다가가 잡기
-## 난이도: Game.ai_difficulty() 가 정한다. "normal"(보통)은 위 기본값 그대로.
+## 난이도: Game.ai_difficulty() 가 정한다. 위 기본값에 난이도 표를 덮어쓴다.
 ## 쉬움은 굼뜨고 덜 막고 덜 아프게, 어려움은 빨리 읽고 잘 막고 속임수도 자주.
 ## read: 공격 방향 읽기 더하기, windup: 휘두르는 준비·회복 시간 배율, damage: 주는 피해 배율,
 ## special: 필살기가 차면 쓰는 확률
 ## 어려움 전용: late_read 늦게 방향 틀기, stun 휘청 시간 배율, taken 받는 피해 배율, kite 원거리 무기 거리 벌리기.
-## 어려움 목표: 사람처럼 반응하는 점검 봇(bot=good react=12)이 20%대만 이기기 (연습 상대)
+## ult_sense: 상대 필살기를 알아보고 제때 피하는 확률 (_answer_ult).
+## 목표 (점검 봇 bot=good react=12 ult=1, 필살기까지 쓰는 사람 흉내): 보통 약 50%, 어려움 약 20%만 봇이 이긴다.
+## 2026-12-14 보통을 올림: 예전 보통은 필살기 쓰는 봇에게 거의 다 졌다 (쉬움은 그대로).
 const DIFFICULTY := {
 	"easy": {"aggression": 0.48, "block_chance": 0.28, "parry_chance": 0.14, "dodge_chance": 0.08,
 		"reaction_time": 0.2, "counter_chance": 0.35, "combo_chance": 0.35, "charge_chance": 0.12,
 		"feint_chance": 0.1, "grab_chance": 0.18, "read": -0.15, "windup": 1.2, "damage": 0.85, "special": 0.3},
-	"normal": {},
+	"normal": {"aggression": 0.6, "block_chance": 0.53, "parry_chance": 0.37, "dodge_chance": 0.2,
+		"reaction_time": 0.07, "counter_chance": 0.78, "combo_chance": 0.62, "read": 0.08, "feint_chance": 0.36,
+		"grab_chance": 0.4, "windup": 0.92, "damage": 1.08, "special": 0.7, "late_read": 0.35, "stun": 0.75,
+		"taken": 0.88, "ult_sense": 0.6},
 	"hard": {"aggression": 0.62, "block_chance": 0.58, "parry_chance": 0.42, "dodge_chance": 0.24,
 		"reaction_time": 0.05, "counter_chance": 0.85, "combo_chance": 0.68, "charge_chance": 0.2,
 		"feint_chance": 0.42, "grab_chance": 0.45, "read": 0.15, "windup": 0.84, "damage": 1.15, "special": 0.8,
-		"late_read": 0.75, "stun": 0.5, "taken": 0.7, "kite": 2.4},
+		"late_read": 0.75, "stun": 0.5, "taken": 0.7, "kite": 2.4, "ult_sense": 0.9},
 }
 const DIFFICULTY_NAMES := {"easy": "쉬움", "normal": "보통", "hard": "어려움"}
 var difficulty := "normal"
@@ -73,6 +78,9 @@ var _stun_scale := 1.0          # 휘청·튕겨남에서 정신 차리는 시�
 var _taken_scale := 1.0         # 받는 피해 배율 (몸이 단단하다)
 var _late_checked := false
 var _kite_scale := 1.0          # 활·지팡이·총·수리검: 붙으면 뒤로 빠져 거리를 벌리는 정도
+## 상대 필살기 알아보기: 어떤 필살기가 언제 오는지 알고 제때 옆으로 피할 확률 (쉬움 0 = 예전처럼 대충 막거나 피함)
+var ult_sense := 0.0
+var _hold_fire := 0.0           # 한손검 받아치기 자세 앞에서는 이 시간 동안 치지 않는다
 ## 튜토리얼 연습 상대: 혼자 판단하지 않고, 다가와 서서 천천히 한 방씩만 휘두른다.
 ## 막거나 피하지 않고, 속임수도 안 쓰고, 쓰러지지도 않는다 (scripts/tutorial.gd 가 조종).
 var tutor := false
@@ -158,6 +166,7 @@ var _face := Vector3.ZERO       # 길을 따라갈 때 바라볼 방향 (ZERO �
 var _climb_top := 0.0
 var _climb_dir := Vector3.ZERO
 var _stuck_t := 0.0
+var _stuck_n := 0                # 같은 자리에서 연달아 걸린 횟수
 var _flying := false           # 바람 발판에 날려 가는 중 (궤적을 그대로 따른다)
 var _fly_grace := 0.0
 var _stuck_pos := Vector3.ZERO
@@ -165,7 +174,7 @@ var _ray := PhysicsRayQueryParameters3D.new()
 var _dj_pending := false        # 점프 꼭대기에서 이중 점프
 var _grap_point := Vector3.ZERO
 var _grap_on_target := false
-var _rope: MeshInstance3D
+var _rope: GrappleLine
 
 var rig: BodyRig
 var _step_dist := 0.0
@@ -211,7 +220,7 @@ func _ready() -> void:
 		_trail_leg = SwingTrail.attach(null, self, rig.foot_tip, rig.foot_base, weapon)
 	for n in ["idle", "approach", "circle"]:
 		sm.add(n, Callable(), _neutral_update)
-	sm.add("windup", _windup_enter, _windup_update) \
+	sm.add("windup", _windup_enter, _windup_update, _windup_exit) \
 		.add("strike", _strike_enter, _strike_update) \
 		.add("recover", _recover_enter, _recover_update) \
 		.add("block", _block_enter, _block_update) \
@@ -288,6 +297,7 @@ func _physics_process(delta: float) -> void:
 	if active and not dead:
 		add_gauge(Weapons.GAUGE.regen * delta)
 	_alert = maxf(_alert - delta, 0.0)
+	_hold_fire = maxf(_hold_fire - delta, 0.0)
 	_move_cd -= delta
 	if state == "idle":
 		_tutor_cd -= delta
@@ -401,10 +411,12 @@ func _apply_difficulty() -> void:
 				_taken_scale = float(d.taken)
 			"kite":
 				_kite_scale = float(d.kite)
+			"ult_sense":
+				ult_sense = float(d.ult_sense)
 			_:
 				set(k, d[k])
 	# 무기 표 ai 칸의 어려움 전용 보정 (빠른 무기는 어려움 특성과 겹쳐 유난히 세짐)
-	if difficulty == "hard":
+	if difficulty in ["normal", "hard"]:
 		late_read *= _style("hard_late_read")
 		_damage_scale *= _style("hard_damage")
 		_taken_scale *= _style("hard_taken")
@@ -494,6 +506,11 @@ func _think() -> void:
 		return
 	if _grab_wait > 0.0:
 		_think_t = 0.1   # 잡으러 다가가는 중
+		return
+	if _hold_fire > 0.0:
+		# 상대가 받아치기 자세다: 치면 당한다. 거리를 두고 돌며 검기를 피할 준비
+		sm.go("circle")
+		_think_t = minf(_hold_fire, 0.2)
 		return
 	if _think_skills():
 		return
@@ -695,6 +712,8 @@ func on_target_attack(kind: String) -> void:
 		mind.saw_grab()
 	else:
 		mind.saw_attack(dir)
+	if kind == "special" and _answer_ult():
+		return
 	if kind != "grab" and Weapons.move(target.weapon, kind).has("projectile") and skills.can_use("reflect") \
 			and (_can_react() or state == "block") and randf() < 0.6:
 		# 던지거나 쏘려 한다: 반사 방벽을 세워 되돌려 보낸다
@@ -773,6 +792,59 @@ func on_target_attack(kind: String) -> void:
 		_dash_dir(-0.2, 1.0)   # 옆으로 피하기
 	elif r < block + dodge + 0.1:
 		_dash_dir(-1.0, 0.4)
+
+
+## 상대 필살기를 알아보고 맞춰 피한다 (난이도 ult_sense 만큼). 대처했으면 true.
+## 필살기마다 위험이 오는 때가 달라서, 그때에 맞춰 무적 대시(옆으로)를 쓴다.
+func _answer_ult() -> bool:
+	if ult_sense <= 0.0 or not (_can_react() or state in ["block", "windup"]) or randf() > ult_sense:
+		return false
+	var data: Dictionary = Weapons.move(target.weapon, "special")
+	var eff := str(data.get("effect", ""))
+	var wu := float(data.get("windup", 0.1))
+	var act := float(data.get("active", 0.3))
+	if state == "windup" and _attack != "special":
+		_back_to_neutral()   # 휘두르려던 걸 거둔다 (받아치기·돌진에 맞부딪치지 않게)
+	match eff:
+		"vow":
+			# 받아치기 자세: 치지 말고 기다렸다가, 자세가 끝나며 날아오는 검기를 옆으로 피한다
+			_hold_fire = wu + act + 0.15
+			_ult_dodge_later(wu + act - 0.1)
+		"colossus", "snipe":
+			# 모으는 필살기: 놓는 순간(on_target_ult_event)에 피한다. 그동안은 옆으로 돈다
+			_hold_fire = 0.6
+			sm.go("circle")
+		"leap":
+			_ult_dodge_later(wu + act * 0.75)
+		"javelin", "bolt", "meteor":
+			_ult_dodge_later(wu)
+		"dance":
+			return false   # 순간이동 베기는 피할 수 없다: 예전처럼 막거나 버틴다
+		_:
+			# 오래 가는 필살기(회전 방벽, 끌어당김, 총 난사, 칼날 궤도): 바로 물러나며 피한다
+			_ult_dodge_later(wu, -0.7)
+	return true
+
+
+## t초 뒤(반응 시간 빼고) 무적 대시로 피한다. back: 뒤로 빠지는 정도 (0 = 순수 옆)
+func _ult_dodge_later(t: float, back := -0.25) -> void:
+	await get_tree().create_timer(maxf(t - 0.06, 0.0), false).timeout
+	if dead or not active or not (_can_react() or state in ["block", "dash"]):
+		return
+	if skills.can_use("blink") and randf() < 0.5:
+		_blink_dodge()
+		return
+	_dash_dir(back, 1.0)
+
+
+## 모으는 필살기(대검·활)를 놓았다: 반응 시간 뒤 옆으로 피한다
+func on_target_ult_event(kind: String) -> void:
+	if kind != "release" or ult_sense <= 0.0 or tutor or dead or not active or _blind():
+		return
+	_hold_fire = 0.0
+	if randf() > ult_sense:
+		return
+	_ult_dodge_later(reaction_time + 0.02, 0.0)
 
 
 ## 플레이어가 공격을 멈췄을 때 (속임수). 자주 속이면 다음엔 덜 서둘러 막는다.
@@ -880,7 +952,8 @@ func _squad_wait_move() -> void:
 	to.y = 0
 	var l := to.length()
 	if l > 0.6:
-		var spd := _speed() if l < 4.0 else maxf(_speed(), RUN_SPEED * 0.8 * build.speed_mult())
+		# 자리가 멀거나, 차례를 막 마치고 내 코앞에 있으면 재빨리 물러난다 (다음 AI 와 엉키지 않게)
+		var spd := _speed() if l < 2.5 and _dist > 3.5 else maxf(_speed(), RUN_SPEED * 0.8 * build.speed_mult())
 		_move = to / l * minf(spd, l * 2.5)
 	else:
 		var side := Vector3(-_dir.z, 0, _dir.x)
@@ -892,6 +965,9 @@ func _squad_wait_move() -> void:
 func _start_attack(kind: String) -> void:
 	if spar and not _spar_engaged():
 		_back_to_neutral()   # 대련 상대는 (반격을 켜지 않으면) 때리지 않는다
+		return
+	if squad and not squad.may_attack(self) and not tutor:
+		_back_to_neutral()   # 여럿이 싸울 때 차례가 아니면 반격·연속기도 참는다 (막기·피하기는 한다)
 		return
 	if _mv(kind).has("projectile") and ammo_max > 0 and ammo <= 0:
 		kind = "slash1"   # 수리검이 떨어졌다: 손에 쥔 칼날로 벤다
@@ -986,6 +1062,13 @@ func _windup_enter(_d: Dictionary) -> void:
 		_play("warn_heavy" if data.warn == "heavy" else "warn_light")
 
 
+## 준비가 끊기면 (맞거나 피하거나) 활 시위를 놓는다
+func _windup_exit() -> void:
+	if not rig.bow_model.is_empty() and sm.state != "strike":
+		Weapons.set_bow_draw(rig.bow_model, 0.0)
+	rig.bow_draw = 0.0
+
+
 func _windup_update(_delta: float) -> void:
 	var data: Dictionary = _mv(_attack)
 	_turn_speed = WINDUP_TURN_SPEED
@@ -995,7 +1078,9 @@ func _windup_update(_delta: float) -> void:
 	rig.glow(rig.blade_mat.emission, k * k * 3.5)
 	if not rig.bow_model.is_empty():
 		# 활: 시위를 당긴다
-		Weapons.set_bow_draw(rig.bow_model, k * (1.0 if _attack == "charge" else 0.6) if data.has("projectile") or _attack == "special" else 0.0)
+		var dk := k * (1.0 if _attack == "charge" else 0.6) if data.has("projectile") or _attack == "special" else 0.0
+		rig.bow_draw = dk
+		Weapons.set_bow_draw(rig.bow_model, dk)
 	if _attack == "charge":
 		# 힘을 모으며 천천히 다가온다
 		rig.tremble = k
@@ -1127,6 +1212,7 @@ func _strike_enter(_d: Dictionary) -> void:
 	_kick_pose(data, 1.0)
 	if not rig.bow_model.is_empty():
 		Weapons.set_bow_draw(rig.bow_model, 0.0)
+		rig.bow_draw = 0.0
 	rig.tremble = 0.0
 	if _attack == "special":
 		_play("sp_" + str(data.effect))
@@ -1353,6 +1439,16 @@ func _check_stuck(delta: float) -> void:
 		velocity.y = 5.5
 		_repath_t = 0.0
 		stats["unstuck"] = stats.get("unstuck", 0) + 1
+		_stuck_n += 1
+		if _stuck_n >= 2:
+			# 뛰어도 그대로면 (낮은 천장 밑 모서리 등에 끼임): 뒤로 비스듬히 물러났다가 다시 간다. 좌우는 번갈아.
+			var side := Vector3(-_face.z, 0, _face.x) * (1.0 if _stuck_n % 2 == 0 else -1.0)
+			_push = (-_face + side).normalized() * 6.0
+		if _stuck_n >= 3:
+			# 그래도 꼼짝 않으면 몸이 바닥 이음매에 박힌 것: 살짝 들어 올려 빼낸다
+			global_position += Vector3.UP * 0.15 + (-_face) * 0.2
+	else:
+		_stuck_n = 0
 	_stuck_t = 0.0
 	_stuck_pos = global_position
 
@@ -1620,6 +1716,8 @@ func _take_hit(info: Dictionary, dir: Vector3) -> String:
 		_play(_wsnd("clash"))
 		combat_event.emit("상대 철벽!", Color(1.0, 0.85, 0.4))
 		_push = dir * 1.5
+		_iron_flash = 1.0
+		Fx.sparks(get_parent(), global_position + Vector3.UP * 1.2 - dir * 0.9, -dir, 22, SkillFx.C_IRON)
 		return "blocked"
 	var facing := -global_transform.basis.z
 	facing.y = 0
@@ -1635,6 +1733,7 @@ func _take_hit(info: Dictionary, dir: Vector3) -> String:
 			_apply_damage(damage / 2, dir, true)
 			if not dead:
 				_stagger(MoveSet.REACTIONS.guard_break.time)
+				rig.react("guard_break")
 			return "hit"
 		_play(_wsnd("clash"), -4.0)
 		_push = dir * (3.0 if big else 1.5)
@@ -1663,6 +1762,7 @@ func _take_hit(info: Dictionary, dir: Vector3) -> String:
 			_apply_damage(damage / 2, dir, true)
 			if not dead:
 				_stagger(MoveSet.REACTIONS.guard_break.time)
+				rig.react("guard_break")
 			return "hit"
 		_play(_wsnd("clash"))
 		_push = dir * (4.0 if big else 2.0)
@@ -1674,6 +1774,7 @@ func _take_hit(info: Dictionary, dir: Vector3) -> String:
 			_apply_damage(damage / 2, dir, true)
 			if not dead:
 				_stagger(MoveSet.REACTIONS.guard_break.time)
+				rig.react("guard_break")
 			return "hit"
 		if randf() < counter_chance and not info.get("projectile", false):
 			# 막아낸 뒤 상대가 튕겨난 틈에 바로 반격
@@ -1850,14 +1951,8 @@ func _blink_dodge() -> void:
 # --- 갈고리 ---
 
 func _build_rope() -> void:
-	_rope = MeshInstance3D.new()
-	var m := BoxMesh.new()
-	m.size = Vector3(0.025, 0.025, 1.0)
-	_rope.mesh = m
-	_rope.material_override = SkillFx.web_material()
-	_rope.top_level = true
-	_rope.visible = false
-	_rope.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_rope = GrappleLine.new()
+	_rope.name = "GrappleLine"
 	add_child(_rope)
 
 
@@ -1899,7 +1994,6 @@ func _grapple_enter(d: Dictionary) -> void:
 	_grap_point = d.point
 	_grap_on_target = d.on_target
 	_hooking = bool(d.get("hook", false))
-	_rope.visible = not _hooking
 	if _hooking:
 		_kill_chain()
 		_chain_fx = ChainFx.shoot(get_parent(), _chain_from(), target if _grap_on_target else _grap_point, 0.1, 3.0, 0.15)
@@ -1913,6 +2007,7 @@ func _grapple_enter(d: Dictionary) -> void:
 ## 줄이 붙는 순간: 붙은 자리에 하얀 고리가 퍼지고, 왼손을 내민다
 func _web_shot_fx(at: Vector3) -> void:
 	_cast_hand(0.5)
+	_rope.fire(_rope_hand(), at, Vector3.ZERO)
 	SkillFx.ring(get_parent(), at, SkillFx.C_WEB, 0.8, 0.3, (global_position + Vector3.UP - at).normalized())
 	Fx.sparks(get_parent(), at, (global_position - at).normalized(), 10, SkillFx.C_WEB)
 
@@ -1927,7 +2022,7 @@ func _grapple_update(_delta: float) -> void:
 	var d := to.length()
 	_face = Vector3(to.x, 0, to.z).normalized()
 	var stalled := _state_t > 0.3 and get_real_velocity().length() < 2.0
-	if d < (2.3 if _grap_on_target else 1.1) or _state_t > 1.5 or stalled:
+	if d < (2.3 if _grap_on_target else 1.1) or _state_t > 1.9 or stalled:
 		var flat := Vector3(to.x, 0, to.z).normalized()
 		velocity = flat * 3.0 + Vector3.UP * (2.0 if _grap_on_target else 5.5)
 		_push = flat * 3.0
@@ -1942,23 +2037,20 @@ func _grapple_update(_delta: float) -> void:
 
 
 func _grapple_exit() -> void:
-	_rope.visible = false
+	_rope.release()
 	if _hooking and is_instance_valid(_chain_fx):
 		_chain_fx.release()
 	_hooking = false
 
 
 func _update_rope() -> void:
-	if not _rope.visible:
-		return
-	var a := global_position + Vector3.UP * 1.5
-	var b := _grapple_target()
-	var rope_len := a.distance_to(b)
-	if rope_len < 0.05:
-		return
-	var up := Vector3.UP if absf((b - a).normalized().y) < 0.98 else Vector3.RIGHT
-	_rope.global_transform = Transform3D(Basis.looking_at(b - a, up), (a + b) * 0.5)
-	_rope.scale = Vector3(1, 1, rope_len)
+	if _rope.is_active():
+		_rope.tick(_rope_hand(), _grapple_target())
+
+
+## 줄이 나가는 손 자리 (왼손을 내밀어 쏜다)
+func _rope_hand() -> Vector3:
+	return global_position + Vector3.UP * 1.45 + global_basis * Vector3(-0.2, 0, -0.35)
 
 
 # --- 철벽 ---
@@ -1975,6 +2067,10 @@ func _iron_enter(_d: Dictionary) -> void:
 	rig.glow(Color(1.0, 0.85, 0.35), 2.5)
 	SkillFx.body_ghost(get_parent(), rig, SkillFx.C_IRON, 0.45, 1.2, 0.0, 1.0, 0.0, 0.12)
 	SkillFx.ring(get_parent(), global_position + Vector3.UP * 0.1, SkillFx.C_IRON, 1.6, 0.4)
+	SkillFx.sigil(get_parent(), global_position, SkillFx.C_IRON, 1.5,
+			float(CharacterBuild.SKILLS.iron_guard.duration) + 0.2, 1, self)
+	SkillFx.flash_light(get_parent(), global_position + Vector3.UP * 1.2, SkillFx.C_IRON, 2.0, 4.0, 0.3)
+	_iron_flash = 1.0
 
 
 func _iron_update(_delta: float) -> void:
@@ -2017,12 +2113,19 @@ var _cast_t := 0.0                 # 왼손을 내민 채로 남은 시간
 var _was_cloak := false
 var _was_barrier := false
 var _was_marked := false
+var _slow_dial: MeshInstance3D     # 시간 감속에 걸리면 발밑에 도는 시계
+var _iron_dome: MeshInstance3D     # 철벽: 몸을 감싸는 금빛 육각 껍데기
+var _iron_flash := 0.0
 
 
 func _build_skill_fx() -> void:
 	_barrier = SkillFx.make_barrier(self, Vector3(0, 1.15, -0.72), 1.55)
 	_barrier.rotation.y = PI   # 막이 바깥(앞)을 보게
 	_mark_fx = SkillFx.make_mark(self, 2.25)
+	_slow_dial = SkillFx.make_slow_dial(self)
+	_iron_dome = SkillFx.make_dome(self, SkillFx.C_IRON, 1.15, 1.0)
+	_iron_dome.position = Vector3(0, 1.0, 0)
+	_iron_dome.scale = Vector3(1.0, 1.05, 1.0)
 	_sprint_trail = SkillFx.attach_sprint_trail(self)
 
 
@@ -2043,7 +2146,15 @@ func _skill_visuals(delta: float) -> void:
 		_shimmer_t -= delta
 		if _shimmer_t <= 0.0:
 			_shimmer_t = 0.35
-			Fx.sparks(get_parent(), global_position + Vector3.UP * randf_range(0.6, 1.6), Vector3.UP, 3, SkillFx.C_DECOY)
+			Fx.sparks(get_parent(), global_position + Vector3.UP * SkillFx.rng.randf_range(0.6, 1.6), Vector3.UP, 3, SkillFx.C_DECOY)
+	var t_now := Time.get_ticks_msec() * 0.001
+	SkillFx.set_slow_dial(_slow_dial, skills.slowed() and skills.slow_kind == "time" and not dead, t_now)
+	_iron_flash = maxf(_iron_flash - delta * 5.0, 0.0)
+	if _iron_dome != null:
+		var iron_on := state == "iron" and not dead
+		var f := float((_iron_dome.material_override as ShaderMaterial).get_shader_parameter("fade"))
+		f = move_toward(f, 0.75 if iron_on else 0.0, delta * (8.0 if iron_on else 4.0))
+		SkillFx.set_dome(_iron_dome, f + _iron_flash * 0.4, _iron_flash)
 	if skills.slowed():
 		rig.tint = Color(SkillFx.C_SLOW, 0.38 if skills.slow_kind == "time" else 0.2)
 	elif skills.sprint_on:
@@ -2262,11 +2373,11 @@ func _after_skill_hit(r: String) -> void:
 	skills.break_cloak()
 
 
-## 표식이 터졌다: 붉은 고리와 불꽃
+## 표식이 터졌다: 붉은 빛 구가 터지며 고리와 불꽃, 머리 위 문양이 조각나 흩어진다
 func _mark_burst() -> void:
 	var at := global_position + Vector3.UP * 1.3
-	SkillFx.ring(get_parent(), at, SkillFx.C_MARK, 2.0, 0.4, Vector3.UP)
-	Fx.sparks(get_parent(), at, Vector3.UP, 36, SkillFx.C_MARK)
+	SkillFx.burst(get_parent(), at, SkillFx.C_MARK, 1.3)
+	Fx.sparks(get_parent(), global_position + Vector3.UP * 2.25, Vector3.UP, 20, SkillFx.C_MARK)
 	Audio.play("mark_burst", self)
 
 
@@ -2351,14 +2462,15 @@ func _use_time_slow() -> void:
 	if not skills.use("time_slow"):
 		return
 	_announce("time_slow")
+	_time_slow_fx(true)
+
+
+## 시간 감속 모습 + 감속 구역 (TimeField). live 면 실제로 느리게 한다 (온라인 상대 화면은 보이기만)
+func _time_slow_fx(live := false) -> void:
 	var d: Dictionary = CharacterBuild.SKILLS.time_slow
-	target.skills.apply_slow(float(d.slow), float(d.duration), "time")
-	_time_slow_fx()
-
-
-func _time_slow_fx() -> void:
+	TimeField.cast(get_parent(), self, global_position, float(d.range), float(d.get("area", 7.0)),
+			float(d.duration), float(d.slow), live)
 	Fx.sparks(get_parent(), global_position + Vector3.UP, Vector3.UP, 30, SkillFx.C_SLOW)
-	SkillFx.wave(get_parent(), global_position + Vector3.UP, SkillFx.C_SLOW, 7.0, 0.7)
 	SkillFx.body_ghost(get_parent(), rig, SkillFx.C_SLOW, 0.5, 1.1, 1.0, -1.0, 0.0, 0.08)
 	_cast_hand(0.5)
 	Audio.play("time_slow", self)
@@ -2416,8 +2528,10 @@ var _hang_cd := 0.0
 var _after_climb_attack := ""
 var _zip: Zipline
 var _zip_t := 0.0
+var _zip_s := 1                     # 짚라인 방향: +1 = a→b, -1 = b→a
 var _zip_want := -1                 # 이 번호 짚라인을 잡으려고 뛰었다
 var _zip_want_t := 0.0
+var _zip_want_s := 1
 var _smash: BreakablePillar = null  # 상대가 올라선 부서지는 기둥 (벽을 못 타면 부숴서 떨어뜨린다)
 
 
@@ -2701,6 +2815,7 @@ func _hit_while_hanging(info: Dictionary, dir: Vector3) -> String:
 func _zip_enter(d: Dictionary) -> void:
 	_zip = d.z
 	_zip_t = d.t
+	_zip_s = d.get("s", 1)
 	_zip.rider_count += 1
 	rig.set_pose(MoveSet.BODY_POSES.climb, 12.0)
 	stats["zip"] = stats.get("zip", 0) + 1
@@ -2712,8 +2827,14 @@ func _zip_update(delta: float) -> void:
 	if not is_instance_valid(_zip) or not _zip.alive:
 		_zip_leave(Vector3.ZERO)
 		return
-	_zip_t += Zipline.SPEED * delta / _zip.length()
-	var zdir := _zip.dir()
+	# 끝에서 막 잡았으면 먼저 줄 밑으로 붙는다 (한 번에 순간 이동하지 않게)
+	var to_line := _zip.feet_at(_zip_t) - global_position
+	if to_line.length() > 0.5:
+		velocity = to_line.limit_length(18.0)
+		_move = Vector3(velocity.x, 0, velocity.z)
+		return
+	_zip_t += _zip.step(_zip_s, delta)
+	var zdir := _zip.dir_s(_zip_s)
 	_face = Vector3(zdir.x, 0, zdir.z).normalized()
 	_turn_speed = 12.0
 	# 지나가는 길 아래에 상대가 있으면 손을 놓고 내리꽂는다
@@ -2726,13 +2847,13 @@ func _zip_update(delta: float) -> void:
 		spend_stamina(float(_mv("plunge").cost))
 		sm.go("plunge")
 		return
-	if _zip_t >= 1.0:
+	if _zip.at_end(_zip_t, _zip_s):
 		_zip_leave(zdir * 5.0 + Vector3.UP * 2.0)
 		_path_i += 1
 		_back_to_neutral()
 		sm.go("approach")
 		return
-	var v := (_zip.feet_at(_zip_t) - global_position) / maxf(delta, 0.001)
+	var v := (_zip.feet_at(clampf(_zip_t, 0.0, 1.0)) - global_position) / maxf(delta, 0.001)
 	velocity = v
 	_move = Vector3(v.x, 0, v.z)
 
@@ -2802,10 +2923,19 @@ func _nav_special(wp: Dictionary, dir: Vector3, hd: float) -> Variant:
 			if not z.alive:
 				_repath_t = 0.0
 				return Vector3.ZERO
-			var start := Vector2(z.a.x - global_position.x, z.a.z - global_position.z)
+			# 양방향: 가려는 곳(wp.pos)에서 먼 쪽 끝이 타는 곳
+			var s := 1 if (wp.pos as Vector3).distance_to(z.b) < (wp.pos as Vector3).distance_to(z.a) else -1
+			var end_p: Vector3 = z.a if s > 0 else z.b
+			var start := Vector2(end_p.x - global_position.x, end_p.z - global_position.z)
 			if start.length() < 1.4 and is_on_floor():
+				var e := z.end_near(global_position)
+				if not e.is_empty() and e[1] == s:
+					# 플레이어가 F 로 타는 것처럼 끝에서 바로 잡는다
+					sm.go("zip", {"z": z, "t": e[0], "s": s})
+					return Vector3.ZERO
 				velocity.y = 5.6
 				_zip_want = wp.ref
+				_zip_want_s = s
 				_zip_want_t = 0.0
 				return Vector3.ZERO
 			var to := Vector3(start.x, 0, start.y)
@@ -2822,10 +2952,10 @@ func _vertical_tick(delta: float) -> void:
 		_zip_want_t += delta
 		if not is_on_floor() and state != "zip" and arena:
 			var z: Zipline = arena.ziplines[_zip_want]
-			var t := z.grab_t(global_position)
+			var t := z.grab_t(global_position, _zip_want_s)
 			if t >= 0.0:
 				_zip_want = -1
-				sm.go("zip", {"z": z, "t": t})
+				sm.go("zip", {"z": z, "t": t, "s": _zip_want_s})
 		elif _zip_want_t > 0.4 and is_on_floor():
 			_zip_want = -1
 			_repath_t = 0.0
@@ -2864,6 +2994,7 @@ func _after_hit(result: String, info: Dictionary, dir: Vector3) -> void:
 		apply_knockback(Vector3(dir.x, 0, dir.z).normalized() * l.x + Vector3.UP * l.y)
 	if info.get("knockdown", false):
 		_stagger(MoveSet.REACTIONS.knockdown.time)
+		rig.react("knockdown")   # 넘어졌다 일어난다 (몸 동작)
 
 
 ## 강한 공격이나 던지기로 날려 보낸다
@@ -3071,8 +3202,12 @@ func _ult_landed(r: String, body: Node3D, info: Dictionary) -> void:
 	stats["res_" + r] = stats.get("res_" + r, 0) + 1
 	if UltKit.landed(r) and is_instance_valid(body):
 		Fx.impact(get_parent(), body.global_position + Vector3(0, 1.2, 0), Vector3.UP, Color(0.75, 0.1, 0.08), 12)
+		UltKit.impact_fx(self, body, info, str(_ult_effect))
 		if str(info.get("react", "")) == "stagger":
 			Fx.hitstop(self, Weapons.hitstop_time(weapon, true) * 0.8)
+
+
+var _ult_effect := ""   # 지금 쓰는 필살기 (맞았을 때 색)
 
 
 ## 준비 시작 (_windup_enter 끝)
@@ -3080,6 +3215,8 @@ func _ult_windup_enter(data: Dictionary) -> void:
 	_ult = {}
 	_ult_drive = false
 	_ult_hold = false
+	_ult_effect = str(data.effect)
+	UltKit.cast_fx(self, _ult_effect, rig)
 	match str(data.effect):
 		"colossus":
 			# 얼마나 모을지 판마다 다르다 → 언제 놓을지 보고 피해야 한다

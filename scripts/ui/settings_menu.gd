@@ -259,6 +259,9 @@ func _build_graphics() -> void:
 	_content.add_child(_quality_desc)
 	_check_row("휘두를 때 빛 자취 (검기)", GameSettings.trails, func(on: bool): GameSettings.trails = on)
 	_check_row("화면 흔들림 (걷기·착지·손 따라오기)", GameSettings.view_motion, func(on: bool): GameSettings.view_motion = on)
+	_check_row("얇은 외곽선 (모양이 또렷하게, 화질 '낮음'에선 꺼짐)", GameSettings.outline, func(on: bool):
+		GameSettings.outline = on
+		GameSettings.apply_graphics())
 	var tip := _label("게임이 끊기면 화질을 낮춰 보세요. 창 모드·해상도는 '화면' 칸에 있어요.", 16)
 	tip.modulate = C_DIM
 	tip.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -406,6 +409,7 @@ func _reset_tab() -> void:
 			GameSettings.quality = "high"
 			GameSettings.trails = true
 			GameSettings.view_motion = true
+			GameSettings.outline = true
 			GameSettings.apply_graphics()
 		"display":
 			GameSettings.window_mode = "windowed"

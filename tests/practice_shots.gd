@@ -4,14 +4,19 @@ extends SceneTree
 const GAME := preload("res://scenes/main.tscn")
 ## [이름, 카메라 위치, 바라볼 곳]
 const SPOTS := [
-	["0_warm", Vector3(-4, 50, 58), Vector3(0, 0, 0)],
-	["1_over", Vector3(-4, 50, 58), Vector3(0, 0, 0)],
+	["0_warm", Vector3(-6, 72, 86), Vector3(0, 0, 0)],
+	["1_over", Vector3(-6, 72, 86), Vector3(0, 0, 0)],
 	["2_start", Vector3(0, 1.7, 9.5), Vector3(0, 4.5, -8)],
 	["3_dummies", Vector3(-7.5, 2.4, 6.5), Vector3(-12, 1.3, 17)],
 	["4_aim", Vector3(9, 2.4, -1.5), Vector3(15, 2.0, -20)],
 	["5_skill", Vector3(-5, 4.0, -13), Vector3(-15, 3.0, -27)],
 	["6_spar", Vector3(9, 4.5, 9), Vector3(21, 0.8, 21)],
 	["7_tower", Vector3(-10, 9.5, -8), Vector3(0, 7.0, 3)],
+	["8_village", Vector3(-36, 5.0, -38), Vector3(-50, 3.0, -14)],
+	["9_outpost", Vector3(38, 5.0, 2), Vector3(51, 4.0, -18)],
+	["10_range", Vector3(15, 2.6, -11), Vector3(18, 2.0, -50)],
+	["11_lookout", Vector3(-8, 3.0, -38), Vector3(-22, 4.0, -50)],
+	["12_south", Vector3(0, 4.0, 34), Vector3(0, 4.0, 52)],
 ]
 var _game: Game
 var _frame := 0

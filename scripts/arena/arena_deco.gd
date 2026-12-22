@@ -3,7 +3,7 @@ extends RefCounted
 ## 경기장 구조물(밟고 뛰는 것들)의 모양: 배치마다 다른 세 가지 모양.
 ##   a 고대 유적 : 하늘 경기장은 흰 돌과 놋쇠, 노을 정원은 붉은 옻칠 나무와 석등
 ##   b 미래 경기장: 하얀 매끈한 판, 어두운 금속, 빛나는 줄
-##   c 수정 숲   : 이끼 낀 바위, 나무 뿌리와 덩굴, 빛나는 수정
+##   c 노을 숲   : 이끼 낀 바위, 나무 뿌리와 덩굴 (garden 테마에서는 ForestKit 블렌더 조각: 고목 밑동·옛 돌 회랑·육각 비석)
 ## 충돌 상자는 Arena 가 따로 만든다. 여기서는 보이는 모양만, 충돌 상자 안팎으로 크게 벗어나지 않게 만든다.
 ## 밟는 윗면은 충돌 윗면과 같은 높이 (장식 판은 LIFT 만큼 띄워 깜빡이지 않게).
 ## M: Arena._mats (재질 + "deco" 모양 이름 + "theme" 경기장 이름)
@@ -56,10 +56,16 @@ static func holds(p: Node3D, center: Vector3, size: Vector3, from_y: float, rows
 					var lp := base + Vector3.UP * (from_y + k * 1.0 + j * 0.4) + along * (0.12 if k % 2 == 0 else -0.12)
 					_p(p, LowPoly.sphere(0.14, 6, 4), M.moss, lp + d * 0.04, Vector3(0, 0, 0), 0.04, k * 5 + j)
 			continue
+		var tidy := str(M.get("theme", "")) == "sky" and deco == "a"
 		for k in rows:
 			for j in 2:
 				var off := (j - 0.5) * 0.7 + (0.25 if k % 2 == 0 else -0.25)
-				var pos := Vector3(center.x, from_y + k * 1.0 + j * 0.45, center.z) + d * (half + 0.03) + along * off
+				var yy := from_y + k * 1.0 + j * 0.45
+				if tidy:
+					# 하늘 신전: 면 가운데 한 줄로 가지런히 (사다리처럼) — 흩어 놓으면 아무렇게나 붙인 것처럼 보인다
+					off = 0.0
+					yy = from_y + k * 1.0 + j * 0.5
+				var pos := Vector3(center.x, yy, center.z) + d * (half + 0.03) + along * off
 				var yaw := rad_to_deg(atan2(d.x, d.z))
 				match deco:
 					"b":
@@ -69,6 +75,10 @@ static func holds(p: Node3D, center: Vector3, size: Vector3, from_y: float, rows
 						if _garden(M):
 							_p(p, LowPoly.cyl(0.05, 0.06, 0.16, 6), M.wood_dark, pos + d * 0.04, Vector3(90, yaw, 0))
 							_p(p, LowPoly.cyl(0.065, 0.065, 0.03, 8), M.gold, pos + d * 0.12, Vector3(90, yaw, 0))
+						elif str(M.get("theme", "")) == "sky":
+							# 하늘 유적: 벽돌을 조금 내밀어 깎은 손발 디딤 (벽과 같은 돌, 아래 그늘 홈)
+							_soft(p, _rot(Vector3(0.34, 0.1, 0.13), d), 0.03, M.stone2, pos + d * 0.035)
+							_box(p, _rot(Vector3(0.3, 0.035, 0.05), d), M.carve, pos + d * 0.01 + Vector3.DOWN * 0.065)
 						else:
 							_p(p, LowPoly.cyl(0.03, 0.03, 0.26, 6), M.brass, pos + d * 0.05, Vector3(0, yaw, 90))
 							for s in [-1.0, 1.0]:
@@ -83,6 +93,9 @@ static func pillar(p: Node3D, center: Vector3, size: Vector3, M: Dictionary) -> 
 	var c0 := Vector3(center.x, 0, center.z)
 	match str(M.get("deco", "a")):
 		"b":
+			if HarborKit.ok(M) and HarborKit.pillar(p, center, size, M):   # 짐 캡슐 탑 (scripts/arena/harbor_kit.gd)
+				holds(p, center, size, bottom + 0.8, maxi(1, int(size.y) - 1), M)
+				return
 			# 하얀 판 기둥: 아래 어두운 받침, 판 사이 홈, 네 모서리 빛 줄, 꼭대기 빛 테두리
 			_box(p, Vector3(size.x - 0.06, size.y, size.z - 0.06), M.white, center)
 			_box(p, Vector3(size.x + 0.24, 0.6, size.z + 0.24), M.metal, c0 + Vector3.UP * (bottom + 0.3))
@@ -105,6 +118,9 @@ static func pillar(p: Node3D, center: Vector3, size: Vector3, M: Dictionary) -> 
 			_p(p, LowPoly.cyl(0.55, 0.55, 0.03, 20), M.tech_glow, c0 + Vector3.UP * (top + LIFT * 2.0))
 			_p(p, LowPoly.cyl(0.45, 0.45, 0.04, 20), M.metal, c0 + Vector3.UP * (top + LIFT * 2.4))
 		"c":
+			if ForestKit.ok(M):
+				ForestKit.pillar(p, center, size, M)   # 고목 밑동 (scripts/arena/forest_kit.gd). 나무껍질 골이 손잡이를 대신한다
+				return
 			# 이끼 낀 바위 기둥: 울퉁불퉁한 바위, 아래 수정 무리, 꼭대기 풀
 			_p(p, LowPoly.box(Vector3(size.x, size.y, size.z)), M.rock, center, Vector3.ZERO, 0.1, int(center.x * 3 + center.z))
 			# 층층이 튀어나온 바위 턱
@@ -126,30 +142,54 @@ static func pillar(p: Node3D, center: Vector3, size: Vector3, M: Dictionary) -> 
 	holds(p, center, size, bottom + 0.8, maxi(1, int(size.y) - 1), M)
 
 
-## A 하늘: 흰 돌 기둥, 세로 홈, 놋쇠 띠, 머리 돌, 꼭대기 청록 원판
+## 면 방향 d 에 맞게 돌린 크기 (x 가 면을 따라)
+static func _rot(v: Vector3, d: Vector3) -> Vector3:
+	return v if absf(d.z) > 0.5 else Vector3(v.z, v.y, v.x)
+
+
+## 모서리를 크게 둥글린 상자 (기둥·건물이 사각 상자처럼 보이지 않게). r: 모서리 반지름
+static func _soft(p: Node3D, size: Vector3, r: float, m: Material, pos: Vector3) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	mi.mesh = LowPoly.rounded_box(size, r, 2 if r >= 0.15 else 1)   # 작은 홈은 비스듬히 깎기만 (삼각형 아끼기)
+	mi.material_override = m
+	mi.position = pos
+	p.add_child(mi)
+	return mi
+
+
+## A 하늘: 흰 돌 기둥. 모서리를 둥글게 깎은 기둥몸, 면마다 세로 홈,
+## 아래는 층층이 넓어지는 받침(주춧돌), 위는 바깥으로 벌어지는 기둥머리, 놋쇠 띠, 꼭대기 청록 원판.
+## 충돌은 네모 상자 그대로라 벽 타기·밟기는 같다 (둥근 모서리는 0.15m 안쪽).
 static func _pillar_stone(p: Node3D, center: Vector3, size: Vector3, M: Dictionary) -> void:
+	if RuinKit.ok(M) and RuinKit.pillar(p, center, size, M):   # 블렌더 조각 기둥 (scripts/arena/ruin_kit.gd)
+		return
 	var bottom := center.y - size.y * 0.5
 	var top := center.y + size.y * 0.5
 	var c0 := Vector3(center.x, 0, center.z)
-	_box(p, Vector3(size.x - 0.12, size.y, size.z - 0.12), M.stone, center)
-	_box(p, Vector3(size.x + 0.3, 0.35, size.z + 0.3), M.stone2, c0 + Vector3.UP * (bottom + 0.175))
-	_box(p, Vector3(size.x + 0.12, 0.3, size.z + 0.12), M.stone, c0 + Vector3.UP * (bottom + 0.5))
-	# 세로 홈
+	var w := minf(size.x, size.z)
+	var r := w * 0.24
+	_soft(p, Vector3(size.x - 0.08, size.y - 1.4, size.z - 0.08), r, M.stone, center + Vector3.UP * 0.1)
+	# 주춧돌: 세 층 (아래가 가장 넓고 둥글다)
+	_soft(p, Vector3(size.x + 0.42, 0.3, size.z + 0.42), r + 0.2, M.stone2, c0 + Vector3.UP * (bottom + 0.15))
+	_soft(p, Vector3(size.x + 0.24, 0.26, size.z + 0.24), r + 0.12, M.stone, c0 + Vector3.UP * (bottom + 0.42))
+	_soft(p, Vector3(size.x + 0.08, 0.16, size.z + 0.08), r + 0.04, M.brass, c0 + Vector3.UP * (bottom + 0.62))
+	# 세로 홈: 둥근 모서리를 피해 평평한 면 안에만
 	for fc in _faces(size):
 		var d: Vector3 = fc[0]
 		var along: Vector3 = fc[1]
 		var half: float = fc[2]
-		var span: float = fc[3]
+		var flat: float = maxf(fc[3] - r - 0.05, 0.2)
 		for k in 3:
-			var off := (k - 1) * span * 0.55
-			_box(p, Vector3(0.1, size.y - 1.8, 0.1), M.carve,
-					c0 + d * (half - 0.07) + along * off + Vector3.UP * (bottom + 0.75 + (size.y - 1.8) * 0.5))
-	for y in [size.y * 0.4]:
-		_box(p, Vector3(size.x - 0.02, 0.18, size.z - 0.02), M.brass, c0 + Vector3.UP * (bottom + y))
-	# 머리 돌 (두 겹) + 놋쇠 줄
-	_box(p, Vector3(size.x + 0.1, 0.25, size.z + 0.1), M.stone2, c0 + Vector3.UP * (top - 0.6))
-	_box(p, Vector3(size.x + 0.3, 0.35, size.z + 0.3), M.stone, c0 + Vector3.UP * (top - 0.175 + LIFT))
-	_box(p, Vector3(size.x + 0.32, 0.06, size.z + 0.32), M.brass, c0 + Vector3.UP * (top - 0.3 + LIFT))
+			var off := (k - 1) * flat * 0.62
+			_soft(p, Vector3(0.12, size.y - 2.2, 0.12), 0.05, M.carve,
+					c0 + d * (half - 0.06) + along * off + Vector3.UP * (bottom + 0.8 + (size.y - 2.2) * 0.5))
+	_soft(p, Vector3(size.x - 0.02, 0.18, size.z - 0.02), r + 0.03, M.brass, c0 + Vector3.UP * (bottom + size.y * 0.4))
+	# 기둥머리: 목 띠 → 바깥으로 벌어지는 두 층 → 넓적한 머리 돌 (밟는 윗면)
+	_soft(p, Vector3(size.x + 0.02, 0.14, size.z + 0.02), r + 0.02, M.brass, c0 + Vector3.UP * (top - 0.95))
+	_soft(p, Vector3(size.x + 0.12, 0.26, size.z + 0.12), r + 0.07, M.stone2, c0 + Vector3.UP * (top - 0.75))
+	_soft(p, Vector3(size.x + 0.26, 0.24, size.z + 0.26), r + 0.13, M.stone, c0 + Vector3.UP * (top - 0.52))
+	_soft(p, Vector3(size.x + 0.36, 0.34, size.z + 0.36), r + 0.18, M.stone, c0 + Vector3.UP * (top - 0.17 + LIFT))
+	_soft(p, Vector3(size.x + 0.38, 0.06, size.z + 0.38), r + 0.19, M.brass, c0 + Vector3.UP * (top - 0.36 + LIFT))
 	_p(p, LowPoly.cyl(0.6, 0.6, 0.03, 24), M.teal, c0 + Vector3.UP * (top + LIFT * 2.0))
 	_p(p, LowPoly.cyl(0.66, 0.66, 0.02, 24), M.brass, c0 + Vector3.UP * (top + LIFT * 1.4))
 
@@ -228,6 +268,9 @@ static func bridge(p: Node3D, center: Vector3, size: Vector3, M: Dictionary) -> 
 				_p(p, LowPoly.cyl(0.36, 0.42, 0.08, 18), M.metal, q)
 				_p(p, LowPoly.cyl(0.28, 0.28, 0.04, 18), M.tech_glow, q + Vector3.DOWN * 0.05)
 		"c":
+			if ForestKit.ok(M):
+				ForestKit.bridge(p, center, size, M)   # 윗면을 깎은 쓰러진 통나무
+				return
 			# 통나무 다리: 굵은 통나무, 윗면 이끼 띠, 아래로 늘어진 덩굴
 			# 둥근 통나무의 윗면을 평평하게 깎아 걷는 판을 만든 모양 (판 높이 = 밟는 높이)
 			var r := short_len * 0.5 + 0.02
@@ -273,12 +316,19 @@ static func bridge(p: Node3D, center: Vector3, size: Vector3, M: Dictionary) -> 
 				_box(p, size, M.stone, center)
 				for s in [-1.0, 1.0]:
 					_box(p, ax.call(Vector3(long_len, 0.06, 0.16)), M.brass, c0 + short_ax * s * (short_len * 0.5 - 0.08) + Vector3.UP * (top + 0.02))
-				for k in 9:
+				if RuinKit.ok(M):
+					RuinKit.bridge_arch(p, c0 + Vector3.UP * bottom, long_ax, long_len, short_len, M)
+				for k in (0 if RuinKit.ok(M) else 9):
 					var t := (k + 0.5) / 9.0 - 0.5
 					var depth := 0.5 * (1.0 - pow(absf(t) * 2.0, 2.0)) + 0.15
 					_box(p, ax.call(Vector3(long_len / 9.0 - 0.05, depth, short_len - 0.2)), M.stone2,
 							c0 + long_ax * (t * long_len) + Vector3.UP * (bottom - depth * 0.5 + 0.02))
 				for k in [-1, 1]:
+					if RuinKit.ok(M):
+						# 문장 깃발 (블렌더 조각): 다리 밑 들보에 매단다, 양쪽 같은 디자인
+						RuinKit.no_shadow(RuinKit.banner(p, c0 + long_ax * (k * 2.4) + Vector3.UP * (bottom - 0.28), short_ax, M))
+						_box(p, ax.call(Vector3(1.3, 0.08, 0.08)), M.brass, c0 + long_ax * (k * 2.4) + Vector3.UP * (bottom - 0.25))
+						continue
 					var m: Material = M.teal if k < 0 else M.coral
 					var banner := _box(p, ax.call(Vector3(1.2, 1.4, 0.04)), m, c0 + long_ax * (k * 2.4) + Vector3.UP * (bottom - 0.95))
 					banner.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -294,6 +344,8 @@ static func plinth(p: Node3D, center: Vector3, size: Vector3, M: Dictionary) -> 
 	var c0 := Vector3(center.x, 0, center.z)
 	match str(M.get("deco", "a")):
 		"b":
+			if HarborKit.ok(M) and HarborKit.plinth(p, center, size, M):   # 짐 썰매
+				return
 			_box(p, size - Vector3(0.06, 0.0, 0.06), M.white, center)
 			_box(p, Vector3(size.x + 0.1, 0.25, size.z + 0.1), M.metal, c0 + Vector3.UP * (bottom + 0.125))
 			_box(p, Vector3(size.x + 0.12, 0.04, size.z + 0.12), M.tech_glow, c0 + Vector3.UP * (bottom + 0.27))
@@ -317,6 +369,15 @@ static func plinth(p: Node3D, center: Vector3, size: Vector3, M: Dictionary) -> 
 					var half: float = fc[2]
 					var span: float = fc[3]
 					_box(p, Vector3(0.36, 0.3, 0.36), M.glow, c0 + d * (half - 0.14) + Vector3.UP * (center.y + 0.05))
+			elif RuinKit.ok(M):
+				# 맹세 제단: 돌 몸통, 청회색 받침, 청동 테, 네 면에 문장판
+				_box(p, size - Vector3(0.08, 0.0, 0.08), M.stone, center)
+				_soft(p, Vector3(size.x + 0.16, 0.22, size.z + 0.16), 0.05, M.slate, c0 + Vector3.UP * (bottom + 0.11))
+				_soft(p, Vector3(size.x + 0.1, 0.12, size.z + 0.1), 0.04, M.brass, c0 + Vector3.UP * (top - 0.06 + LIFT))
+				for fc in _faces(size):
+					var d: Vector3 = fc[0]
+					RuinKit.medallion(p, c0 + d * (float(fc[2]) - 0.04) + Vector3.UP * (center.y + 0.04), d, M, 0.62)
+				_box(p, Vector3(size.x - 0.4, 0.02, size.z - 0.4), M.slate, c0 + Vector3.UP * (top + LIFT * 2.0))
 			else:
 				_box(p, size - Vector3(0.08, 0.0, 0.08), M.stone, center)
 				_box(p, Vector3(size.x + 0.14, 0.2, size.z + 0.14), M.stone2, c0 + Vector3.UP * (bottom + 0.1))
@@ -338,6 +399,9 @@ static func step(p: Node3D, center: Vector3, size: Vector3, M: Dictionary, idx: 
 	var c0 := Vector3(center.x, 0, center.z)
 	match str(M.get("deco", "a")):
 		"b":
+			if HarborKit.ok(M):
+				HarborKit.step(p, center, size, M, idx)   # 주황 짐 상자 쌓기
+				return
 			_box(p, size - Vector3(0.1, 0.0, 0.1), M.metal, center)
 			var y := 0.55
 			while y < size.y - 0.2:
@@ -346,6 +410,9 @@ static func step(p: Node3D, center: Vector3, size: Vector3, M: Dictionary, idx: 
 			_box(p, Vector3(size.x + 0.04, 0.16, size.z + 0.04), M.white, c0 + Vector3.UP * (top - 0.08 + LIFT))
 			_p(p, LowPoly.cyl(0.35, 0.35, 0.02, 16), M.tech_glow, c0 + Vector3.UP * (top + LIFT * 2.0))
 		"c":
+			if ForestKit.ok(M):
+				ForestKit.step(p, center, size, M, idx)   # 이끼 낀 돌 쌓기
+				return
 			# 이끼 낀 둥근 바위
 			_p(p, LowPoly.box(size + Vector3(0.1, 0, 0.1)), M.rock if idx % 2 == 0 else M.rock2, center, Vector3(0, idx * 23, 0), 0.08, idx * 13 + int(center.x))
 			_p(p, LowPoly.box(Vector3(size.x - 0.1, 0.14, size.z - 0.1)), M.moss, c0 + Vector3.UP * (top - 0.05 + LIFT), Vector3(0, idx * 23, 0), 0.03, idx)
@@ -383,24 +450,32 @@ static func runwall(p: Node3D, center: Vector3, size: Vector3, M: Dictionary) ->
 	var deco := str(M.get("deco", "a"))
 	match deco:
 		"b":
-			_box(p, size - Vector3(0.04, 0.0, 0.04), M.metal, center)
-			_box(p, Vector3(size.x + 0.06, 0.2, size.z + 0.06), M.white, c0 + Vector3.UP * (top - 0.1 + LIFT))
-			_box(p, Vector3(size.x + 0.06, 0.3, size.z + 0.06), M.white, c0 + Vector3.UP * 0.15)
+			if HarborKit.ok(M):
+				HarborKit.runwall(p, center, size, M)   # 유리벽
+			else:
+				_box(p, size - Vector3(0.04, 0.0, 0.04), M.metal, center)
+				_box(p, Vector3(size.x + 0.06, 0.2, size.z + 0.06), M.white, c0 + Vector3.UP * (top - 0.1 + LIFT))
+				_box(p, Vector3(size.x + 0.06, 0.3, size.z + 0.06), M.white, c0 + Vector3.UP * 0.15)
 		"c":
-			# 대나무 울타리: 세로 대나무 + 묶은 끈
-			_box(p, (size - Vector3(0.1, 0.3, 0.1)) * (l_ax.abs() + Vector3.UP) + n_ax.abs() * 0.2, M.wood_dark, center - Vector3.UP * 0.15)
-			var n := int(long_len / 0.3)
-			for k in n:
-				for row in [-1.0, 1.0]:
-					var q: Vector3 = c0 + l_ax * (-long_len * 0.5 + (k + 0.5 + row * 0.25) * long_len / n) + n_ax * row * 0.13
-					var h := size.y - 0.2 + float((k * 5 + int(row + 1)) % 4) * 0.08
-					_p(p, LowPoly.cyl(0.15, 0.16, h, 8), M.bamboo, q + Vector3.UP * h * 0.5)
-					for y in [1.2, 2.5]:
-						_p(p, LowPoly.cyl(0.165, 0.165, 0.05, 8), M.leaf_dark, q + Vector3.UP * (y + float(k % 3) * 0.15))
-			for y in [1.0, 2.6]:
-				_box(p, Vector3(size.x + 0.12, 0.08, size.z + 0.12), M.rope, c0 + Vector3.UP * y)
+			if ForestKit.ok(M):
+				ForestKit.runwall(p, center, size, M)   # 얽힌 뿌리 벽 (달리는 방향 표시는 아래에서 그대로)
+			else:
+				# 대나무 울타리: 세로 대나무 + 묶은 끈
+				_box(p, (size - Vector3(0.1, 0.3, 0.1)) * (l_ax.abs() + Vector3.UP) + n_ax.abs() * 0.2, M.wood_dark, center - Vector3.UP * 0.15)
+				var n := int(long_len / 0.3)
+				for k in n:
+					for row in [-1.0, 1.0]:
+						var q: Vector3 = c0 + l_ax * (-long_len * 0.5 + (k + 0.5 + row * 0.25) * long_len / n) + n_ax * row * 0.13
+						var h := size.y - 0.2 + float((k * 5 + int(row + 1)) % 4) * 0.08
+						_p(p, LowPoly.cyl(0.15, 0.16, h, 8), M.bamboo, q + Vector3.UP * h * 0.5)
+						for y in [1.2, 2.5]:
+							_p(p, LowPoly.cyl(0.165, 0.165, 0.05, 8), M.leaf_dark, q + Vector3.UP * (y + float(k % 3) * 0.15))
+				for y in [1.0, 2.6]:
+					_box(p, Vector3(size.x + 0.12, 0.08, size.z + 0.12), M.rope, c0 + Vector3.UP * y)
 		_:
-			if _garden(M):
+			if TempleKit.ok(M):
+				TempleKit.snow_wall(p, center, size, M)   # 눈 담장 (scripts/arena/temple_kit.gd)
+			elif _garden(M):
 				# 나무 틀 + 종이 판 병풍
 				_box(p, size - Vector3(0.12, 0.0, 0.12), M.paper, center)
 				_box(p, Vector3(size.x + 0.04, 0.22, size.z + 0.04), M.wood_dark, c0 + Vector3.UP * (top - 0.11 + LIFT))
@@ -417,7 +492,7 @@ static func runwall(p: Node3D, center: Vector3, size: Vector3, M: Dictionary) ->
 	var chev_m: Material = M.tech_glow if deco == "b" else (M.gold if deco == "c" else (M.coral if _garden(M) else M.brass))
 	for side in [-1.0, 1.0]:
 		for k in range(-2, 3):
-			var q: Vector3 = Vector3(center.x, 1.9, center.z) + n_ax * side * (half_n + (0.16 if deco == "c" else 0.02)) + l_ax * (k * 1.1)
+			var q: Vector3 = Vector3(center.x, 1.9, center.z) + n_ax * side * (half_n + (0.16 if deco == "c" else (0.08 if TempleKit.ok(M) else 0.02))) + l_ax * (k * 1.1)
 			var chev := _p(p, LowPoly.prism(Vector3(0.6, 0.42, 0.04)), chev_m, q)
 			chev.rotation = chev_rot
 
@@ -430,37 +505,58 @@ static func planter(p: Node3D, center: Vector3, size: Vector3, M: Dictionary, se
 	var pot_h := size.y - 0.4
 	match str(M.get("deco", "a")):
 		"b":
+			if HarborKit.ok(M):
+				HarborKit.planter(p, c0 + Vector3.UP * bottom, size, pot_h, M)   # 육각 화분
+				bush(p, c0 + Vector3.UP * (bottom + pot_h - 0.06), size * 0.92, M, seed_v, "bush_1")
+				return
 			# 하얀 화분 + 빛 테 + 다듬은 둥근 나무
 			_box(p, Vector3(size.x - 0.1, pot_h, size.z - 0.1), M.white, c0 + Vector3.UP * (bottom + pot_h * 0.5))
 			_box(p, Vector3(size.x, 0.08, size.z), M.metal, c0 + Vector3.UP * (bottom + pot_h - 0.04))
 			_box(p, Vector3(size.x + 0.02, 0.03, size.z + 0.02), M.tech_glow, c0 + Vector3.UP * (bottom + 0.2))
-			var bush := _p(p, LowPoly.sphere(0.5, 12, 8), M.leaf, c0 + Vector3.UP * (bottom + pot_h + 0.08))
-			bush.scale = Vector3(size.x - 0.2, 0.9, size.z - 0.2)
+			bush(p, c0 + Vector3.UP * (bottom + pot_h - 0.06), size, M, seed_v, "bush_1")
 		"c":
 			# 이끼 바위 + 고사리 덤불 + 버섯
-			_p(p, LowPoly.box(Vector3(size.x, pot_h + 0.1, size.z)), M.rock2, c0 + Vector3.UP * (bottom + (pot_h + 0.1) * 0.5), Vector3(0, seed_v % 40, 0), 0.08, seed_v)
-			_p(p, LowPoly.box(Vector3(size.x - 0.1, 0.46, size.z - 0.1)), M.moss, c0 + Vector3.UP * (bottom + pot_h + 0.2), Vector3.ZERO, 0.08, seed_v + 1)
+			if ForestKit.ok(M):
+				ForestKit.moss_rock(p, c0 + Vector3.UP * bottom, size, pot_h + 0.43, M, seed_v)
+			else:
+				_p(p, LowPoly.box(Vector3(size.x, pot_h + 0.1, size.z)), M.rock2, c0 + Vector3.UP * (bottom + (pot_h + 0.1) * 0.5), Vector3(0, seed_v % 40, 0), 0.08, seed_v)
+				_p(p, LowPoly.box(Vector3(size.x - 0.1, 0.46, size.z - 0.1)), M.moss, c0 + Vector3.UP * (bottom + pot_h + 0.2), Vector3.ZERO, 0.08, seed_v + 1)
 			for k in 3:
 				var a := TAU * k / 3.0 + seed_v
 				var q := c0 + Vector3(cos(a) * size.x * 0.55, 0, sin(a) * size.z * 0.55)
 				_p(p, LowPoly.cyl(0.03, 0.04, 0.22, 6), M.paper, q + Vector3.UP * 0.11)
 				_p(p, LowPoly.cyl(0.02, 0.14, 0.08, 10), M.coral, q + Vector3.UP * 0.24)
+			# 이끼 위 풀·꽃 포기 (Nature 모델)
+			var moss: Color = (M.moss as StandardMaterial3D).albedo_color
+			var top := bottom + pot_h + 0.43
+			Nature.place(p, "grass_1", {"grass": moss.darkened(0.1)}, c0 + Vector3(size.x * 0.22, top, -size.z * 0.18), seed_v * 0.7, 1.1)
+			Nature.place(p, "flowers_1", {"leaves": moss, "flowers": Color(1, 1, 1)}, c0 + Vector3(-size.x * 0.2, top, size.z * 0.2), seed_v * 1.3, 1.2)
 		_:
 			if _garden(M):
 				# 나무 통 + 꽃나무 덤불
 				_p(p, LowPoly.cyl(size.x * 0.48, size.x * 0.42, pot_h, 12), M.wood, c0 + Vector3.UP * (bottom + pot_h * 0.5))
 				for y in [0.15, pot_h - 0.12]:
 					_p(p, LowPoly.cyl(size.x * 0.49, size.x * 0.49, 0.06, 12), M.wood_dark, c0 + Vector3.UP * (bottom + y))
-				_p(p, LowPoly.box(Vector3(size.x - 0.16, 0.48, size.z - 0.16)), M.leaf, c0 + Vector3.UP * (bottom + pot_h + 0.2), Vector3.ZERO, 0.06, seed_v)
+				bush(p, c0 + Vector3.UP * (bottom + pot_h - 0.06), size, M, seed_v)
 			else:
 				# 돌 화분 + 놋쇠 테 + 덤불
 				_box(p, Vector3(size.x, pot_h, size.z), M.stone2, c0 + Vector3.UP * (bottom + pot_h * 0.5))
 				_box(p, Vector3(size.x + 0.1, 0.12, size.z + 0.1), M.brass, c0 + Vector3.UP * (bottom + pot_h - 0.05))
 				_box(p, Vector3(size.x + 0.08, 0.16, size.z + 0.08), M.stone, c0 + Vector3.UP * (bottom + 0.08))
-				_p(p, LowPoly.box(Vector3(size.x - 0.16, 0.48, size.z - 0.16)), M.leaf, c0 + Vector3.UP * (bottom + pot_h + 0.2), Vector3.ZERO, 0.05, seed_v)
-			for k in 3:
-				var a := TAU * k / 3.0 + seed_v
-				_p(p, LowPoly.sphere(0.12, 5, 3), M.gold if k == 0 else M.coral, Vector3(center.x + cos(a) * size.x * 0.25, bottom + size.y + 0.04, center.z + sin(a) * size.z * 0.25))
+				bush(p, c0 + Vector3.UP * (bottom + pot_h - 0.06), size, M, seed_v)
+
+
+## 화분 위 덤불 (Nature 모델). 화분 윗면을 덮고 위로 조금만 솟게 (위에 올라서도 발이 묻히지 않게)
+static func bush(p: Node3D, base: Vector3, size: Vector3, M: Dictionary, seed_v: int, model := "") -> void:
+	if model == "":
+		model = "bush_flowers_1" if seed_v % 2 == 0 else "bush_1"
+	var m := Nature.mesh(model).get_aabb()
+	var sx := (size.x - 0.06) / maxf(m.size.x, 0.1)
+	var sz := (size.z - 0.06) / maxf(m.size.z, 0.1)
+	var s := minf(sx, sz)
+	var sy := 0.62 / maxf(m.size.y, 0.1)
+	var leaf: Color = (M.leaf as StandardMaterial3D).albedo_color
+	Nature.place(p, model, {"leaves": leaf, "flowers": Color(1, 1, 1)}, base, float(seed_v % 7) * 0.9, Vector3(s, sy, s))
 
 
 # ---------------- 부서지는 기둥 (BreakablePillar 가 부른다: 밑동이 원점) ----------------
@@ -469,6 +565,10 @@ static func obelisk(v: Node3D, s: Vector3, M: Dictionary) -> void:
 	var h := s.y
 	match str(M.get("deco", "a")):
 		"b":
+			if HarborKit.ok(M):
+				HarborKit.beacon(v, s, M)   # 작은 등대
+				holds(v, Vector3(0, h * 0.5, 0), s * Vector3(0.84, 1, 0.84), 0.7, int(h / 1.0) - 2, M)
+				return
 			_box(v, Vector3(s.x - 0.06, h, s.z - 0.06), M.white, Vector3(0, h * 0.5, 0))
 			_box(v, Vector3(s.x + 0.25, 0.4, s.z + 0.25), M.metal, Vector3(0, 0.2, 0))
 			# 부서진다는 표시: 비스듬한 경고 빛 줄
@@ -477,6 +577,10 @@ static func obelisk(v: Node3D, s: Vector3, M: Dictionary) -> void:
 			_box(v, Vector3(s.x + 0.2, 0.3, s.z + 0.2), M.metal, Vector3(0, h - 0.11, 0))
 			_box(v, Vector3(s.x + 0.22, 0.04, s.z + 0.22), M.tech_glow, Vector3(0, h - 0.27, 0))
 		"c":
+			if ForestKit.ok(M):
+				ForestKit.rune_stone(v, s, M)   # 육각 구멍 비석
+				holds(v, Vector3(0, h * 0.5, 0), s, 0.7, int(h / 1.0) - 2, M)
+				return
 			# 커다란 수정 기둥 (바위 받침에 박혀 있다)
 			_p(v, LowPoly.box(Vector3(s.x * 0.92, h, s.z * 0.92)), M.crystal, Vector3(0, h * 0.5, 0), Vector3(0, 45, 0), 0.02, 3)
 			_p(v, LowPoly.box(Vector3(s.x + 0.4, 0.7, s.z + 0.4)), M.rock2, Vector3(0, 0.3, 0), Vector3.ZERO, 0.1, 5)
@@ -485,6 +589,9 @@ static func obelisk(v: Node3D, s: Vector3, M: Dictionary) -> void:
 				_p(v, LowPoly.cyl(0.0, 0.16, 0.9, 5), M.crystal, Vector3(cos(a) * s.x * 0.6, 0.6, sin(a) * s.z * 0.6), Vector3(cos(a) * 25, 0, -sin(a) * 25), 0.01, k)
 			_p(v, LowPoly.box(Vector3(s.x + 0.05, 0.16, s.z + 0.05)), M.rock, Vector3(0, h - 0.08, 0), Vector3.ZERO, 0.03, 9)
 		_:
+			if TempleKit.ok(M):
+				TempleKit.stone_lantern(v, s, M)   # 큰 석등 (둥근 몸이라 손잡이는 두지 않는다)
+				return
 			if _garden(M):
 				# 석등 기둥: 받침 - 기둥 - 불 켜진 화창 - 지붕돌 (평평한 윗면)
 				_box(v, Vector3(s.x - 0.3, h - 1.2, s.z - 0.3), M.stone2, Vector3(0, (h - 1.2) * 0.5, 0))
@@ -497,6 +604,8 @@ static func obelisk(v: Node3D, s: Vector3, M: Dictionary) -> void:
 				_box(v, Vector3(s.x + 0.4, 0.3, s.z + 0.4), M.stone, Vector3(0, h - 0.11, 0))
 				for y in [1.3, 2.6]:
 					_box(v, Vector3(s.x - 0.2, 0.1, s.z - 0.2), M.lacquer, Vector3(0, y, 0))
+			elif RuinKit.ok(M):
+				RuinKit.stele(v, s, M)   # 맹세 비석 (블렌더 조각)
 			else:
 				# 사암 오벨리스크: 새긴 줄무늬, 놋쇠 머리띠
 				_p(v, LowPoly.box(Vector3(s.x, h, s.z)), M.sand, Vector3(0, h * 0.5, 0), Vector3.ZERO, 0.02, 11)
@@ -654,6 +763,10 @@ static func zipline(z: Node3D, a: Vector3, b: Vector3, hang: float, M: Dictionar
 				_:
 					if _garden(M):
 						_p(z, LowPoly.cyl(0.09, 0.1, post_h, 10), M.lacquer, pp)
+					elif RuinKit.ok(M):
+						RuinKit.zip_post(z, pp - Vector3.UP * post_h * 0.5, post_h, M)
+						_soft(z, Vector3(0.36, 0.22, 0.36), 0.06, M.slate, pp - Vector3.UP * (post_h * 0.5 - 0.11))
+						_box(z, Vector3(0.3, 0.08, 0.3), M.brass, pp + Vector3.UP * (post_h * 0.5 - 0.25))
 					else:
 						_box(z, Vector3(0.18, post_h, 0.18), M.stone2, pp)
 						_box(z, Vector3(0.22, 0.08, 0.22), M.brass, pp + Vector3.UP * (post_h * 0.5 - 0.25))
@@ -695,7 +808,12 @@ static func building(p: Node3D, center: Vector3, size: Vector3, M: Dictionary, f
 	var span := (size.z if x_face else size.x)
 	var fp := c0 + face * (face_half + 0.02)
 	var ax := func(v: Vector3) -> Vector3: return v if x_face else Vector3(v.z, v.y, v.x)
-	if str(M.get("deco", "a")) == "b":
+	if ForestKit.ok(M):
+		ForestKit.building(p, center, size, M)   # 무너진 옛 돌 회랑 (아치 칸에 덩굴이 늘어져 손잡이를 대신한다)
+		return
+	if HarborKit.ok(M):
+		HarborKit.building(p, center, size, M, face, face_half)   # 부두 사무소
+	elif str(M.get("deco", "a")) == "b":
 		_box(p, size - Vector3(0.06, 0.0, 0.06), M.white, center)
 		_box(p, Vector3(size.x + 0.1, 0.5, size.z + 0.1), M.metal, c0 + Vector3.UP * (bottom + 0.25))
 		_box(p, Vector3(size.x + 0.12, 0.04, size.z + 0.12), M.tech_glow, c0 + Vector3.UP * (bottom + 0.52))

@@ -18,6 +18,7 @@ func _initialize() -> void:
 	seed(3)
 	_check_names()
 	_check_bank()
+	_check_buses()
 	Audio.director()   # 자동 등록이 없으므로 여기서 만든다 (다음 프레임에 붙는다)
 	_phase = "play_all"
 
@@ -41,6 +42,18 @@ func _check_names() -> void:
 	print("AUDIO names used=%d missing=%s  => %s" % [used.size(), missing, "OK" if missing.is_empty() else "FAIL"])
 	if not missing.is_empty():
 		_fail.append("names")
+
+
+## 소리 통로는 default_bus_layout.tres 에서 와야 한다 (실행 중에 버스를 만들면 웹(4.7)에서 통로가 꼬여 아무 소리도 안 남)
+func _check_buses() -> void:
+	var want := {"Music": "Master", "SFX": "Master", "UI": "SFX"}
+	for b in want:
+		var idx := AudioServer.get_bus_index(b)
+		if idx < 0 or AudioServer.get_bus_send(idx) != StringName(want[b]):
+			print("  버스 통로 틀림: %s (idx %d)" % [b, idx])
+			_fail.append("buses")
+			return
+	print("  버스 통로 OK (Music/SFX -> Master, UI -> SFX)")
 
 
 func _scripts(dir: String) -> Array:
@@ -133,12 +146,13 @@ func _process(_delta: float) -> bool:
 			if _f >= 60 * 9:
 				var c: Dictionary = Audio.director().counts
 				var need := {
-					"countdown": c.has("countdown"), "fight": c.has("fight"),
+					"countdown": c.has("count_3") or c.has("countdown"), "fight": c.has("fight"),
 					"step": c.has("step"),
 					"warn": c.keys().any(func(k): return str(k).begins_with("warn_")),
 					"swing": c.keys().any(func(k): return str(k).begins_with("swing_") or k == "grab_whoosh"),
 					"impact": c.keys().any(func(k): return str(k).begins_with("hit_") or str(k).begins_with("clash_") or k == "hurt" or k == "grab"),
 					"arena_music": Audio.director().current_music() == "arena",
+					"epic_layer": Audio.director()._layer_on and Audio.director()._layer.stream == SoundBank.MUSIC["arena_epic"],
 					"ambience": Audio.director().current_ambience() == _game.arena.theme,
 				}
 				var bad := need.keys().filter(func(k): return not need[k])

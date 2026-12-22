@@ -113,6 +113,16 @@ func _place_dummies() -> void:
 	_dummy(Vector3(24.5, 0.1, 0), Vector3(24.5, 0, -10))
 	# ① 벽 달리기 벽 사이
 	_dummy(Vector3(-10.5, 0.1, -22.5), Vector3(-10.5, 0, -10))
+	# 바깥 띠: 마을·기지 지붕, 망루 위와 밑, 바위 다리, 무대
+	_dummy(Vector3(-50, 5.5, -20), hub)             # 서쪽 마을 높은 지붕
+	_dummy(Vector3(-50, 4.5, 36), hub)              # 서쪽 큰 집
+	_dummy(Vector3(-47, 10.0, 24), hub)             # 물탱크 탑 꼭대기
+	_dummy(Vector3(51, 7.2, -19), hub)              # 동쪽 2층 집 꼭대기
+	_dummy(Vector3(50, 3.5, 24), hub)               # 동쪽 집 지붕
+	_dummy(Vector3(-22, 4.0, -50), hub)             # 망루 위
+	_dummy(Vector3(-22, 0.1, -50), Vector3(-22, 0, -40))   # 망루 밑 (지나가다 친다)
+	_dummy(Vector3(0, 6.0, 50), hub)                # 바위 다리 위
+	_dummy(Vector3(31, 1.1, 50), hub)               # 남쪽 무대
 
 
 func _place_targets() -> void:
@@ -139,6 +149,16 @@ func _place_targets() -> void:
 	# 구역 사이 길목의 과녁
 	for pr in [[Vector3(-18, 0.1, -6), PI * 0.75], [Vector3(6, 0.1, -18), PI * 0.25], [Vector3(-6, 0.1, 18), -PI * 0.75], [Vector3(18, 0.1, -6), PI * 0.25 + PI * 0.5]]:
 		_target("stand", pr[0], pr[1])
+	# 원거리 사격장 (단상 z -10.5 에서 30~47m): 멀리 선 과녁 + 옆으로 미끄러지는 과녁 + 사격 망대 위
+	for p in [Vector3(9, 0.1, -42), Vector3(19, 0.1, -44), Vector3(30, 0.1, -43), Vector3(14, 0.1, -52), Vector3(28, 0.1, -53),
+			Vector3(6, 0.1, -57.5), Vector3(20, 0.1, -58), Vector3(33, 0.1, -58.5)]:
+		_target("stand", p, 0.0, 1.8)
+	_target("slide", Vector3(20, 0.1, -55.5), 0.0, 1.8, Vector3(8, 0, 0), 6.0, teal)
+	_target("stand", Vector3(25, 2.2, -48.5), 0.0, 1.5)             # 상자 더미 위
+	_target("stand", Vector3(40, 4.0, -51.5), PI, 1.5)              # 사격 망대 위 (열기구에서 쏜다)
+	# 바깥 띠 공중 고리
+	for p in [Vector3(-50, 8.0, -13), Vector3(50, 6.5, -25), Vector3(-30, 7.0, -48), Vector3(0, 9.5, 50), Vector3(48, 13.0, 4)]:
+		_target("float", p, 0.0, 1.5, Vector3.ZERO, 4.0, gold)
 	# ① 떠 있는 바위 길 옆 과녁
 	_target("stand", Vector3(-6.5, 0.1, -31), -PI * 0.5)
 	_target("slide", Vector3(-28, 0.1, -30), 0.0, 1.5, Vector3(3, 0, 0), 3.5, teal)
@@ -172,6 +192,7 @@ func _place_signs() -> void:
 	_sign(Vector3(-6.5, 0, -6.5), "① 기술 연습장", "벽 타기 · 벽 달리기 · 떠 있는 바위\n짚라인 · 바람 발판 · 높은 곳 허수아비", Color(0.10, 0.56, 0.52))
 	_sign(Vector3(9.2, 0, -8.0), "② 에임 연습장", "버튼 A·B·C·D 를 치면 그 맵에서 45초 표적 맞히기\n뒤쪽 사격장은 지금 바로 연습", Color(0.95, 0.70, 0.20), 0.0)
 	_sign(Vector3(-6.5, 0, 6.5), "③ 허수아비 마당", "피해 숫자 · 초당 피해 측정\n큰 허수아비는 체력 1000", Color(0.93, 0.47, 0.22))
+	_sign(Vector3(9.5, 0, -38.5), "⑤ 원거리 사격장", "20 · 30 · 40m 표지판 너머 멀리 선 과녁\n열기구를 타고 움직이며 쏘기", Color(0.10, 0.56, 0.52), 0.0)
 	_sign(Vector3(6.5, 0, 6.5), "④ 대련장", "이리저리 움직이며 막고 피하는 상대 둘\n옆 버튼으로 반격 켜고 끄기", Color(0.30, 0.32, 0.52))
 
 

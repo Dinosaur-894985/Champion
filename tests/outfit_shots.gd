@@ -19,6 +19,7 @@ func _initialize():
 		var kv := a.split("=")
 		args[kv[0]] = kv[1]
 	weapon = str(args.get("weapon", "sword"))
+	body_kind = int(args.get("body", "0"))
 	back = str(args.get("back", ""))
 	wait = int(args.get("wait", "40"))
 	spin = float(args.get("spin", "0"))
@@ -49,6 +50,7 @@ func _initialize():
 	var cols := mini(cells.size(), 4)
 	sheet = Image.create(CW * cols, CH * int(ceil(cells.size() / float(cols))), false, Image.FORMAT_RGBA8)
 	_make()
+var body_kind := 0   # body=1: 여자 몸
 func _make():
 	var c: Array = cells[i]
 	var b := CharacterBuild.new()
@@ -66,6 +68,7 @@ func _make():
 		b.parts["back"] = back
 	b.color = c[2]
 	b.skin = i % 4
+	b.body = body_kind
 	cur = Node3D.new(); root.add_child(cur)
 	cur.rotation.y = PI + c[1] * PI / 180.0
 	var r := BodyRig.new(); r.build = b; r.weapon = weapon; cur.add_child(r)

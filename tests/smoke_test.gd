@@ -8,6 +8,7 @@ extends SceneTree
 ##  5) 수싸움(only=rps): 가위바위보(공격>잡기>막기>공격), 방향 막기, 속임수, 던져서 벽꽝을 하나씩 확인한다.
 ## 자동 조종(bot=): good 방향을 읽고 막고 섞어 공격 / masher 옆 베기만 연타 / blocker 옆으로만 막고 버팀
 ##                  grabber 잡기만 / dodger 옆으로 피하고 반격 / kiter 수리검 들고 뒤로 달리며 Q 만 던지기
+##                  ult=1: good 봇이 필살기도 쓴다
 ##                  react=12: good 봇을 사람처럼 0.2초 늦게 보고, 타이밍이 조금 어긋나고, 가끔 방향을 헷갈리게 (난이도 측정용)
 ## 밸런스 측정: mystats=힘,체,민,기,지[,스킬+스킬] aistats=... (능력치 직접 정하기, 스킬 없으면 생략)
 ##              maxf=프레임 (대결 제한 시간, 기본 1500). 끝에 RESULT 한 줄이 나온다. 여러 판은 tools/balance_sim.sh
@@ -37,6 +38,7 @@ var _mystats := ""
 var _aistats := ""
 var _maxf := 1500
 var _kite_t := 0
+var _use_ult := false   # ult=1: good 봇이 필살기 게이지가 차면 상대 빈틈(또는 가까이)에 R 을 쓴다 (사람 흉내)
 var _react := 0      # react=프레임: good 봇이 AI 동작을 이만큼 늦게 본다 (사람 반응 속도 흉내, 12 = 0.2초)
 var _seen := []      # 늦게 보기용 지난 프레임 기록 [준비 중?, 남은 시간, 방향]
 var _jit := 0.0      # 사람 흉내: 이번 공격에서 막기 누르는 때가 어긋나는 정도
@@ -101,6 +103,8 @@ func _initialize() -> void:
 			_react = int(a.substr(6))
 		elif a == "trace=1":
 			_trace = true
+		elif a == "ult=1":
+			_use_ult = true
 	seed(seed_value)
 	# 매번 같은 결과가 나오도록 상대와 내 캐릭터를 정해 둔다
 	Game.opponent_mode = "preset"
@@ -396,8 +400,10 @@ func _set_goal(player: Player, ai: Duelist) -> void:
 	var g: Array = CHASE_GOALS[_goal]
 	player.global_position = _P(g[0])
 	player.velocity = Vector3.ZERO
-	if Game.mix_override > 0:
-		player._zip_cd = 999.0   # 판을 바꾼 점검: 서 있는 플레이어가 옆 짚라인을 잡고 내려가 버리지 않게
+	# 서 있는 플레이어가 옆 짚라인을 잡고 내려가 버리지 않게 (탄 채로 옮겨져도 내린다)
+	player._zip_cd = 999.0
+	if player.sm.is_in(["zip"]):
+		player.sm.go("free")
 	ai.traits["wall_climb"] = g[2]
 	ai.skills._cd["grapple"] = 999.0   # 갈고리 지름길 없이 길찾기만 본다
 	ai.global_position = Vector3(0, 0.1, 0)
@@ -568,6 +574,12 @@ func _autopilot(player: Player, ai: Duelist) -> void:
 	# 상대가 막고 서 있으면 잡는다 (잡기 > 막기)
 	if ai.state == "block" and dist < 1.9 and player.sm.state == "free" and _frame % 10 == 0:
 		player.try_grab()
+		return
+	# 필살기: 게이지가 차면 상대가 휘청이거나 가까이 있을 때 쓴다
+	if _use_ult and player.special_ready() and dist < 3.0 and player.sm.state == "free" \
+			and (ai.state in ["stagger", "recover", "idle", "circle", "approach"]):
+		Input.action_release("block")
+		player.try_special()
 		return
 	# 빈틈 공격: 방향을 섞는다
 	if ai.state in ["stagger", "recover"] and dist < 2.6 and not player.blocking and _frame % 6 == 0:

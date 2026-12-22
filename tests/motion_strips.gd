@@ -2,6 +2,7 @@ extends SceneTree
 ## 움직임 필름 (눈으로 확인용): 결투사 하나를 비스듬히 세워 동작을 시간 순서대로 찍는다.
 ##   walk / run / jump / attack / block 을 장면마다 여러 장 → 폴더에 strip_장면_번호.png
 ##   그다음 옆걸음 / 뒷걸음 / 약하게 맞기 / 세게 맞기 / 쓰러지기 / 승리 (믹사모 동작 확인용)
+##   ual=1 : Quaternius UAL 동작만 (전력 질주 / 미끄러지기 / 넘어졌다 일어나기 / 막기 깨짐 / 쓰러지기 3번째)
 ## 실행: xvfb-run godot --fixed-fps 60 -s res://tests/motion_strips.gd -- shots=폴더 [weapon=sword] [move=slash1]
 
 const GAME := preload("res://scenes/main.tscn")
@@ -19,6 +20,7 @@ var _vel := Vector3.ZERO
 var _vy := 0.0
 var _lineup := false   # lineup=1 : 무기 9가지를 한 줄로 세워 서 있기/달리기/준비/휘두르기 한 장씩
 var _rigs: Array[BodyRig] = []
+var _ual := false
 
 
 func _initialize() -> void:
@@ -29,6 +31,8 @@ func _initialize() -> void:
 			_weapon = a.substr(7)
 		elif a.begins_with("move="):
 			_move = a.substr(5)
+		elif a == "ual=1":
+			_ual = true
 		elif a == "lineup=1":
 			_lineup = true
 		elif a == "mocap=0":
@@ -69,6 +73,8 @@ func _process(_d: float) -> bool:
 		_cam.look_at(Vector3(0, 0.95, 0.0))
 	if _rig == null or _frame < 5:
 		return false
+	if _ual:
+		return _ual_process(_frame - 5)
 	var t := _frame - 5
 	# 장면: 0~ 걷기(60), 60~ 달리기(60), 120~ 점프(70), 190~ 공격(60), 250~ 막기(30)
 	if t == 0:
@@ -140,6 +146,44 @@ func _process(_d: float) -> bool:
 	if shoot != "":
 		root.get_texture().get_image().save_png(_dir.path_join("%s_%s.png" % [_weapon, shoot]))
 	if t >= 880:
+		quit(0)
+	return false
+
+
+## UAL 동작 필름: 0~ 전력 질주(50), 50~ 미끄러지기(60), 110~ 넘어졌다 일어나기(80), 190~ 막기 깨짐(70), 260~ 쓰러지기(120)
+func _ual_process(t: int) -> bool:
+	if t == 0:
+		_vel = Vector3(0, 0, -7.2)
+	elif t == 50:
+		_vel = Vector3(0, 0, -8.5)
+		_rig.low = 1.0
+	elif t == 100:
+		_rig.low = 0.0
+		_vel = Vector3.ZERO
+	elif t == 110:
+		_rig.hit_kick(Vector3(0, 0, 1), 2.4)
+		_rig.react("knockdown")
+	elif t == 190:
+		_rig.hit_kick(Vector3(0, 0, 1), 2.4)
+		_rig.react("guard_break")
+	elif t == 260:
+		_rig.frozen = true
+		_rig._mo.play_full("die_side", 1.6)
+	_rig.animate(DT, _vel)
+	var shoot := ""
+	if t >= 20 and t < 50 and (t - 20) % 5 == 0:
+		shoot = "a_sprint_%02d" % ((t - 20) / 5)
+	elif t >= 50 and t < 110 and (t - 50) % 6 == 0:
+		shoot = "b_slide_%02d" % ((t - 50) / 6)
+	elif t >= 110 and t < 190 and (t - 110) % 6 == 0:
+		shoot = "c_knock_%02d" % ((t - 110) / 6)
+	elif t >= 190 and t < 260 and (t - 190) % 7 == 0:
+		shoot = "d_gbreak_%02d" % ((t - 190) / 7)
+	elif t >= 260 and t < 380 and (t - 260) % 10 == 0:
+		shoot = "e_die_%02d" % ((t - 260) / 10)
+	if shoot != "":
+		root.get_texture().get_image().save_png(_dir.path_join("%s_%s.png" % [_weapon, shoot]))
+	if t >= 380:
 		quit(0)
 	return false
 

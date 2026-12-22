@@ -35,6 +35,12 @@ var _ammo_name := "수리검"
 var _enemy_gauge: HudBar
 var _hp_bar: HudBar
 var _hp_num: Label
+var _hp_max: Label
+var _enemy_dmg: Label
+var _enemy_dmg_sum := 0
+var _enemy_dmg_t := 0.0
+var _damage_dir: Control
+var _match_fx: MatchFx
 var _my_name: Label
 var _hp_box: Control
 var _enemy_box: Control
@@ -54,6 +60,7 @@ var _big_tween: Tween
 var _sub_tween: Tween
 var _event_tween: Tween
 var _event_label: Label
+var _zip_hint: Label      # 짚라인 끝에 서면 "F 짚라인 타기" (조준점 아래)
 var _big_label: Label
 var _vignette: TextureRect
 var _counter_vignette: TextureRect
@@ -74,7 +81,7 @@ var _menu_kind := ""
 
 ## 조작법. {행동} 자리에는 설정에서 고른 키 이름이 들어간다 (scripts/settings/game_settings.gd)
 const HELP_TEXT := "{move}  이동    {jump}  점프\n앞으로 가면 저절로 점점 빨라져 달림\n{move_left} / {move_right} / {move_back} 두 번 빠르게  그쪽으로 피하기\n{crouch}  앉기 — 달리다 누르면 슬라이딩 (슬라이딩 중 {jump}: 점프)\n벽을 보고 {move_forward} + {jump}  벽 타고 오르기 / 벽 옆을 달리다 {jump}  벽 달리기\n{attack} 연타  연속기 — 이어 누를 때 마우스를 위/아래로 움직이면 갈래가 바뀜\n    옆 네 번: 회전 베기 / 위로 이어: 쪼개기 / 아래로 이어: 꿰뚫기\n달리며 {attack}  달려 찌르기 / 슬라이딩 중 {attack}  다리 베기(넘어뜨림)\n벽을 달리다(벽 차고 뛴 직후) {attack}  벽 차고 베기\n{attack} 길게  차지 베기    {heavy_attack}  보조 동작: 내려찍기 (막기를 깨뜨림)\n수리검: {heavy_attack} 던지기 (6장, 떨어진 것을 지나가며 주움 · 공중에서도 던짐) · {attack} 길게 놓으면 세 장 · 맨몸: 주먹과 발차기\n{block}  막기 — 그냥 막아도 피해 절반 · 위/옆/아래 방향까지 맞추면 완벽 막기(상대 휘청, 바로 반격)\n{grab}  잡아 던지기 · 금 간 돌기둥을 쳐서 상대 쪽으로 쓰러뜨리기\n바람 발판을 밟으면 높이 날아오름 → 날아가며 {attack}하면 낙하 찍기\n휘두르기 시작 직후 {block}/{grab}  속임수 · 아슬하게 피한 직후 {attack}  반격\n{skill1} / {skill2}  특수 스킬    {special}  무기 필살기    Esc  메뉴"
-const HELP2_TEXT := "높은 곳에서 {attack} (아래를 보며)  낙하 찍기\n공중에서 {attack}  공중 베기\n난간에 매달림  {jump} 올라서기 / {attack} 뛰어올라 베기 / {move_back} 놓기\n공중에서 줄에 닿으면  짚라인 ({jump} 뛰어내리기)\n강한 공격으로 상대를 낭떠러지로 밀어 떨어뜨리기"
+const HELP2_TEXT := "높은 곳에서 {attack} (아래를 보며)  낙하 찍기\n공중에서 {attack}  공중 베기\n난간에 매달림  {jump} 올라서기 / {attack} 뛰어올라 베기 / {move_back} 놓기\n짚라인 끝에서 {grab}  타기 (양쪽 다) · 공중에서 줄에 닿으면 바라보는 쪽으로 이어 타기 ({jump} 뛰어내리기)\n강한 공격으로 상대를 낭떠러지로 밀어 떨어뜨리기"
 
 
 class Crosshair extends Control:
@@ -143,10 +150,17 @@ class UltMeter extends Control:
 		var t := Time.get_ticks_msec() / 1000.0
 		var gold := UiStyle.GOLD
 		if not charged:
-			draw_circle(c, r, Color(0.02, 0.03, 0.08, 0.6))
-			draw_arc(c, r - 5.0, 0.0, TAU, 48, Color(1, 1, 1, 0.12), 6.0, true)
+			# 먹선 테두리 + 남색 원 + 아래 절반 짙은 셀 명암, 금빛 고리가 차오른다
+			draw_circle(c, r + 2.5, UiStyle.INK_LINE)
+			draw_circle(c, r, Color(UiStyle.NAVY_DEEP, 0.92))
+			draw_arc(c, r * 0.5, 0.15, PI - 0.15, 24, Color(0, 0, 0, 0.18), r * 0.9, true)
+			draw_arc(c, r - 6.0, 0.0, TAU, 48, Color(1, 1, 1, 0.1), 8.0, true)
 			if ratio > 0.0:
-				draw_arc(c, r - 5.0, -PI / 2.0, -PI / 2.0 + TAU * ratio, 48, gold, 6.0, true)
+				var end := -PI / 2.0 + TAU * ratio
+				draw_arc(c, r - 6.0, -PI / 2.0, end, 48, gold, 8.0, true)
+				draw_arc(c, r - 3.5, -PI / 2.0, end, 48, gold.lightened(0.45), 2.0, true)
+				draw_circle(c + Vector2.from_angle(end) * (r - 6.0), 5.0, Color(1, 0.97, 0.85))
+			draw_arc(c, r - 11.0, 0.0, TAU, 40, Color(UiStyle.INK_LINE, 0.8), 1.5, true)
 			var f2 := UiStyle.display()
 			var txt := "%d%%" % int(floor(ratio * 100.0))
 			var fs2 := 24
@@ -250,9 +264,15 @@ class ScoreBoard extends Control:
 	func _init() -> void:
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
 
-	func _plate(x0: float, x1: float, col: Color, k: float) -> void:
+	func _plate(x0: float, x1: float, col: Color, k: float, ink := false) -> void:
 		var h := size.y
-		draw_colored_polygon(PackedVector2Array([Vector2(x0 + k, 0), Vector2(x1 + k, 0), Vector2(x1 - k, h), Vector2(x0 - k, h)]), col)
+		var pts := PackedVector2Array([Vector2(x0 + k, 0), Vector2(x1 + k, 0), Vector2(x1 - k, h), Vector2(x0 - k, h)])
+		if ink:
+			draw_colored_polygon(HudParts.grow_poly(pts, 2.5), UiStyle.INK_LINE)
+		draw_colored_polygon(pts, col)
+		if ink:
+			# 셀 명암: 아래쪽 짙은 띠
+			draw_colored_polygon(PackedVector2Array([Vector2(x0 + k * 0.3, h * 0.65), Vector2(x1 + k * 0.3, h * 0.65), Vector2(x1 - k, h), Vector2(x0 - k, h)]), Color(0, 0, 0, 0.14))
 
 	func _text(t: String, x: float, align: int, fs: int, col: Color, f: Font = null) -> void:
 		if f == null:
@@ -270,19 +290,20 @@ class ScoreBoard extends Control:
 			draw_colored_polygon(pts, col)
 			draw_circle(c, 2.0, Color(1, 1, 1, 0.8))
 		else:
+			draw_colored_polygon(pts, Color(0, 0, 0, 0.35))
 			pts.append(pts[0])
-			draw_polyline(pts, Color(1, 1, 1, 0.45), 2.0, true)
+			draw_polyline(pts, Color(1, 1, 1, 0.5), 2.0, true)
 
 	func _draw() -> void:
 		var w := size.x
 		var mid := w / 2.0
 		var k := 8.0
 		var cw := 130.0
-		_plate(30, mid - cw / 2.0 - 6, Color(UiStyle.NAVY_DEEP, 0.7), k)
-		_plate(mid + cw / 2.0 + 6, w - 30, Color(UiStyle.NAVY_DEEP, 0.7), k)
+		_plate(30, mid - cw / 2.0 - 6, Color(UiStyle.NAVY_DEEP, 0.88), k, true)
+		_plate(mid + cw / 2.0 + 6, w - 30, Color(UiStyle.NAVY_DEEP, 0.88), k, true)
 		_plate(30, 38, UiStyle.ME, k)
 		_plate(w - 38, w - 30, UiStyle.FOE, k)
-		_plate(mid - cw / 2.0, mid + cw / 2.0, Color(UiStyle.GOLD, 0.95), k)
+		_plate(mid - cw / 2.0, mid + cw / 2.0, UiStyle.GOLD, k, true)
 		var center := "단판 승부" if need <= 1 else ("결승 라운드" if wins[0] == need - 1 and wins[1] == need - 1 else "%d 라운드" % round_no)
 		_text(center, mid, 1, 19, UiStyle.INK)
 		# 이긴 라운드 표시: 가운데 쪽부터 채운다
@@ -347,6 +368,10 @@ func _ready() -> void:
 	_fight.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_fight.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_root.add_child(_fight)
+	# 맞은 방향 (조준점 둘레 붉은 초승달)
+	_damage_dir = HudParts.DamageDir.new()
+	_damage_dir.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_fight.add_child(_damage_dir)
 
 	# 스킬 테두리 빛: 시간 감속(파랑), 질주 모드(금빛), 표식 당함(붉은 보라), 투명(옅은 하늘)
 	var sgrad := Gradient.new()
@@ -383,14 +408,23 @@ func _ready() -> void:
 	_hp_box.position = Vector2(40, -112)
 	_hp_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_fight.add_child(_hp_box)
+	var plate := HudParts.Plate.new()
+	plate.position = Vector2(4, -6)
+	plate.size = Vector2(368, 36)
+	_hp_box.add_child(plate)
 	_my_name = _label("", 21, UiStyle.display())
-	_my_name.position = Vector2(14, 0)
+	_my_name.position = Vector2(22, 0)
 	_hp_box.add_child(_my_name)
 	_hp_num = _label("", 30, UiStyle.display())
-	_hp_num.position = Vector2(200, -8)
-	_hp_num.size = Vector2(160, 40)
+	_hp_num.position = Vector2(150, -9)
+	_hp_num.size = Vector2(150, 40)
 	_hp_num.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_hp_box.add_child(_hp_num)
+	_hp_max = _label("", 16, UiStyle.display())
+	_hp_max.position = Vector2(302, 3)
+	_hp_max.size = Vector2(60, 24)
+	_hp_max.modulate = Color(1, 1, 1, 0.6)
+	_hp_box.add_child(_hp_max)
 	_hp_bar = HudBar.new()
 	_hp_bar.color = UiStyle.ME
 	_hp_bar.segment = 25.0
@@ -403,9 +437,8 @@ func _ready() -> void:
 	_stamina_bar.size = Vector2(300, 9)
 	_stamina_bar.skew = 1.0
 	_hp_box.add_child(_stamina_bar)
-	var st_label := _small_label("기력")
+	var st_label := _chip_label("기력", 12)
 	st_label.position = Vector2(306, 58)
-	st_label.modulate = Color(1, 1, 1, 0.7)
 	_hp_box.add_child(st_label)
 	_stamina_box = _hp_box
 
@@ -415,12 +448,11 @@ func _ready() -> void:
 	_ult.position = Vector2(-48, -128)
 	_ult.size = Vector2(96, 96)
 	_fight.add_child(_ult)
-	_gauge_label = _small_label("")
+	_gauge_label = _chip_label("", 14)
 	_gauge_label.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
-	_gauge_label.position = Vector2(-160, -30)
-	_gauge_label.size = Vector2(320, 20)
+	_gauge_label.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_gauge_label.position = Vector2(0, -32)
 	_gauge_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_gauge_label.add_theme_font_override("font", UiStyle.body(800))
 	_fight.add_child(_gauge_label)
 	# 수리검 수 (던지는 무기일 때만, 필살기 위)
 	_ammo_label = _small_label("")
@@ -463,13 +495,20 @@ func _ready() -> void:
 	_enemy_gauge.size = Vector2(250, 6)
 	_enemy_gauge.set_value_now(0, 100)
 	_enemy_box.add_child(_enemy_gauge)
-	_enemy_name = _small_label("")
-	_enemy_name.position = Vector2(0, 80)
-	_enemy_name.size = Vector2(600, 20)
-	_enemy_name.add_theme_font_size_override("font_size", 15)
+	_enemy_name = _chip_label("", 14)
+	_enemy_name.position = Vector2(300, 84)
+	_enemy_name.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	_enemy_name.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_enemy_name.modulate = Color(1, 1, 1, 0.8)
 	_enemy_box.add_child(_enemy_name)
+	# 상대에게 넣은 피해: 막대 끝에 "-45" 가 떴다가 사라진다 (이어 때리면 더해짐)
+	_enemy_dmg = _label("", 26, UiStyle.display())
+	_enemy_dmg.add_theme_color_override("font_color", Color(1.0, 0.93, 0.8))
+	_enemy_dmg.add_theme_color_override("font_outline_color", UiStyle.INK_LINE)
+	_enemy_dmg.add_theme_constant_override("outline_size", 7)
+	_enemy_dmg.size = Vector2(90, 30)
+	_enemy_dmg.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_enemy_dmg.modulate.a = 0.0
+	_enemy_box.add_child(_enemy_dmg)
 
 	# 특수 스킬 칸 (오른쪽 아래)
 	for i in 2:
@@ -539,6 +578,17 @@ func _ready() -> void:
 	_event_label.modulate.a = 0.0
 	_root.add_child(_event_label)
 
+	_zip_hint = Label.new()
+	_zip_hint.set_anchors_preset(Control.PRESET_CENTER)
+	_zip_hint.size = Vector2(400, 30)
+	_zip_hint.position = Vector2(-200, 92)
+	_zip_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_zip_hint.add_theme_font_size_override("font_size", 20)
+	_zip_hint.add_theme_color_override("font_color", Color(1.0, 0.92, 0.7))
+	_zip_hint.add_theme_constant_override("outline_size", 6)
+	_zip_hint.visible = false
+	_root.add_child(_zip_hint)
+
 	# 큰 글자 (3, 2, 1, 싸워라!, 승리!)
 	_big_label = Label.new()
 	_big_label.set_anchors_preset(Control.PRESET_CENTER)
@@ -581,6 +631,10 @@ func _ready() -> void:
 	_net_label.visible = false
 	_root.add_child(_net_label)
 
+	# 경기 순간 연출 (나 VS 상대, 3·2·1, 싸워라!, 마지막 한 방) — scripts/ui/match_fx.gd
+	_match_fx = MatchFx.new()
+	_root.add_child(_match_fx)
+
 	_overlay = _make_overlay()
 	_root.add_child(_overlay)
 	_start = START_SCREEN.new()
@@ -598,6 +652,20 @@ func _make_theme() -> Theme:
 
 func _small_label(text: String) -> Label:
 	return _label(text, 14)
+
+
+## 작은 남색 판 위의 글자 (밝은 경기장 위에서도 또렷하게)
+func _chip_label(text: String, font_size: int) -> Label:
+	var l := _label(text, font_size)
+	l.add_theme_font_override("font", UiStyle.body(750))
+	var sb := UiStyle.panel_box(Color(UiStyle.NAVY_DEEP, 0.78), Color(UiStyle.INK_LINE, 0.9), 1, 4, 0)
+	sb.content_margin_left = 9
+	sb.content_margin_right = 9
+	sb.content_margin_top = 1
+	sb.content_margin_bottom = 2
+	l.add_theme_stylebox_override("normal", sb)
+	l.add_theme_constant_override("outline_size", 0)
+	return l
 
 
 func _label(text: String, font_size: int, font: Font = null) -> Label:
@@ -723,7 +791,7 @@ func show_menu(kind: String) -> void:
 				# 처음 하는 사람: 튜토리얼을 맨 위에, 눈에 띄게
 				_add_button("튜토리얼  ·  처음이라면 여기부터!", "tutorial", true)
 			_add_button("AI와 대결", "opponent", not first_time)
-			_add_button("친구와 대결 (방 코드)", "online")
+			_add_button("온라인 대전 (빠른 대전 · 친구와 방 코드)", "online")
 			_add_button("캐릭터 만들기", "build")
 			_add_button("연습장 (허수아비 · 표적 · 에임 · 대련)", "practice")
 			if not first_time:
@@ -752,6 +820,8 @@ func show_menu(kind: String) -> void:
 				_add_button("설정 (감도 · 키 · 화면 · 소리)", "settings")
 			else:
 				_menu_sub.text = (match_line() if _mode == "duel" else "연습장") + "\n\n내 캐릭터:  " + my_build
+				if Net.link().in_quick():
+					_add_note("사람 상대를 찾는 중이에요 (%s). 찾으면 바로 경기로 가요  ·  '처음 화면으로'는 찾는 화면으로 가요" % _clock(Net.link().search_time()))
 				_add_button("계속하기", "resume", true)
 				_add_button("처음부터 다시" if _mode != "duel" else "경기 처음부터 다시", "retry")
 				_add_button("처음 화면으로", "home")
@@ -766,21 +836,37 @@ func show_menu(kind: String) -> void:
 			_menu_title.text = "승리!" if kind == "win" else "패배"
 			_menu_sub.text = "%s%s %s%s" % [_enemy_title, "을(를)" if kind == "win" else "에게", "이겼어요" if kind == "win" else "졌어요", _score_text()]
 			_add_result_panel(kind == "win")
-			_add_note("둘 다 '다시 대결'을 누르면 새 경기를 시작해요")
+			var rk: Dictionary = result.get("rank", {})
+			if not rk.is_empty():
+				_add_rank_change(rk)
+			_add_note("둘 다 '다시 대결'을 누르면 같은 상대와 새 경기를 시작해요")
 			_add_button("다시 대결", "retry", true)
+			if not rk.is_empty():
+				_add_button("새 상대 찾기 (빠른 대전)", "online_quick")
 			_add_button("처음 화면으로", "home")
 		"online":
-			_menu_title.text = "친구와 대결"
-			_menu_sub.text = "한 명이 방을 만들어 코드를 알려 주고, 다른 한 명이 그 코드로 들어와요.\n경기장과 판 수는 방을 만든 사람이 고른 대로 해요."
+			_menu_title.text = "온라인 대전"
+			_menu_sub.text = "내 점수:  " + Rank.describe()
 			if not NetRoom.supported():
 				_add_note("이 버전에는 온라인 연결 부품이 없어요. 최신 버전을 받아 주세요")
 			_add_character_row()
+			_add_button("빠른 대전  ·  실력 비슷한 사람과 바로", "online_quick", true)
+			_add_note("이기면 점수가 오르고 등급이 바뀌어요 (브론즈 · 실버 · 골드 · 다이아)  ·  3판 2선승, 경기장 랜덤")
+			_add_section("친구와 대결 (방 코드)")
+			_add_note("한 명이 방을 만들어 코드를 알려 주면 다른 한 명이 코드로 들어와요. 경기장·판 수는 방장 마음대로 (점수 없음)")
 			_add_rounds_row()
 			_add_arena_row()
-			_add_button("방 만들기", "online_host", true)
+			_add_button("방 만들기", "online_host")
 			_add_join_row()
 			_add_net_status()
 			_add_button("뒤로", "back")
+		"online_search":
+			_menu_title.text = "상대를 찾는 중"
+			_menu_sub.text = "내 점수:  " + Rank.describe()
+			_add_search_info()
+			_add_net_status()
+			_add_button("기다리는 동안 AI와 연습  ·  찾으면 바로 이동", "online_practice", true)
+			_add_button("취소", "online_cancel")
 		"online_wait":
 			_menu_title.text = "방을 만들었어요"
 			_menu_sub.text = "친구에게 아래 코드를 알려 주세요.\n친구가 '친구와 대결'에서 이 코드를 넣으면 바로 시작해요."
@@ -849,6 +935,26 @@ func show_menu(kind: String) -> void:
 		_add_button("게임 종료", "quit")
 	if kind == "start":
 		_start.stagger(_menu_buttons)
+	# 새 메뉴가 열릴 때만 움직인다 (같은 메뉴에서 칸을 바꿔 다시 그릴 땐 그대로)
+	if kind != _anim_kind:
+		_anim_kind = kind
+		_animate_menu(kind)
+		# 큰 글자("라운드 승리" 등)가 남아 있으면 메뉴 뒤에 겹치지 않게 지운다
+		if _big_tween and _big_tween.is_valid():
+			_big_tween.kill()
+		_big_label.modulate.a = 0.0
+		_match_fx.clear()
+		if _sub_tween and _sub_tween.is_valid():
+			_sub_tween.kill()
+		_big_sub.modulate.a = 0.0
+	# 제목 색: 승리는 금빛, 패배는 산호빛 (먹선 테두리)
+	var tc := UiStyle.TEXT
+	if _menu_title.text.begins_with("승리"):
+		tc = Color(1.0, 0.86, 0.42)
+	elif _menu_title.text == "패배":
+		tc = Color(1.0, 0.55, 0.48)
+	_menu_title.add_theme_color_override("font_color", tc)
+	_menu_title.add_theme_color_override("font_outline_color", UiStyle.INK_LINE)
 	_overlay.visible = kind != "start"
 	_home_button.visible = kind != "start"
 	_fight.visible = false
@@ -872,7 +978,10 @@ func _add_character_row() -> void:
 	var items := []
 	for i in slots.size():
 		var b: CharacterBuild = slots[i]
-		items.append([b.name if b else "+ 새로 만들기", "slot_%d" % i, str(i)])
+		var label := b.name if b else "+ 새로 만들기"
+		if b == null and str(i) == now and _player:
+			label = _player.build.name   # 빈 칸이지만 지금 기본 캐릭터로 싸우는 칸
+		items.append([label, "slot_%d" % i, str(i)])
 	_choice_row("내 캐릭터", items, now, 170)
 	var info := Label.new()
 	info.text = _player.build.summary() if _player else ""
@@ -931,6 +1040,84 @@ func _add_join_row() -> void:
 	row.add_child(edit)
 	row.add_child(b)
 	_menu_buttons.add_child(row)
+
+
+## 메뉴 안의 작은 제목 (구역 나누기)
+func _add_section(text: String) -> void:
+	var l := Label.new()
+	l.text = text
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	l.add_theme_font_size_override("font_size", 20)
+	l.add_theme_color_override("font_color", UiStyle.SKY)
+	_menu_buttons.add_child(l)
+
+
+## 빠른 대전 찾는 화면: 지난 시간과 지금 어디까지 찾는지. 오래 걸리면 사람이 적을 때 할 일을 알려 준다
+func _add_search_info() -> void:
+	var l := Label.new()
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	l.add_theme_font_override("font", UiStyle.display())
+	l.add_theme_font_size_override("font_size", 64)
+	l.add_theme_color_override("font_color", UiStyle.GOLD)
+	var how := Label.new()
+	how.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	how.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	how.custom_minimum_size = Vector2(620, 0)
+	how.add_theme_font_size_override("font_size", 17)
+	how.add_theme_color_override("font_color", Color(1, 1, 1, 0.8))
+	var net := Net.link()
+	var update := func():
+		if not is_instance_valid(l) or not net.in_quick():
+			return
+		var t := net.search_time()
+		l.text = _clock(t)
+		var text := search_phase(t, Rank.rating())
+		if t >= 45.0:
+			text += "\n\n지금은 접속한 사람이 적은 것 같아요. 'AI와 연습'을 하며 기다리면 찾는 즉시 데려가요.\n친구에게 같이 하자고 하면 방 코드로 바로 할 수 있어요."
+		how.text = text
+	update.call()
+	var timer := Timer.new()
+	timer.wait_time = 0.25
+	timer.autostart = true
+	timer.process_mode = Node.PROCESS_MODE_ALWAYS
+	timer.timeout.connect(update)
+	l.add_child(timer)
+	_menu_buttons.add_child(l)
+	var c := CenterContainer.new()
+	c.add_child(how)
+	_menu_buttons.add_child(c)
+
+
+## 지금 찾는 범위 (NetRoom 이 넓혀 가는 대로)
+static func search_phase(t: float, rating: int) -> String:
+	var b := Rank.band(rating)
+	if t < NetRoom.WIDEN_NEAR or b == 0:
+		if t >= NetRoom.WIDEN_ALL:
+			return "모든 등급에서 찾는 중"
+		return "같은 등급(%s)에서 찾는 중" % Rank.BAND_NAMES[b]
+	if t < NetRoom.WIDEN_ALL:
+		return "%s ~ %s 에서 찾는 중" % [Rank.BAND_NAMES[b - 1], Rank.BAND_NAMES[b]]
+	return "모든 등급에서 찾는 중"
+
+
+static func _clock(t: float) -> String:
+	return "%d:%02d" % [int(t) / 60, int(t) % 60]
+
+
+## 빠른 대전 결과: 점수 변화 한 줄 (+ 등급이 바뀌었으면 알림)
+func _add_rank_change(rk: Dictionary) -> void:
+	var l := Label.new()
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	l.add_theme_font_size_override("font_size", 22)
+	var d := int(rk.delta)
+	var after := int(rk.after)
+	l.text = "점수 %d → %d  (%+d)   ·   %s" % [int(rk.before), after, d, Rank.band_name(after)]
+	if rk.get("band_up", false):
+		l.text += "  승급!"
+	elif rk.get("band_down", false):
+		l.text += "  강등"
+	l.add_theme_color_override("font_color", Rank.BAND_COLORS[Rank.band(after)] if d >= 0 else Color(1.0, 0.6, 0.55))
+	_menu_buttons.add_child(l)
 
 
 ## 방 코드 크게 + 복사 버튼 (코드는 소개 서버 사정으로 바뀔 수 있어 상태가 바뀔 때마다 다시 쓴다)
@@ -1066,28 +1253,19 @@ func _add_result_panel(won: bool) -> void:
 	if result.is_empty():
 		return
 	var st: Dictionary = result.stats
+	# 이번 판 숫자: 먹선 테두리 카드 여섯 장 (큰 숫자 + 작은 이름)
 	var grid := GridContainer.new()
-	grid.columns = 4
-	grid.add_theme_constant_override("h_separation", 18)
-	grid.add_theme_constant_override("v_separation", 6)
+	grid.columns = 6
+	grid.add_theme_constant_override("h_separation", 10)
+	grid.add_theme_constant_override("v_separation", 10)
+	var accent := UiStyle.GOLD if won else UiStyle.FOE
 	var rows := [
 		["걸린 시간", Records.clock(float(result.time))], ["준 피해", str(st.dealt)],
 		["받은 피해", str(st.taken)], ["최고 연속기", "%d연속" % st.combo],
 		["완벽 막기", "%d번" % st.perfect], ["피하기", "%d번" % st.dodged],
 	]
 	for r in rows:
-		var k := Label.new()
-		k.text = r[0]
-		k.add_theme_font_size_override("font_size", 16)
-		k.add_theme_color_override("font_color", Color(1, 1, 1, 0.6))
-		k.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-		k.custom_minimum_size = Vector2(110, 0)
-		grid.add_child(k)
-		var v := Label.new()
-		v.text = r[1]
-		v.add_theme_font_size_override("font_size", 20)
-		v.custom_minimum_size = Vector2(90, 0)
-		grid.add_child(v)
+		grid.add_child(_stat_tile(r[0], r[1], accent))
 	var center := CenterContainer.new()
 	center.add_child(grid)
 	_menu_buttons.add_child(center)
@@ -1111,6 +1289,39 @@ func _add_result_panel(won: bool) -> void:
 	var gap := Control.new()
 	gap.custom_minimum_size = Vector2(0, 4)
 	_menu_buttons.add_child(gap)
+
+
+## 결과 카드 한 장: 남색 판 + 먹색 그림자 + 위쪽 색 띠
+func _stat_tile(title: String, value: String, accent: Color) -> Control:
+	var card := PanelContainer.new()
+	var sb := UiStyle.panel_box(Color(UiStyle.NAVY_DEEP, 0.9), accent, 0, 6, 10)
+	sb.border_width_top = 4
+	sb.shadow_color = Color(UiStyle.INK_LINE, 0.7)
+	sb.shadow_size = 1
+	sb.shadow_offset = Vector2(3, 4)
+	sb.content_margin_top = 8
+	sb.content_margin_bottom = 8
+	card.add_theme_stylebox_override("panel", sb)
+	card.custom_minimum_size = Vector2(118, 0)
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", 0)
+	card.add_child(col)
+	var v := Label.new()
+	v.text = value
+	v.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_theme_font_override("font", UiStyle.display())
+	v.add_theme_font_size_override("font_size", 28)
+	v.add_theme_color_override("font_outline_color", UiStyle.INK_LINE)
+	v.add_theme_constant_override("outline_size", 6)
+	col.add_child(v)
+	var k := Label.new()
+	k.text = title
+	k.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	k.add_theme_font_size_override("font_size", 14)
+	k.add_theme_color_override("font_color", Color(1, 1, 1, 0.65))
+	k.add_theme_constant_override("outline_size", 0)
+	col.add_child(k)
+	return card
 
 
 func _add_note(text: String) -> void:
@@ -1227,7 +1438,7 @@ func cinematic(on: bool) -> void:
 			_root.move_child(b, _big_label.get_index())
 			_bars.append(b)
 	for c in _root.get_children():
-		if c == _big_label or c == _big_sub or c == _overlay or (c is ColorRect and c in _bars) or c == _vignette or c == _flash_rect:
+		if c == _big_label or c == _big_sub or c == _overlay or (c is ColorRect and c in _bars) or c == _vignette or c == _flash_rect or c == _match_fx:
 			continue
 		if c is CanvasItem:
 			c.visible = not on
@@ -1259,12 +1470,21 @@ func flash(color: Color, seconds: float) -> void:
 
 
 ## 잠깐 화면을 검게 가린다 (그 사이 효과를 미리 그려 둠).
+## 짧은 가림막(cover)이 아직 화면을 덮고 있나
+func is_covered() -> bool:
+	return is_instance_valid(_cover_rect) and _cover_rect.modulate.a > 0.05
+
+
+var _cover_rect: ColorRect
+
+
 func cover(seconds: float) -> void:
 	var rect := ColorRect.new()
 	rect.color = Color(0.03, 0.04, 0.06)
 	rect.set_anchors_preset(Control.PRESET_FULL_RECT)
 	rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_root.add_child(rect)
+	_cover_rect = rect
 	var tw := rect.create_tween()
 	tw.tween_interval(seconds)
 	tw.tween_property(rect, "modulate:a", 0.0, 0.2)
@@ -1273,6 +1493,21 @@ func cover(seconds: float) -> void:
 
 ## 처음 화면을 켜고 끈다. 켜면 버튼 줄을 처음 화면 왼쪽으로 옮기고,
 ## 잠시 뒤(경기장 준비가 끝난 뒤) 뒤에 가려진 경기장은 그리지 않는다 (컴퓨터 힘 아끼기)
+var _anim_kind := ""
+
+
+func _animate_menu(kind: String) -> void:
+	var rows := _menu_buttons.get_children()
+	if kind == "start":
+		MenuMotion.buttons_in(self, rows, 70.0)
+		_start.intro()
+		return
+	if not _overlay.visible:
+		MenuMotion.fade_in(self, _overlay)
+	MenuMotion.pop_in(self, _menu_title, 1.2)
+	MenuMotion.buttons_in(self, [_menu_sub] + rows, 0.0)
+
+
 func _use_start(on: bool) -> void:
 	var holder: Node = _start.button_holder if on else _menu_box
 	if _menu_buttons.get_parent() != holder:
@@ -1303,6 +1538,7 @@ func menu_kind() -> String:
 
 ## 캐릭터 만들기 화면을 연다. slot: 고칠 저장 칸 (-1 이면 지금 쓰는 칸)
 func open_build_editor(b: CharacterBuild, slot := -1) -> void:
+	_anim_kind = ""
 	editor_from = _menu_kind if _menu_kind != "" else menu_return
 	_overlay.visible = false
 	_fight.visible = false
@@ -1386,6 +1622,7 @@ func _on_editor_finished(saved: bool) -> void:
 
 
 func hide_menu() -> void:
+	_anim_kind = ""
 	_overlay.visible = false
 	_fight.visible = true
 	_use_start(false)
@@ -1432,8 +1669,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			open_settings()   # 처음 화면에서 Esc = 설정 (오른쪽 위 버튼과 같음)
 		elif _menu_kind in ["opponent", "presets", "records"]:
 			go_back()
-		elif _menu_kind in ["online", "online_wait"]:
-			menu_choice.emit("online_cancel" if _menu_kind == "online_wait" else "back")
+		elif _menu_kind in ["online", "online_wait", "online_search"]:
+			menu_choice.emit("online_cancel" if _menu_kind in ["online_wait", "online_search"] else "back")
 		elif _menu_kind == "pause":
 			hide_menu()
 		elif _menu_kind == "":
@@ -1475,11 +1712,25 @@ func set_stamina(value: float, max_value: float) -> void:
 func set_player_hp(value: int, max_value: int) -> void:
 	_hp_bar.set_value(value, max_value)
 	_hp_num.text = str(maxi(value, 0))
+	_hp_max.text = "/%d" % max_value
 	_low_hp = value > 0 and value <= max_value * 0.3
 
 
 func set_enemy_hp(value: int, max_value: int) -> void:
+	var prev := int(roundf(_enemy_bar.value))
 	_enemy_bar.set_value(value, max_value)
+	if value < prev:
+		_enemy_dmg_sum = (_enemy_dmg_sum if _enemy_dmg_t > 0.0 else 0) + (prev - value)
+		_enemy_dmg_t = 1.3
+		_enemy_dmg.text = "-%d" % _enemy_dmg_sum
+		var bar := _enemy_bar
+		var r := clampf(float(value) / maxf(max_value, 1.0), 0.0, 1.0)
+		# 거울 막대: 비율 r 인 곳 (오른쪽에서 왼쪽으로 줄어듦)
+		var x := bar.position.x + lerpf(bar.size.x - bar.size.y * bar.skew, 0.0, r)
+		_enemy_dmg.position = Vector2(x - 45.0, bar.position.y - 6.0)
+		_enemy_dmg.scale = Vector2(1.3, 1.3)
+		_enemy_dmg.pivot_offset = _enemy_dmg.size / 2.0
+		_enemy_dmg.modulate.a = 1.0
 
 
 func set_enemy_stamina(value: float, max_value: float) -> void:
@@ -1516,6 +1767,7 @@ func set_enemy(b: CharacterBuild, nick := "") -> void:
 func set_opponent(d: Duelist) -> void:
 	_dir_ind.opponent = d
 	_enemy_gauge.set_value_now(0, 100)
+	_enemy_bar.set_value_now(d.hp, d.max_hp)
 	focus = d
 	d.gauge_changed.connect(_on_focus_gauge.bind(d))
 
@@ -1554,6 +1806,8 @@ func set_focus(d: Duelist) -> void:
 	focus = d
 	set_enemy(d.build)
 	_enemy_bar.set_value_now(d.hp, d.max_hp)
+	_enemy_dmg_t = 0.0
+	_enemy_dmg.modulate.a = 0.0
 	_enemy_stamina.set_value_now(d.stamina, d.max_stamina)
 	_enemy_gauge.set_value_now(d.gauge, Weapons.GAUGE_MAX)
 	if _squad_strip:
@@ -1589,82 +1843,46 @@ func set_player(p: Player) -> void:
 func set_player_slots() -> void:
 	var p := _player
 	for i in _slots.size():
-		var slot: Dictionary = _slots[i]
+		var slot: HudParts.SkillSlot = _slots[i]
 		if i >= p.build.skills.size():
-			slot.panel.visible = false
+			slot.visible = false
 			continue
 		var s: String = p.build.skills[i]
 		var d: Dictionary = CharacterBuild.SKILLS[s]
 		slot.skill = s
-		slot.panel.visible = true
-		slot.name.text = d.name
+		slot.visible = true
+		slot.title = d.name
+		slot.active = d.active
 		var k := p.build.key_slot(s)
-		slot.key.text = GameSettings.key_label("skill%d" % (k + 1)) if k >= 0 else "자동"
+		slot.key = GameSettings.key_label("skill%d" % (k + 1)) if k >= 0 else "자동"
+		slot.queue_redraw()
 
 
-func _make_slot(i: int) -> Dictionary:
-	var panel := Panel.new()
-	var sb := UiStyle.panel_box(Color(UiStyle.NAVY_DEEP, 0.68), Color(1, 1, 1, 0.25), 2, 8, 0)
-	sb.border_width_bottom = 4
-	panel.add_theme_stylebox_override("panel", sb)
-	panel.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
-	panel.size = Vector2(104, 74)
-	panel.position = Vector2(-256 + i * 116, -104)
-	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	panel.visible = false
-	_fight.add_child(panel)
-	# 쿨타임: 아래에서부터 어둡게 덮였다가 줄어든다
-	var fill := ColorRect.new()
-	fill.color = Color(0, 0, 0, 0.55)
-	fill.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	fill.position = Vector2(2, 2)
-	fill.size = Vector2(100, 0)
-	panel.add_child(fill)
-	# 누를 키: 금색 작은 판 (칸 위쪽 가운데에 걸쳐 있음)
-	var key_plate := Panel.new()
-	key_plate.add_theme_stylebox_override("panel", UiStyle.panel_box(UiStyle.GOLD, Color(0, 0, 0, 0), 0, 4, 0))
-	key_plate.position = Vector2(32, -12)
-	key_plate.size = Vector2(40, 22)
-	key_plate.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	panel.add_child(key_plate)
-	var key := Label.new()
-	key.size = Vector2(40, 22)
-	key.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	key.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	key.add_theme_font_override("font", UiStyle.body(850))
-	key.add_theme_font_size_override("font_size", 14)
-	key.add_theme_color_override("font_color", UiStyle.INK)
-	key.add_theme_constant_override("outline_size", 0)
-	key_plate.add_child(key)
-	var nm := Label.new()
-	nm.position = Vector2(0, 26)
-	nm.size = Vector2(104, 24)
-	nm.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	nm.add_theme_font_override("font", UiStyle.body(800))
-	nm.add_theme_font_size_override("font_size", 18)
-	panel.add_child(nm)
-	var t := Label.new()
-	t.position = Vector2(0, 48)
-	t.size = Vector2(104, 20)
-	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	t.add_theme_font_size_override("font_size", 14)
-	panel.add_child(t)
-	return {"skill": "", "panel": panel, "fill": fill, "name": nm, "key": key, "time": t, "style": sb}
+func _make_slot(i: int) -> HudParts.SkillSlot:
+	var slot := HudParts.SkillSlot.new()
+	slot.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	slot.size = Vector2(104, 92)
+	slot.position = Vector2(-252 + i * 112, -118)
+	slot.visible = false
+	_fight.add_child(slot)
+	return slot
 
 
 func _update_slots() -> void:
 	if _player == null or not is_instance_valid(_player):
 		return
 	var kit := _player.skills
-	for slot in _slots:
-		if slot.skill == "" or not slot.panel.visible:
+	for slot: HudParts.SkillSlot in _slots:
+		if slot.skill == "" or not slot.visible:
 			continue
 		var s: String = slot.skill
 		var d: Dictionary = CharacterBuild.SKILLS[s]
 		var ratio := 0.0
 		var text := ""
 		var ok := true
+		var left := 0.0
 		if d.active:
+			left = kit.cooldown_left(s)
 			ratio = kit.cooldown_ratio(s)
 			if kit.cooldown_left(s) > 0.0:
 				text = "%.0f초" % ceilf(kit.cooldown_left(s))
@@ -1678,11 +1896,12 @@ func _update_slots() -> void:
 			ratio = 0.0
 			text = "켜짐"
 			ok = true
-		slot.fill.size.y = 70.0 * ratio
-		slot.fill.position.y = 2.0 + 70.0 * (1.0 - ratio)
-		slot.time.text = text
-		slot.panel.modulate.a = 1.0 if ok else 0.7
-		(slot.style as StyleBoxFlat).border_color = Color(UiStyle.GOLD, 0.9) if ok and d.active else Color(1, 1, 1, 0.22)
+		var is_on: bool = s == "sprint" and kit.sprint_on
+		if is_on:
+			left = 0.0
+		elif left > 0.0:
+			text = ""   # 남은 초는 칸 가운데 큰 숫자로
+		slot.set_state(ratio, left, ok, text, is_on)
 	# 지금 걸린 스킬 효과 (내 것, 상대가 건 것)
 	var lines: Array = []
 	if kit.haste_active():
@@ -1725,8 +1944,14 @@ func _update_slots() -> void:
 	_skill_vignette.modulate = _skill_vignette.modulate.lerp(c, clampf(get_process_delta_time() * 8.0, 0.0, 1.0))
 
 
-func on_player_damaged(_amount: int) -> void:
-	_damage_flash = 1.0
+func on_player_damaged(amount: int) -> void:
+	if amount <= 0:
+		return
+	var big := 0.25
+	if _player and is_instance_valid(_player):
+		big = float(amount) / maxf(float(_player.max_hp), 1.0)
+		(_damage_dir as HudParts.DamageDir).add(_player.last_hit_dir, 0.4 + big * 5.0)
+	_damage_flash = clampf(0.55 + big * 4.0, 0.55, 1.0)
 
 
 func set_stats(hits: int, knockdowns: int) -> void:
@@ -1775,6 +2000,28 @@ func show_big_sub(text: String, color: Color, hold := 1.0) -> void:
 	tw.tween_property(_big_sub, "modulate:a", 0.0, 0.25)
 
 
+## 라운드 시작: 나 VS 상대 (sub: "2 라운드  1 : 0" 같은 밑줄)
+func versus(sub := "") -> void:
+	_match_fx.versus(_my_name.text if _my_name.text != "" else "나", _enemy_title, sub)
+
+
+func count(text: String) -> void:
+	_match_fx.count(text)
+
+
+func fight() -> void:
+	_match_fx.fight()
+
+
+## 마지막 한 방 (번쩍 + 충격 고리 + 속도선). calm() 으로 속도선을 거둔다
+func finisher(won: bool) -> void:
+	_match_fx.finisher(won)
+
+
+func calm() -> void:
+	_match_fx.calm()
+
+
 func show_big(text: String, color: Color, hold := 0.35) -> void:
 	_big_label.text = text
 	_big_label.modulate = color
@@ -1790,6 +2037,7 @@ func show_big(text: String, color: Color, hold := 0.35) -> void:
 
 func _process(delta: float) -> void:
 	_update_slots()
+	_update_zip_hint()
 	_fps.visible = GameSettings.show_fps
 	if _fps.visible:
 		_fps.text = "FPS %d" % Engine.get_frames_per_second()
@@ -1798,7 +2046,12 @@ func _process(delta: float) -> void:
 	_ult.charged = _gauge_ready
 	_ult.queue_redraw()
 	_gauge_label.modulate = Color(1.0, 0.85, 0.4) if _gauge_ready else Color(1, 1, 1, 0.75)
-	_hp_bar.warn = (0.5 + 0.5 * sin(Time.get_ticks_msec() / 1000.0 * 6.0)) * 0.6 if _low_hp else 0.0
+	_hp_bar.warn = 0.35 + 0.55 * _heartbeat() if _low_hp else 0.0
+	# 심장 소리: 화면 깜빡임과 같은 박자 (한 박자마다 한 번). 메뉴가 열려 있으면 안 낸다
+	var beat_i := int(Time.get_ticks_msec() / 950)
+	if _low_hp and _fight.visible and beat_i != _beat_i:
+		Audio.play("heartbeat")
+	_beat_i = beat_i
 	_hp_num.modulate = Color(1.0, 0.5, 0.45) if _low_hp else Color.WHITE
 	_pulse = maxf(_pulse - delta * 5.0, 0.0)
 	var ch := _crosshair as Crosshair
@@ -1808,20 +2061,40 @@ func _process(delta: float) -> void:
 	_damage_flash = maxf(_damage_flash - delta * 2.2, 0.0)
 	var low := 0.0
 	if _low_hp:
-		low = 0.35 + sin(Time.get_ticks_msec() / 1000.0 * 6.0) * 0.15
+		low = 0.3 + 0.32 * _heartbeat()
 	_vignette.modulate.a = maxf(_damage_flash, low)
+	# 상대에게 넣은 피해 숫자: 잠깐 떠 있다가 사라진다
+	if _enemy_dmg_t > 0.0:
+		var real := delta / maxf(Engine.time_scale, 0.05)
+		_enemy_dmg_t -= real
+		_enemy_dmg.scale = _enemy_dmg.scale.move_toward(Vector2.ONE, real * 3.0)
+		_enemy_dmg.modulate.a = clampf(_enemy_dmg_t / 0.35, 0.0, 1.0)
 	var target_a := 0.0
 	if _counter > 0.0:
 		target_a = 0.75 + sin(Time.get_ticks_msec() / 1000.0 * 18.0) * 0.25
 	_counter_vignette.modulate.a = move_toward(_counter_vignette.modulate.a, target_a, delta * 6.0)
 
 
+var _beat_i := 0
+
+## 체력이 낮을 때 심장 박동: 쿵-쿵 두 번 뛰고 쉰다 (0~1)
+func _heartbeat() -> float:
+	var t := fposmod(Time.get_ticks_msec() / 1000.0, 0.95)
+	return maxf(exp(-pow((t - 0.08) / 0.06, 2.0)), 0.7 * exp(-pow((t - 0.3) / 0.07, 2.0)))
+
+
 ## 온라인 대결 중: 핑과 연결 상태. 느리거나 끊길 듯하면 색으로 알려 준다
 func _update_net_label() -> void:
+	var net := Net.link()
+	if not Net.online and net.in_quick() and _fight.visible:
+		# AI와 연습하며 사람 상대를 찾는 중
+		_net_label.visible = true
+		_net_label.text = "사람 상대 찾는 중 %s  ·  찾으면 바로 이동해요" % _clock(net.search_time())
+		_net_label.modulate = Color(0.7, 0.9, 1.0, 0.85)
+		return
 	_net_label.visible = Net.online and _fight.visible
 	if not _net_label.visible:
 		return
-	var net := Net.link()
 	var t := "핑 %dms" % int(net.ping_ms)
 	var c := Color(1, 1, 1, 0.6)
 	match net.quality():
@@ -1846,21 +2119,26 @@ var _help2: Label
 ## 위 가운데 (상대 체력 아래): "다음 붕괴 12초"
 func set_arena_status(text: String) -> void:
 	if _arena_status == null:
-		_arena_status = Label.new()
+		_arena_status = _chip_label("", 15)
 		_arena_status.set_anchors_preset(Control.PRESET_CENTER_TOP)
-		_arena_status.position = Vector2(-150, 122)
-		_arena_status.size = Vector2(300, 24)
+		_arena_status.grow_horizontal = Control.GROW_DIRECTION_BOTH
+		_arena_status.position = Vector2(0, 130)
 		_arena_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		_arena_status.add_theme_font_size_override("font_size", 17)
-		_arena_status.add_theme_constant_override("outline_size", 6)
 		_fight.add_child(_arena_status)
-	_arena_status.visible = _mode == "duel"
+	_arena_status.visible = _mode == "duel" and text != ""
 	_arena_status.text = text
 	var urgent := text.begins_with("붕괴")
 	_arena_status.modulate = Color(1.0, 0.45, 0.3) if urgent else Color(1, 1, 1, 0.85)
 
 
 ## 조작법 아래에 높이 관련 조작을 덧붙인다
+func _update_zip_hint() -> void:
+	var on := is_instance_valid(_player) and _fight.visible and not _player.zip_end_here().is_empty()
+	if on and not _zip_hint.visible:
+		_zip_hint.text = "%s  짚라인 타기" % GameSettings.key_label("grab")
+	_zip_hint.visible = on
+
+
 func add_vertical_help() -> void:
 	if _help2 != null:
 		return
@@ -1883,6 +2161,7 @@ static var loading_carry := false
 var _loading: Control
 var _loading_title: Label
 var _loading_bar: ColorRect
+var _loading_track: Control
 var _loading_tween: Tween
 var _warm_texts := false
 
@@ -1915,6 +2194,7 @@ func show_loading(title := "") -> void:
 		col.add_child(_loading_title)
 		# 금색 줄: 가운데에서 좌우로 천천히 오가는 짧은 빛
 		var track := Control.new()
+		_loading_track = track
 		track.custom_minimum_size = Vector2(260, 4)
 		col.add_child(track)
 		var rail := ColorRect.new()
@@ -1941,6 +2221,17 @@ func show_loading(title := "") -> void:
 	_loading_tween = create_tween().set_loops()
 	_loading_tween.tween_property(_loading_bar, "position:x", 190.0, 0.7).from(0.0).set_trans(Tween.TRANS_SINE)
 	_loading_tween.tween_property(_loading_bar, "position:x", 0.0, 0.7).set_trans(Tween.TRANS_SINE)
+	# 웹: 맵을 만들고 그림 재료를 준비하는 동안엔 게임이 화면을 못 그려 금색 줄이 멈춘다.
+	# 그래서 같은 자리에 같은 줄을 웹 페이지 쪽(export_presets 의 head_include)에 그려, 게임이 바빠도 브라우저가 계속 움직이게 한다.
+	if _web_loading(true):
+		_loading_track.modulate.a = 0.0
+
+
+## 웹 페이지 쪽 불러오는 줄 켜고 끄기. 웹이 아니거나 페이지에 그 줄이 없으면 false
+static func _web_loading(on: bool) -> bool:
+	if not OS.has_feature("web"):
+		return false
+	return bool(JavaScriptBridge.eval("!!(window.bdLoad && window.bdLoad(%s))" % ("true" if on else "false")))
 
 
 func is_loading() -> bool:
@@ -1952,7 +2243,9 @@ func hide_loading(fade := 0.35) -> void:
 	loading_carry = false
 	end_warm_texts()
 	if not is_loading():
+		_web_loading(false)
 		return
+	_web_loading(false)   # 웹 페이지 쪽 줄도 같이 사라진다 (페이지가 스스로 0.35초 동안 흐려짐)
 	var tw := create_tween()
 	tw.tween_property(_loading, "modulate:a", 0.0, fade).set_trans(Tween.TRANS_SINE)
 	tw.tween_callback(func():
@@ -1969,11 +2262,13 @@ func begin_warm_texts() -> void:
 	_big_label.modulate = Color(1, 1, 1, 1)
 	_big_sub.text = "0123456789 : "
 	_big_sub.modulate = Color(1, 1, 1, 1)
+	_match_fx.warm([_my_name.text, _enemy_title])
 
 
 func end_warm_texts() -> void:
 	if not _warm_texts:
 		return
 	_warm_texts = false
+	_match_fx.warm([])
 	_big_label.modulate.a = 0.0
 	_big_sub.modulate.a = 0.0

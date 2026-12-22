@@ -47,6 +47,14 @@ static func loop_start(key: String, sound: String, follow: Node3D, vol_db := 0.0
 	director().loop_start(key, sound, follow, vol_db)
 
 
+static func loop_volume(key: String, vol_db: float) -> void:
+	director().loop_volume(key, vol_db)
+
+
+static func is_looping(key: String) -> bool:
+	return director().is_looping(key)
+
+
 static func loop_stop(key: String) -> void:
 	director().loop_stop(key)
 
@@ -54,6 +62,11 @@ static func loop_stop(key: String) -> void:
 ## 배경음악: "menu", "arena", "" (끄기)
 static func music(track: String, fade := 1.2) -> void:
 	director().music(track, fade)
+
+
+## 경기장 음악의 긴박한 층을 얼마나 깔지 (0 조용히 ~ 1 웅장하게). 서서히 따라간다
+static func music_intensity(value: float) -> void:
+	director().intensity(value)
 
 
 ## 경기장 배경 소리: "sky", "garden", "" (끄기). 없는 이름이면 끈다.

@@ -6,19 +6,23 @@ class_name Credits
 ## 새 자원(모델, 글꼴, 소리, 플러그인)을 넣으면 아래 ENTRIES 와 LICENSE_FILES 에 꼭 적을 것.
 ## 그 파일이 게임 안에 실리도록 export_presets.cfg 의 include_filter 에도 경로를 넣는다.
 
-const GAME := "챔피언 (Champion)"
+const GAME := "바운드 듀얼리스트 (Bound Duelist)"
 
-## 만든 사람 이름: 출시할 때 원하는 이름(또는 팀 이름)으로 바꾸면 된다
-const MAKER := "김기찬"
+## 만든 사람 이름(가명·팀 이름). 실명은 넣지 않는다: 이 저장소와 게임은 누구나 볼 수 있다.
+const MAKER := "오이지 스튜디오 (Oiji Studio)"
 
 ## [제목, 줄들]
 const ENTRIES := [
 	["기획 · 개발", [MAKER, "코드 작성 도움: Claude (Anthropic)"]],
 	["캐릭터 모델", ["Quaternius (quaternius.com)", "Universal Base Characters, Modular Character Outfits - Fantasy", "CC0 1.0 퍼블릭 도메인"]],
-	["몸 동작", ["Mixamo (Adobe, mixamo.com) 의 동작을 이 게임 몸에 맞게 바꿔 사용", "게임 안에서만 사용 (동작 자료를 따로 떼어 쓰거나 나눠 줄 수 없음)"]],
+	["무기 · 옷 장식 모델", [MAKER + " 오리지널 (Blender 로 직접 만듦)"]],
+	["나무 · 덤불 · 바위 모델", ["Quaternius (quaternius.com) — Ultimate Stylized Nature, CC0 1.0 퍼블릭 도메인", "블렌더로 이 게임에 맞게 다듬어 사용"]],
+	["몸 동작", ["Mixamo (Adobe, mixamo.com) 의 동작을 이 게임 몸에 맞게 바꿔 사용", "게임 안에서만 사용 (동작 자료를 따로 떼어 쓰거나 나눠 줄 수 없음)",
+			"Quaternius (quaternius.com) — Universal Animation Library 1·2, CC0 1.0 퍼블릭 도메인"]],
 	["글꼴", ["Pretendard — Kil Hyung-jin (SIL Open Font License 1.1)", "Black Han Sans — The Black Han Sans Project Authors (SIL Open Font License 1.1)"]],
 	["효과음 · 음악", ["\"Oculus Audio Pack 01\" by Oculus VR, LLC — CC BY 4.0", "(developers.meta.com/vr/downloads/package/oculus-audio-pack-1) — 잘라 붙이고 합성 소리와 섞어 사용",
-			"Meta Piano, Meta Steel Guitar, Meta Nylon Guitar — Meta, CC0 1.0", "작곡과 나머지 합성 소리: 이 게임의 오리지널"]],
+			"VS Chamber Orchestra: Community Edition — Versilian Studios, CC0 1.0 (배경음악 오케스트라 녹음)",
+			"Kenney (www.kenney.nl) — Impact Sounds, RPG Audio, CC0 1.0", "작곡과 나머지 합성 소리: 이 게임의 오리지널"]],
 	["게임 엔진", ["Godot Engine (godotengine.org) — MIT 라이선스", "© 2014-present Godot Engine contributors, © 2007-2014 Juan Linietsky, Ariel Manzur"]],
 	["온라인 연결 (Windows)", ["godot webrtc-native — MIT 라이선스", "libdatachannel, libjuice (MPL 2.0), libsrtp, usrsctp (BSD), Mbed TLS (Apache 2.0), plog (MIT)"]],
 	["방 코드 연결 도움", ["PeerJS 공개 연결 서버 (peerjs.com)"]],
@@ -30,6 +34,7 @@ const LICENSE_FILES := [
 	["Black Han Sans 글꼴", "res://fonts/BlackHanSans-OFL.txt"],
 	["캐릭터 모델 출처", "res://assets/characters/LICENSE.md"],
 	["몸 동작 출처", "res://assets/motions/LICENSE.md"],
+	["나무·바위 모델 출처", "res://assets/nature/LICENSE.md"],
 	["소리 출처", "res://audio/CREDITS.md"],
 	["Oculus Audio Pack 01 (CC BY 4.0)", "res://audio/LICENSE-CC-BY-4.0.txt"],
 	["godot webrtc-native", "res://webrtc/LICENSE.webrtc-native"],

@@ -42,7 +42,12 @@ func _ready() -> void:
 	col.position.y = 0.925
 	add_child(col)
 	rig.set_pose(MoveSet.BODY_POSES.guard, 30.0)
-	Fx.sparks(get_parent(), global_position + Vector3.UP, Vector3.UP, 20, SkillFx.C_DECOY)
+	# 갈라져 나오는 순간: 발밑 문양이 번쩍 펼쳐지고, 몸 모양 빛 껍데기가 옆으로 퍼진다
+	_split_t = 0.02   # 자리를 잡은 뒤(첫 프레임) 문양과 빛 껍데기를 낸다 (_ready 땐 아직 자리가 0,0,0)
+
+
+var _split_t := 0.0
+var _glint_t := 0.6
 
 
 func _process(delta: float) -> void:
@@ -50,6 +55,17 @@ func _process(delta: float) -> void:
 		return
 	_t += delta
 	rig.animate(delta, Vector3.ZERO)
+	if _split_t > 0.0:
+		_split_t -= delta
+		if _split_t <= 0.0:
+			SkillFx.sigil(get_parent(), global_position, SkillFx.C_DECOY, 1.2, 0.55, 0)
+			Fx.sparks(get_parent(), global_position + Vector3.UP, Vector3.UP, 20, SkillFx.C_DECOY)
+			SkillFx.body_ghost(get_parent(), rig, SkillFx.C_DECOY, 0.4, 1.2, 1.0, 1.0, 0.0, 0.12)
+	# 아주 가끔 몸에 빛줄이 스친다 (눈치 빠르면 알아챌 수 있는 작은 단서)
+	_glint_t -= delta
+	if _glint_t <= 0.0:
+		_glint_t = SkillFx.rng.randf_range(0.9, 1.5)
+		SkillFx.body_ghost(get_parent(), rig, SkillFx.C_DECOY, 0.25, 0.35, 1.0, 1.0)
 	life -= delta
 	if life <= 0.0:
 		_vanish(false)
@@ -79,5 +95,11 @@ func _vanish(hit: bool) -> void:
 	if world:
 		Fx.sparks(world, global_position + Vector3.UP, Vector3.UP, 40 if hit else 18, SkillFx.C_DECOY)
 		if hit:
+			# 유리처럼 깨진다: 몸 모양이 크게 부풀며 터지고 빛 구가 번쩍
+			SkillFx.body_ghost(world, rig, Color(0.9, 0.97, 1.0), 0.35, 1.6, 1.0, 1.0, 0.0, 0.35)
+			SkillFx.burst(world, global_position + Vector3.UP * 1.0, SkillFx.C_DECOY, 1.2)
 			Audio.play("blink", global_position, -2.0)
+		else:
+			# 시간이 다 돼 사라질 때: 위로 녹아 없어진다
+			SkillFx.body_ghost(world, rig, SkillFx.C_DECOY, 0.5, 1.0, 1.0, 1.0, 0.6, 0.05)
 	queue_free()

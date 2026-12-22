@@ -1,4 +1,4 @@
-"""챔피언 소리 합성 도구 모음 (효과음/음악 생성기가 함께 쓴다).
+"""바운드 듀얼리스트 소리 합성 도구 모음 (효과음/음악 생성기가 함께 쓴다).
 
 녹음이나 남의 소리 파일은 하나도 쓰지 않는다. 모든 소리는 아래 수학 함수
 (사인파, 잡음, 필터, 울림)로 만든다. 그래서 결과물은 이 프로젝트의 오리지널이다.
@@ -203,14 +203,15 @@ def trim_tail(x, thresh_db=-48.0):
 
 
 def write_wav(path, x, peak_db=-1.0, stereo=False, rate=SR):
-    """최고 음량을 peak_db 에 맞춰 16비트 WAV 로 저장. rate 를 낮추면 파일이 작아진다."""
+    """최고 음량을 peak_db 에 맞춰 16비트 WAV 로 저장 (None 이면 크기 그대로). rate 를 낮추면 파일이 작아진다."""
     x = np.asarray(x, dtype=float)
     if rate != SR:
         from math import gcd
         g = gcd(rate, SR)
         x = sg.resample_poly(x, rate // g, SR // g, axis=-1)
-    m = np.max(np.abs(x)) + 1e-12
-    x = x / m * 10 ** (peak_db / 20)
+    if peak_db is not None:
+        m = np.max(np.abs(x)) + 1e-12
+        x = x / m * 10 ** (peak_db / 20)
     os.makedirs(os.path.dirname(path), exist_ok=True)
     data = np.clip(x * 32767, -32768, 32767).astype("<i2")
     with wave.open(path, "wb") as w:

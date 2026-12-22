@@ -13,14 +13,23 @@ extends Node3D
 
 const DIR := "res://assets/characters/"
 const BASE_FILE := DIR + "Superhero_Male.glb"
-const OUTFIT_FILES := {"peasant": DIR + "Male_Peasant.glb", "ranger": DIR + "Male_Ranger.glb"}
+## CharacterBuild.BODIES 순서 (남자, 여자): 기본 몸과 옷 파일. 뼈대(65뼈)와 옷 조각 이름은 같다
+const BASE_FILES := [DIR + "Superhero_Male.glb", DIR + "Superhero_Female.glb"]
+const OUTFIT_SETS := [
+	{"peasant": DIR + "Male_Peasant.glb", "ranger": DIR + "Male_Ranger.glb"},
+	{"peasant": DIR + "Female_Peasant.glb", "ranger": DIR + "Female_Ranger.glb"},
+]
 ## CharacterBuild.HAIRS 순서: 짧은 머리, 묶은 머리, 뻗친 머리, 민머리
 const HAIR_FILES := ["Hair_SimpleParted", "Hair_Buns", "Hair_Long", "Hair_Buzzed"]
+const HAIR_FILES_F := ["Hair_SimpleParted", "Hair_Buns", "Hair_Long", "Hair_BuzzedFemale"]
 const SHADER := preload("res://scripts/shaders/character.gdshader")
 ## 모델 크기 (원래 키 1.82m → 기존 결투사 키에 맞춤)
 const MODEL_SCALE := 1.06
 ## 손바닥 가운데까지 (손목 뼈에서) — 무기 자루를 이만큼 손 안쪽에 둔다
 const PALM := 0.045
+## 1인칭 발차기 발끝을 펴는 각도 (도)
+const FOOT_POINT := 45.0
+var _cut_side := ""   # 잘라 낼 때 이 끝말(_r)이 붙은 뼈만 (1인칭 오른다리)
 
 ## 부위 모양 → [옷 출처, 물들일 색, 덧붙일 것]. 출처: base(맨살) / peasant / ranger.
 ## 머리는 여기 없다: 가면(FaceGear)이 정한다 (머리카락 / 레인저 두건 / 안 보임).
@@ -50,9 +59,9 @@ const LOOKS := {
 ## 옷 조각 이름 (모델 안 메시 이름의 끝부분) → 부위
 const PIECE_PART := {
 	"Head_Hood": "head", "Body": "torso", "Body_Belt_1": "torso", "Body_Belt_2": "torso",
-	"Arms": "arms", "Arms_Bracer": "arms", "Acc_Pauldron": "arms", "Legs": "legs", "Feet": "feet", "Feet_Boots": "feet",
+	"Arms": "arms", "Arms_Bracer": "arms", "Acc_Pauldron": "arms", "Acc_Pauldrons": "arms", "Legs": "legs", "Feet": "feet", "Feet_Boots": "feet",
 }
-const PIECE_EXTRA := {"Body_Belt_1": "belt", "Body_Belt_2": "belt", "Arms_Bracer": "bracer", "Acc_Pauldron": "pauldron"}
+const PIECE_EXTRA := {"Body_Belt_1": "belt", "Body_Belt_2": "belt", "Arms_Bracer": "bracer", "Acc_Pauldron": "pauldron", "Acc_Pauldrons": "pauldron"}
 
 ## 켜 두면 고품질 몸, 끄면 예전 도형 몸 (비교 사진용)
 static var enabled := true
@@ -64,6 +73,8 @@ var skeleton: Skeleton3D
 var meshes: Array[MeshInstance3D] = []
 ## 흔들리는 천 (장신구). 없으면 null
 var cloth: ClothRig
+## 몸 모양 (CharacterBuild.BODIES 번호: 0 남자, 1 여자)
+var body := 0
 
 # 뼈 옮겨 담기
 var _rig: Node3D
@@ -75,6 +86,8 @@ var _parent := PackedInt32Array()
 var _grip := {}                # 손가락 뼈 번호 → 쥐는 자세 지역 회전
 var _kb := Basis()             # 뼈대 공간 → rig 공간 (회전만)
 var _pelvis := Vector3.ZERO    # 골반 쉬는 자리 (rig 공간)
+var _twist := {}               # 아래팔 뼈 번호 → 손목 관절: 손바닥 뒤집기의 반을 아래팔이 나눠 진다 (사람 팔처럼)
+const TWIST_SHARE := 0.5
 
 
 static func available() -> bool:
@@ -90,9 +103,7 @@ func setup(rig: Node3D, build: CharacterBuild, joints: Dictionary) -> Dictionary
 	rotation_degrees = Vector3(0, 180, 0)   # 모델은 +Z 를 본다, 결투사는 -Z 를 본다
 	scale = Vector3.ONE * MODEL_SCALE
 	rig.add_child(self)
-	var base: Node3D = (load(BASE_FILE) as PackedScene).instantiate()
-	add_child(base)
-	skeleton = base.find_children("*", "Skeleton3D", true, false)[0]
+	_load_base(build)
 	_dress(build)
 
 	# 뼈대 공간 → rig 공간
@@ -183,6 +194,7 @@ func setup(rig: Node3D, build: CharacterBuild, joints: Dictionary) -> Dictionary
 		_add_map("upperarm_" + side, joints["arm_" + side])
 		_add_map("lowerarm_" + side, joints["elbow_" + side])
 		_add_map("hand_" + side, joints["wrist_" + side])
+		_twist[skeleton.find_bone("lowerarm_" + side)] = joints["wrist_" + side]
 		_add_map("thigh_" + side, joints["leg_" + side])
 		_add_map("calf_" + side, joints["knee_" + side])
 		_add_map("foot_" + side, joints.get("ankle_" + side, joints["knee_" + side]))
@@ -201,39 +213,128 @@ func mocap_geometry() -> Dictionary:
 	return {"kb": _kb.get_rotation_quaternion(), "m": m, "pivot": _pelvis, "pelvis_h": _pelvis.y}
 
 
+## 빌드의 몸 모양에 맞는 기본 몸을 붙인다
+func _load_base(build: CharacterBuild) -> void:
+	body = clampi(build.body, 0, BASE_FILES.size() - 1)
+	var base: Node3D = (load(BASE_FILES[body]) as PackedScene).instantiate()
+	add_child(base)
+	skeleton = base.find_children("*", "Skeleton3D", true, false)[0]
+	_hero_proportions()
+
+
+## 영웅 비율: 평범한 사람 비율의 무료 몸을 히어로 게임처럼 다듬는다.
+## 손을 키우고 다리를 조금 길게 한다. (어깨 뼈를 넓히면 창·봉 자세가 몸을 뚫어서, 넓은 어깨는 옷의 어깨 장식으로 낸다)
+## 뼈의 쉬는 자리를 바꾸면 rig 관절 자리·팔다리 길이도 이 값으로 다시 재서(setup) 판정·자세가 그대로 맞는다.
+## 옷 조각도 같은 뼈를 따라가서 함께 바뀐다. 무기는 손 크기와 상관없이 원래 크기 (BodyRig._fix_hands).
+const HERO := {"hand": 1.15, "leg": 1.05}
+static var hero := true
+var _first_person := false
+func _hero_proportions() -> void:
+	if not hero or _first_person:
+		return
+	var grow := func(bone: String, k: float) -> void:
+		var i := skeleton.find_bone(bone)
+		if i < 0:
+			return
+		var r := skeleton.get_bone_rest(i)
+		r.origin *= k
+		skeleton.set_bone_rest(i, r)
+	for side in ["l", "r"]:
+		grow.call("calf_" + side, HERO.leg)
+		grow.call("foot_" + side, HERO.leg)
+		var h := skeleton.find_bone("hand_" + side)
+		if h >= 0:
+			var r := skeleton.get_bone_rest(h)
+			r.basis = r.basis.scaled_local(Vector3.ONE * HERO.hand)
+			skeleton.set_bone_rest(h, r)
+	skeleton.reset_bone_poses()
+
+
+static var _male_rest := {}
+
+
+## 남자 몸 뼈의 쉬는 자리 (뼈대 공간). 옷 조각·천 자리는 남자 몸 기준이라 여자 몸은 이만큼 옮겨 쓴다
+static func male_rest(bone: String) -> Vector3:
+	if _male_rest.is_empty():
+		var male: Node3D = (load(BASE_FILES[0]) as PackedScene).instantiate()
+		var msk: Skeleton3D = male.find_children("*", "Skeleton3D", true, false)[0]
+		for i in msk.get_bone_count():
+			_male_rest[msk.get_bone_name(i)] = msk.get_bone_global_rest(i).origin
+		male.free()
+	return _male_rest.get(bone, Vector3.ZERO)
+
+
+## 기본 몸 메시 이름 (SuperHero_Male, Superhero_Female)
+static func is_body_mesh(n: String) -> bool:
+	return n.to_lower().begins_with("superhero")
+
+
 func _add_map(bone: String, src) -> void:
 	var i := skeleton.find_bone(bone)
 	if i >= 0:
 		_map.append([i, src])
 
 
-## 손가락을 말아 쥔 주먹 (무기 자루를 감싼다). 쉬는 자세(T 자세)에서 손바닥은 아래(-Y)를 본다.
-## 손가락은 손바닥 쪽(아래)으로, 엄지는 가운뎃손가락 쪽으로 굽힌다. 축을 뼈마다 계산하니 양손 모두 맞다.
+## 손 모양 (HandShapes 표 이름). 무기를 들면 BodyRig/Player 가 set_hand_shape 로 바꾼다
+var hand_shape := {"r": "wrap", "l": "wrap"}
+
+
+## 처음 손 모양: 두 손 모두 자루를 감아쥔 손
 func _setup_grip() -> void:
 	for side in ["l", "r"]:
-		var palm := _rest_pos("middle_01_" + side) + Vector3(0, -0.05, 0)
-		for f in ["index", "middle", "ring", "pinky", "thumb"]:
-			for j in [1, 2, 3]:
-				var bi := skeleton.find_bone("%s_0%d_%s" % [f, j, side])
-				var ci := skeleton.find_bone("%s_0%d_%s" % [f, j + 1, side]) if j < 3 else -1
-				if bi < 0:
-					continue
-				var p := _rest_pos(skeleton.get_bone_name(bi))
-				var d: Vector3
-				if ci >= 0:
-					d = (_rest_pos(skeleton.get_bone_name(ci)) - p).normalized()
-				else:
-					d = skeleton.get_bone_global_rest(bi).basis.y.normalized()
-				var to := Vector3.DOWN if f != "thumb" else (palm - p).normalized()
-				var axis := d.cross(to)
-				if axis.length() < 0.01:
-					continue
-				var g := skeleton.get_bone_global_rest(bi).basis.orthonormalized()
-				var local_axis := (g.inverse() * axis).normalized()
-				var ang := 70.0 if j == 1 else 80.0
-				if f == "thumb":
-					ang = 25.0 if j == 1 else 30.0
-				_grip[bi] = _local_rest[bi] * Basis(local_axis, deg_to_rad(ang))
+		set_hand_shape(side, hand_shape[side])
+
+
+## 손가락 뼈 회전을 HandShapes 표대로 만든다. 쉬는 자세(T 자세)에서 손바닥은 아래(-Y)를 본다.
+## 손가락은 손바닥 쪽(아래)으로, 엄지는 손바닥 가운데 쪽으로 굽힌다. 축을 뼈마다 계산하니 양손 모두 맞다.
+func set_hand_shape(side: String, shape_name: String) -> void:
+	if skeleton == null:
+		return
+	hand_shape[side] = shape_name
+	var sh := HandShapes.shape(shape_name)
+	var mid := _rest_pos("middle_01_" + side)
+	var palm := mid + Vector3(0, -0.05, 0)
+	for f in HandShapes.FINGERS:
+		var angs: Array = sh[f]
+		var b1 := skeleton.find_bone("%s_01_%s" % [f, side])
+		if b1 < 0:
+			continue
+		# 벌리기: 가운뎃손가락에서 멀어지는 쪽으로 (뿌리 마디만)
+		var spread_axis := Vector3.ZERO
+		if f != "middle" and f != "thumb":
+			var p1 := _rest_pos("%s_01_%s" % [f, side])
+			var d1 := (_rest_pos("%s_02_%s" % [f, side]) - p1).normalized()
+			var lat := (p1 - mid)
+			lat = (lat - d1 * lat.dot(d1)).normalized()
+			spread_axis = d1.cross(lat)
+		for j in [1, 2, 3]:
+			var bi := skeleton.find_bone("%s_0%d_%s" % [f, j, side])
+			var ci := skeleton.find_bone("%s_0%d_%s" % [f, j + 1, side]) if j < 3 else -1
+			if bi < 0:
+				continue
+			var p := _rest_pos(skeleton.get_bone_name(bi))
+			var d: Vector3
+			if ci >= 0:
+				d = (_rest_pos(skeleton.get_bone_name(ci)) - p).normalized()
+			else:
+				d = skeleton.get_bone_global_rest(bi).basis.y.normalized()
+			var to := Vector3.DOWN if f != "thumb" else (palm - p).normalized()
+			var axis := d.cross(to)
+			if axis.length() < 0.01:
+				continue
+			var g := skeleton.get_bone_global_rest(bi).basis.orthonormalized()
+			var local := _local_rest[bi] as Basis
+			if j == 1 and spread_axis.length() > 0.01 and float(sh.spread) != 0.0:
+				local = local * Basis((g.inverse() * spread_axis).normalized(), deg_to_rad(float(sh.spread)))
+			local = local * Basis((g.inverse() * axis).normalized(), deg_to_rad(float(angs[j - 1])))
+			_grip[bi] = local
+			skeleton.set_bone_pose_rotation(bi, local.get_rotation_quaternion())
+
+
+## 무기에 맞는 손 모양으로 두 손을 바꾼다
+func set_weapon_hands(weapon: String) -> void:
+	for side in ["r", "l"]:
+		set_hand_shape(side, HandShapes.for_weapon(weapon, side))
 
 
 func _rest_pos(bone: String) -> Vector3:
@@ -263,6 +364,9 @@ func apply() -> void:
 			b = Basis(Quaternion(a).slerp(Quaternion(c), float(src[2])))
 		else:
 			b = _cached(cache, src)
+		if _twist.has(m[0]):
+			var tw := BodyLimits.wrist_parts((_twist[m[0]] as Node3D).transform.basis).x
+			b = b * Basis(Vector3.UP, tw * TWIST_SHARE)
 		targets[m[0]] = _k_inv * (b * (_cal[m[0]] as Basis))
 	var count := skeleton.get_bone_count()
 	var glob: Array[Basis] = []
@@ -296,9 +400,8 @@ func _cached(cache: Dictionary, node: Node3D) -> Basis:
 ## 어깨·몸통·머리는 그리지 않는다. 손가락은 쥔 모양으로 둔다.
 func setup_arms(build: CharacterBuild) -> void:
 	name = "FpArmsModel"
-	var base: Node3D = (load(BASE_FILE) as PackedScene).instantiate()
-	add_child(base)
-	skeleton = base.find_children("*", "Skeleton3D", true, false)[0]
+	_first_person = true   # 1인칭 팔은 화면 자리를 맞춰 둔 원래 비율 그대로
+	_load_base(build)
 	_dress(build, true)
 	for mi in meshes:
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -306,11 +409,35 @@ func setup_arms(build: CharacterBuild) -> void:
 	for i in count:
 		_local_rest.append(skeleton.get_bone_rest(i).basis.orthonormalized())
 	_setup_grip()
-	for bi in _grip:
-		skeleton.set_bone_pose_rotation(bi, (_grip[bi] as Basis).get_rotation_quaternion())
 
 
-func _dress(build: CharacterBuild, arms_only := false) -> void:
+## 1인칭 발차기 다리: 오른다리(허벅지·정강이·발)만 잘라 입힌 모델 (옷·신발은 3인칭과 같다).
+## 발끝은 발등 쪽으로 쭉 펴 둔다 (차는 발)
+func setup_kick_leg(build: CharacterBuild) -> void:
+	name = "FpLegModel"
+	_load_base(build)
+	_cut_side = "_r"
+	_dress(build, false, ["legs", "shins", "feet"])
+	for mi in meshes:
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var fi := skeleton.find_bone("foot_r")
+	if fi >= 0:
+		var g := skeleton.get_bone_global_rest(fi).basis.orthonormalized()
+		var axis := (g.inverse() * Vector3.RIGHT).normalized()
+		skeleton.set_bone_pose_rotation(fi, (skeleton.get_bone_rest(fi).basis.orthonormalized() * Basis(axis, deg_to_rad(FOOT_POINT))).get_rotation_quaternion())
+
+
+## 발차기 다리 모델의 발목 자리와 무릎 자리 (모델 공간, 크기 곱하기 전)
+func leg_points() -> Array:
+	return [skeleton.get_bone_global_rest(skeleton.find_bone("foot_r")).origin,
+			skeleton.get_bone_global_rest(skeleton.find_bone("calf_r")).origin]
+
+
+## only: 그 부위만 잘라 입힌다 (1인칭 다리 등). arms_only 는 1인칭 팔
+func _dress(build: CharacterBuild, arms_only := false, only: Array = []) -> void:
+	if arms_only:
+		only = ["arms"]
+	var part_only := not only.is_empty()
 	var acc := build.accent()
 	var dyes := {
 		"accent": acc, "dark": acc.darkened(0.55), "leather": Color(0.42, 0.26, 0.14),
@@ -322,13 +449,13 @@ func _dress(build: CharacterBuild, arms_only := false) -> void:
 		if p == "head" or p == "back":
 			continue
 		var style := build.part(p)
-		if style in OutfitGear.STYLES:
+		if style in OutfitGear.STYLES or p in OutfitGear.GEAR_PARTS.get(style, []):
 			gear_looks[p] = style
 			looks[p] = ["base", "none", []]   # 몸 위에 덧입으니 그 아래 몸은 남긴다
 		else:
 			looks[p] = LOOKS[p].get(style, LOOKS[p].knight)
 	var head_kind := FaceGear.head_kind(build.part("head"))
-	if arms_only:
+	if part_only:
 		head_kind = ""
 	looks["head"] = ["ranger" if head_kind == "hood" else "", "dark", []]
 	var skin_tint := _skin_tint(build.skin_color())
@@ -341,46 +468,54 @@ func _dress(build: CharacterBuild, arms_only := false) -> void:
 			bare.append(p)
 	if bare.has("legs") or bare.has("feet"):
 		bare.append("shins")   # 맨발이면 바지 아래 정강이도 보인다
-	if arms_only:
-		bare = ["arms"] if bare.has("arms") else []
+	if part_only:
+		var keep_bare: Array = []
+		for b in bare:
+			if only.has(b):
+				keep_bare.append(b)
+		bare = keep_bare
 	var body_mesh: Mesh = null
 	var body_skin: Skin = null
 	for c in skeleton.get_children():
-		if c is MeshInstance3D and c.name.begins_with("SuperHero"):
+		if c is MeshInstance3D and is_body_mesh(c.name):
 			body_mesh = (c as MeshInstance3D).mesh
 			body_skin = (c as MeshInstance3D).skin
 	for c in skeleton.get_children():
 		if not c is MeshInstance3D:
 			continue
 		var mi := c as MeshInstance3D
-		if arms_only and (bare.is_empty() or not mi.name.begins_with("SuperHero")):
+		if part_only and (bare.is_empty() or not is_body_mesh(mi.name)):
 			mi.queue_free()   # 1인칭: 눈썹 등은 필요 없다
 			continue
-		if mi.name.begins_with("SuperHero"):
-			mi.mesh = _cut(mi, bare, "base") if arms_only else _cut_base(mi, bare)
+		if is_body_mesh(mi.name):
+			mi.mesh = _cut(mi, bare, "base%d" % body) if part_only else _cut_base(mi, bare)
 			mi.material_override = _skin_mat(mi.mesh.surface_get_material(0), skin_tint)
 		elif mi.name == "Eyebrows":
 			var mat := StandardMaterial3D.new()
 			mat.albedo_color = hair_col.darkened(0.1)
 			mat.roughness = 0.9
 			mi.material_override = mat
+		# Godot 4.7 로 다시 가져온 모델은 기본 몸 조각의 뼈대 경로가 비어 있어 (맨머리·눈·눈썹이
+		# 뼈를 안 따라가고 쉬는 자리에 떠 있었다) 부모 뼈대를 직접 이어 준다
+		if mi.skeleton.is_empty() or mi.get_node_or_null(mi.skeleton) != skeleton:
+			mi.skeleton = mi.get_path_to(skeleton)
 		meshes.append(mi)
 
 	# 옷 조각
 	var wanted := {}   # 파일 → true
 	for p in looks:
 		var src: String = looks[p][0]
-		if OUTFIT_FILES.has(src):
+		if OUTFIT_SETS[body].has(src):
 			wanted[src] = true
 	if head_kind == "hood":
 		wanted["ranger"] = true
 	for src in wanted:
-		var o: Node = (load(OUTFIT_FILES[src]) as PackedScene).instantiate()
+		var o: Node = (load(OUTFIT_SETS[body][src]) as PackedScene).instantiate()
 		var osk: Skeleton3D = o.find_children("*", "Skeleton3D", true, false)[0]
 		for c in osk.get_children():
 			if not c is MeshInstance3D:
 				continue
-			var piece := str(c.name).trim_prefix("Male_Peasant_").trim_prefix("Male_Ranger_")
+			var piece := str(c.name).trim_prefix("Female_").trim_prefix("Male_").trim_prefix("Peasant_").trim_prefix("Ranger_")
 			var part: String = PIECE_PART.get(piece, "")
 			if part == "":
 				continue
@@ -390,11 +525,19 @@ func _dress(build: CharacterBuild, arms_only := false) -> void:
 				continue
 			if PIECE_EXTRA.has(piece) and not (look[2] as Array).has(PIECE_EXTRA[piece]):
 				continue
-			if arms_only:
+			if part_only and not arms_only:
+				# 1인칭 다리: 다리·신발 조각의 그 부위만
+				if part not in ["legs", "feet"]:
+					continue
+				var cut_l := _cut(c as MeshInstance3D, only, "%d%s%s" % [body, src, piece])
+				if cut_l == null:
+					continue
+				(c as MeshInstance3D).mesh = cut_l
+			elif arms_only:
 				# 1인칭: 팔 조각과, 몸통 조각 중 팔에 걸친 부분(소매)만. 어깨받이는 눈앞을 가려 뺀다
 				if part not in ["arms", "torso"] or piece == "Acc_Pauldron" or PIECE_EXTRA.get(piece, "") == "belt":
 					continue
-				var cut := _cut(c as MeshInstance3D, ["arms"], src + piece)
+				var cut := _cut(c as MeshInstance3D, ["arms"], "%d%s%s" % [body, src, piece])
 				if cut == null:
 					continue
 				(c as MeshInstance3D).mesh = cut
@@ -403,18 +546,19 @@ func _dress(build: CharacterBuild, arms_only := false) -> void:
 		o.free()
 
 	# 우리만의 옷 + 장신구(등)
-	if not arms_only:
+	if not part_only:
 		gear_looks["back"] = build.part("back")
 	if body_mesh != null and body_skin != null:
-		OutfitGear.dress(self, body_mesh, body_skin, gear_looks, acc, arms_only)
-		if not arms_only and build.part("back") != "none":
+		OutfitGear.dress(self, body_mesh, body_skin, gear_looks, acc, arms_only, only if part_only and not arms_only else [])
+		if not part_only and build.part("back") != "none":
 			cloth = ClothRig.new()
 			cloth.setup(self, build.part("back"), acc)
 
 	# 머리카락과 수염
 	var hair_files: Array[String] = []
 	if head_kind == "hair":
-		hair_files.append(HAIR_FILES[clampi(build.hair, 0, HAIR_FILES.size() - 1)])
+		var hf_list: Array = HAIR_FILES_F if body == 1 else HAIR_FILES
+		hair_files.append(hf_list[clampi(build.hair, 0, hf_list.size() - 1)])
 	for hf in hair_files:
 		var o: Node = (load(DIR + hf + ".glb") as PackedScene).instantiate()
 		var osk: Skeleton3D = o.find_children("*", "Skeleton3D", true, false)[0]
@@ -470,7 +614,7 @@ func _outfit_mats(mi: MeshInstance3D, src: String, dye: Color, skin_tint: Color,
 	for s in mi.mesh.get_surface_count():
 		var m := mi.mesh.surface_get_material(s)
 		var mname := str(m.resource_name) if m != null else ""
-		if mname.contains("Male"):   # 옷 조각에 들어 있는 맨살 (손, 목)
+		if mname.to_lower().contains("male"):   # 옷 조각에 들어 있는 맨살 (손, 목). Male, Female 모두
 			mi.set_surface_override_material(s, _skin_mat(m, skin_tint))
 			continue
 		var sm := ShaderMaterial.new()
@@ -488,7 +632,7 @@ func _outfit_mats(mi: MeshInstance3D, src: String, dye: Color, skin_tint: Color,
 ## 기본 몸을 뼈 무게로 부위별로 잘라, bare 부위의 삼각형만 남긴 메시
 func _cut_base(mi: MeshInstance3D, bare: Array) -> Mesh:
 	bare.sort()
-	var key := ",".join(bare)
+	var key := "%d:" % body + ",".join(bare)
 	if _base_cut.has(key):
 		return _base_cut[key]
 	var src := mi.mesh
@@ -524,6 +668,7 @@ func _cut_base(mi: MeshInstance3D, bare: Array) -> Mesh:
 			keep.append(idx[t + 1])
 			keep.append(idx[t + 2])
 	arrays[Mesh.ARRAY_INDEX] = keep
+	_drop_custom(arrays)
 	var out := ArrayMesh.new()
 	var flags := 0
 	if per == 8:
@@ -536,7 +681,7 @@ func _cut_base(mi: MeshInstance3D, bare: Array) -> Mesh:
 
 ## 옷 조각을 뼈 무게로 잘라 regions 부위의 삼각형만 남긴 메시 (모든 면). 남는 게 없으면 null
 func _cut(mi: MeshInstance3D, regions: Array, key: String) -> Mesh:
-	key += "|" + ",".join(regions)
+	key += "|" + ",".join(regions) + ("|fp" if _first_person else "")
 	if _base_cut.has(key):
 		return _base_cut[key]
 	var src := mi.mesh
@@ -556,14 +701,27 @@ func _cut(mi: MeshInstance3D, regions: Array, key: String) -> Mesh:
 		for v in verts.size():
 			var best := -1.0
 			var bi := 0
+			var arm_w := 0.0   # 팔 부위 뼈에 걸린 무게 합
 			for j in per:
 				var w := weights[v * per + j]
+				var bj := bones[v * per + j]
 				if w > best:
 					best = w
-					bi = bones[v * per + j]
+					bi = bj
+				if w > 0.0:
+					var nj := String(skin.get_bind_name(bj)) if skin != null and bj < skin.get_bind_count() else ""
+					if regions.has(_region(nj)) and not (_cut_side != "" and not nj.ends_with(_cut_side)):
+						arm_w += w
 			var bone_name := skin.get_bind_name(bi) if skin != null and bi < skin.get_bind_count() else StringName()
+			if _first_person:
+				# 1인칭 팔: 빗장뼈(어깨)·몸통에 조금이라도 걸린 살은 뺀다. 팔이 화면 가운데로 크게 움직이면
+				# 그런 살이 제자리에 남아 길게 늘어난 살색 덩어리가 화면에 튀어나왔다 (망치·대검 휘두르기)
+				vin[v] = 1 if arm_w >= 0.7 else 0
+				continue
 			# 빗장뼈(어깨)에 붙은 살도 팔과 함께 움직이니 팔로 친다
 			vin[v] = 1 if regions.has(_region(String(bone_name))) or String(bone_name).begins_with("clavicle") else 0
+			if _cut_side != "" and not String(bone_name).ends_with(_cut_side):
+				vin[v] = 0
 		var keep := PackedInt32Array()
 		for t in range(0, idx.size(), 3):
 			# 세 정점이 모두 팔이어야 (몸통에 남는 정점이 있으면 길게 늘어난 띠가 생긴다)
@@ -574,12 +732,19 @@ func _cut(mi: MeshInstance3D, regions: Array, key: String) -> Mesh:
 		if keep.is_empty():
 			continue
 		arrays[Mesh.ARRAY_INDEX] = keep
+		_drop_custom(arrays)
 		out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays, [], {},
 				Mesh.ARRAY_FLAG_USE_8_BONE_WEIGHTS if per == 8 else 0)
 		out.surface_set_material(out.get_surface_count() - 1, src.surface_get_material(s))
 	var res: Mesh = out if out.get_surface_count() > 0 else null
 	_base_cut[key] = res
 	return res
+
+
+## 모델의 덧붙은 UV 칸(여자 몸에 있다)은 쓰지 않으니 뺀다 (그대로 넣으면 형식 표시가 없어 거부된다)
+static func _drop_custom(arrays: Array) -> void:
+	for c in [Mesh.ARRAY_CUSTOM0, Mesh.ARRAY_CUSTOM1, Mesh.ARRAY_CUSTOM2, Mesh.ARRAY_CUSTOM3]:
+		arrays[c] = null
 
 
 func _region(bone: String) -> String:

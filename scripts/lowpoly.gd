@@ -74,7 +74,7 @@ static func _plain_copy(mesh: PrimitiveMesh) -> ArrayMesh:
 	return res
 
 
-## 모서리가 둥근 상자. r: 둥근 모서리 반지름. bands: 모서리 띠 칸 수 (1 = 비스듬히 깎은 모서리, 2 = 둥근 모서리)
+## 모서리가 둥근 상자. r: 둥근 모서리 반지름. bands: 모서리 띠 칸 수 (1 = 비스듬히 깎은 모서리, 2 이상 = 둥근 모서리)
 static func rounded_box(size: Vector3, r: float, bands := 2) -> ArrayMesh:
 	var h := size / 2.0
 	r = minf(r, minf(h.x, minf(h.y, h.z)) * 0.95)
@@ -83,7 +83,15 @@ static func rounded_box(size: Vector3, r: float, bands := 2) -> ArrayMesh:
 	for a in 3:
 		var e: float = h[a]
 		var k: float = inner[a]
-		coords.append([-e, -(k + r * 0.71), -k, k, k + r * 0.71, e] if bands >= 2 else [-e, -k, k, e])
+		# 모서리 띠 칸: 1 = 비스듬히 깎기, 2 이상 = 둥글게 (칸이 많을수록 매끈)
+		var row := [-e]
+		for i in range(bands - 1, 0, -1):
+			row.append(-(k + r * sin(i * PI / (2.0 * bands))))
+		row.append_array([-k, k])
+		for i in range(1, bands):
+			row.append(k + r * sin(i * PI / (2.0 * bands)))
+		row.append(e)
+		coords.append(row)
 	var ov := PackedVector3Array()
 	var on := PackedVector3Array()
 	for axis in 3:
@@ -292,13 +300,16 @@ static func _look_key(m: Material, no_color: bool) -> Variant:
 	return "|".join(parts)
 
 
-## mode 0: 바로 아래 자식만, 1: 메시가 아닌 노드 안까지 모두, 2: 가만히 있는 노드 안까지 (+ 그림자 끈 것도 따로 합침)
+## mode 0: 바로 아래 자식만, 1: 메시가 아닌 노드 안까지 모두, 2: 가만히 있는 노드 안까지
+##   (+ 그림자 끈 것, 그림자만 그리는 것도 따로 합침)
+## 합친 도형은 번호(인덱스)를 그대로 살려 같은 꼭짓점을 다시 쓴다: 그래픽 카드가 꼭짓점을 세 번씩 다시 계산하지 않는다.
+## 불러오기를 빠르게: 같은 도형은 꼭짓점을 한 번만 꺼내 오고(그래픽 서버에서 꺼내는 일이 비싸다),
+## 법선 돌리기는 한꺼번에 계산한다 (웹은 스크립트 한 줄 한 줄이 느리다).
 static func _merge(node: Node3D, mode: int, skip: Array, bake: bool) -> MeshInstance3D:
-	var groups := {}       # 열쇠 -> [꼭짓점, 법선, 색(또는 null), 재질, 그림자]
-	var looks := {}        # 재질 -> 겉모습 열쇠 (한 번만 계산)
-	var order: Array = []
+	# 1) 합칠 조각과 그 위치를 모은다
+	var parts: Array = []      # [MeshInstance3D, Transform3D]
 	var stack: Array = [[node, Transform3D.IDENTITY]]
-	var parts: Array = []
+	var plain_ok := {}         # 도형 -> 합칠 수 있나 (한 번만 확인)
 	while not stack.is_empty():
 		var it: Array = stack.pop_back()
 		for c in (it[0] as Node).get_children():
@@ -307,69 +318,105 @@ static func _merge(node: Node3D, mode: int, skip: Array, bake: bool) -> MeshInst
 				continue
 			var xf: Transform3D = it[1] * n3.transform
 			var mi := c as MeshInstance3D
-			var shadow := mi != null and mi.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_ON
-			if mi != null and mi.mesh != null and mi.get_child_count() == 0 and mi.visible \
-					and (shadow or (mode == 2 and mi.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF)) \
-					and mi.material_overlay == null and not skip.has(mi) and _plain(mi.mesh):
-				parts.append(mi)
-				var basis_n := xf.basis.inverse().transposed()
-				for s in mi.mesh.get_surface_count():
-					var m: Material = mi.material_override if mi.material_override else mi.mesh.surface_get_material(s)
-					var colored := bake and _bakeable(m)
-					var key: Variant = m
-					if bake:
-						if not looks.has(m):
-							looks[m] = _look_key(m, colored)
-						key = [looks[m], colored, shadow]
-					if not groups.has(key):
-						groups[key] = [PackedVector3Array(), PackedVector3Array(), PackedColorArray() if colored else null, m, shadow]
-						order.append(key)
-					var arr := mi.mesh.surface_get_arrays(s)
-					var vs: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
-					var ns: PackedVector3Array = arr[Mesh.ARRAY_NORMAL]
-					var idx: PackedInt32Array = arr[Mesh.ARRAY_INDEX] if arr[Mesh.ARRAY_INDEX] != null else PackedInt32Array()
-					var g: Array = groups[key]
-					var col := (m as BaseMaterial3D).albedo_color if colored else Color.WHITE
-					if idx.is_empty():
-						for i in vs.size():
-							g[0].append(xf * vs[i])
-							g[1].append((basis_n * ns[i]).normalized())
-							if colored:
-								g[2].append(col)
-					else:
-						for i in idx:
-							g[0].append(xf * vs[i])
-							g[1].append((basis_n * ns[i]).normalized())
-							if colored:
-								g[2].append(col)
+			var cast: int = mi.cast_shadow if mi != null else -1
+			var ok_cast := cast == GeometryInstance3D.SHADOW_CASTING_SETTING_ON or (mode == 2 and \
+					(cast == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF or cast == GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY))
+			if mi != null and mi.mesh != null and mi.get_child_count() == 0 and mi.visible and ok_cast \
+					and mi.material_overlay == null and not skip.has(mi):
+				if not plain_ok.has(mi.mesh):
+					plain_ok[mi.mesh] = _plain(mi.mesh)
+				if plain_ok[mi.mesh]:
+					parts.append([mi, xf])
 			elif mi == null and (mode == 1 or (mode == 2 and _static_holder(n3) and not skip.has(c))):
 				stack.append([c, xf])
+	# 2) 재질(겉모습)·그림자가 같은 것끼리 꼭짓점을 모은다
+	var groups := {}       # 열쇠 -> [꼭짓점, 법선, 색(또는 null), 재질, 그림자 설정, 번호]
+	var looks := {}        # 재질 -> 겉모습 열쇠 (한 번만 계산)
+	var arrays := {}       # [도형, 면 번호] -> 꼭짓점 배열 (한 번만 꺼낸다)
+	var order: Array = []
+	for pr in parts:
+		var mi: MeshInstance3D = pr[0]
+		var xf: Transform3D = pr[1]
+		var cast: int = mi.cast_shadow
+		# 법선 돌리기: 고르게 늘린(또는 그대로인) 회전이면 한꺼번에, 한쪽만 늘렸으면 하나씩 정규화
+		var basis_n := xf.basis.inverse().transposed()
+		var uniform := basis_n.is_conformal()
+		if uniform:
+			basis_n = basis_n * (1.0 / basis_n.x.length())
+		var nxf := Transform3D(basis_n, Vector3.ZERO)
+		for s in mi.mesh.get_surface_count():
+			var m: Material = mi.material_override if mi.material_override else mi.mesh.surface_get_material(s)
+			var colored := bake and _bakeable(m)
+			var key: Variant = [m, cast]
+			if bake:
+				if not looks.has(m):
+					looks[m] = _look_key(m, colored)
+				key = [looks[m], colored, cast]
+			if not groups.has(key):
+				groups[key] = [PackedVector3Array(), PackedVector3Array(), PackedColorArray() if colored else null, m, cast, PackedInt32Array()]
+				order.append(key)
+			var ak := [mi.mesh, s]
+			if not arrays.has(ak):
+				arrays[ak] = mi.mesh.surface_get_arrays(s)
+			var arr: Array = arrays[ak]
+			var vs: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+			var ns: PackedVector3Array = arr[Mesh.ARRAY_NORMAL]
+			var idx: PackedInt32Array = arr[Mesh.ARRAY_INDEX] if arr[Mesh.ARRAY_INDEX] != null else PackedInt32Array()
+			var g: Array = groups[key]
+			var base: int = g[0].size()
+			g[0].append_array(xf * vs)
+			var nn: PackedVector3Array = nxf * ns
+			if not uniform:
+				for i in nn.size():
+					nn[i] = nn[i].normalized()
+			g[1].append_array(nn)
+			if colored:
+				var cc := PackedColorArray()
+				cc.resize(vs.size())
+				cc.fill((m as BaseMaterial3D).albedo_color)
+				g[2].append_array(cc)
+			var gi: PackedInt32Array = g[5]
+			if idx.is_empty():
+				for i in vs.size():
+					gi.append(base + i)
+			elif base == 0:
+				gi.append_array(idx)
+			else:
+				var off := idx.duplicate()
+				for i in off.size():
+					off[i] += base
+				gi.append_array(off)
+			g[5] = gi
+	# 3) 그림자 설정마다 한 도형으로 (그림자 켠 것은 비어도 만들어 돌려준다)
 	var res := MeshInstance3D.new()
-	res.mesh = _build(groups, order, true)
+	res.mesh = _build(groups, order, GeometryInstance3D.SHADOW_CASTING_SETTING_ON)
 	node.add_child(res)
-	var off := _build(groups, order, false)
-	if off.get_surface_count() > 0:
-		var res_off := MeshInstance3D.new()
-		res_off.mesh = off
-		res_off.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		node.add_child(res_off)
-	for p in parts:
+	for cast in [GeometryInstance3D.SHADOW_CASTING_SETTING_OFF, GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY]:
+		var more := _build(groups, order, cast)
+		if more.get_surface_count() > 0:
+			var r2 := MeshInstance3D.new()
+			r2.mesh = more
+			r2.cast_shadow = cast
+			node.add_child(r2)
+	for pr in parts:
+		var p: Node = pr[0]
 		p.get_parent().remove_child(p)
 		p.free()
 	return res
 
 
-## 모은 조각으로 도형 하나 (shadow: 그림자 드리우는 것만 / 안 드리우는 것만)
-static func _build(groups: Dictionary, order: Array, shadow: bool) -> ArrayMesh:
+## 모은 조각으로 도형 하나 (cast: 이 그림자 설정인 것만)
+static func _build(groups: Dictionary, order: Array, cast: int) -> ArrayMesh:
 	var out := ArrayMesh.new()
 	for key in order:
 		var g: Array = groups[key]
-		if g[4] != shadow:
+		if g[4] != cast:
 			continue
 		var a := []
 		a.resize(Mesh.ARRAY_MAX)
 		a[Mesh.ARRAY_VERTEX] = g[0]
 		a[Mesh.ARRAY_NORMAL] = g[1]
+		a[Mesh.ARRAY_INDEX] = g[5]
 		var m: Material = g[3]
 		if g[2] != null:
 			a[Mesh.ARRAY_COLOR] = g[2]

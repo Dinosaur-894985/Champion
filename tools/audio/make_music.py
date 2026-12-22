@@ -1,12 +1,19 @@
 #!/usr/bin/env python3
-"""챔피언 배경음악 생성기.
+"""바운드 듀얼리스트 배경음악 생성기 (진짜 오케스트라 녹음으로 연주).
 
-    python3 tools/audio/make_music.py
+    python3 tools/audio/make_music.py            # 전부
+    python3 tools/audio/make_music.py arena      # 경기장만
 
-audio/music/ 에 경기장 음악(arena.ogg), 메뉴 음악(menu.ogg), 승리/패배 짧은 음악을 만든다.
-악보는 전부 이 파일 안의 오리지널이다. 피아노·기타는 진짜로 녹음한 악기 소리(Meta Piano,
-Meta Steel/Nylon Guitar, CC0)를 한 음씩 이어서 연주하고, 북·바탕 화음·베이스는 합성 소리로 만든다.
-반복 음악은 끝의 울림을 처음에 겹쳐 놓아서 이어 틀어도 끊김이 없다.
+audio/music/ 에 만드는 것:
+- arena.ogg       경기장 '조용한 층': 낮은 현악 지속음, 여린 트레몰로, 심장처럼 뛰는 낮은 스피카토, 여린 호른
+- arena_epic.ogg  경기장 '긴박한 층': 몰아치는 현악 스피카토, 팀파니·큰북, 금관 화음과 주제 선율, 심벌
+                  두 층은 길이와 박자가 똑같아서 게임이 같이 틀어 두고 긴박한 층 크기만 올린다
+                  (처음엔 조용하다가 시간이 지나면 웅장하게 — scripts/audio/audio_director.gd intensity)
+- menu.ogg        처음 화면: 같은 주제를 느리고 따뜻하게
+- victory.ogg / defeat.ogg  짧은 끝맺음
+
+악보는 전부 이 파일 안의 오리지널이다. 소리는 VS Chamber Orchestra: Community Edition (CC0) 녹음을
+한 음씩 이어 붙여 연주한다 (orch.py). 반복 음악은 끝의 울림을 처음에 겹쳐서 이어 틀어도 끊김이 없다.
 필요: numpy, scipy, ffmpeg(libvorbis)
 """
 import os
@@ -18,43 +25,33 @@ import numpy as np
 import scipy.signal as sg
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from synth import SR, T, ad, drop_sine, expenv, hp, lp, n_of, bp, write_wav  # noqa: E402
-import samples  # noqa: E402
+from synth import SR, T, hp, lp, n_of, write_wav  # noqa: E402
+import orch  # noqa: E402
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 OUT = os.path.join(ROOT, "audio", "music")
 
-
-def mtof(m):
-    return 440.0 * 2 ** ((m - 69) / 12.0)
-
-
-def saw_band(f, d, maxf=8000.0, phase=None, rng=None):
-    t = T(d)
-    K = int(max(1, min(maxf / f, 60)))
-    out = np.zeros_like(t)
-    ph = 0.0 if rng is None else rng.uniform(0, 2 * np.pi)
-    for k in range(1, K + 1):
-        out += np.sin(2 * np.pi * k * f * t + ph * k) / k
-    return out * 0.55
+MINOR = (0, 3, 7)
+MAJOR = (0, 4, 7)
+# 화음 이름 → (뿌리음 midi, 모양). 뿌리음은 D3~C#3 근처
+CHORDS = {
+    "Dm": (50, MINOR), "Bb": (46, MAJOR), "F": (53, MAJOR), "C": (48, MAJOR), "Gm": (55, MINOR),
+    "A": (45, MAJOR), "Eb": (51, MAJOR), "Cm": (48, MINOR), "D": (50, MAJOR), "Am": (45, MINOR),
+    "Gsus": (55, (0, 5, 7)), "Asus": (45, (0, 5, 7)),
+}
 
 
-def env_adsr(d, a, dcy, s, r, total=None):
-    """a: 올라가는 시간, dcy: 줄어드는 시간, s: 유지 크기, r: 놓은 뒤 사라지는 시간."""
-    total = total or d + r
-    t = T(total)
-    e = np.where(t < a, t / max(a, 1e-4), s + (1 - s) * np.exp(-(t - a) / max(dcy, 1e-4)))
-    rel = np.clip(1 - (t - d) / max(r, 1e-4), 0, 1)
-    return e * np.where(t > d, rel, 1.0)
+def chord(name):
+    r, sh = CHORDS[name]
+    return [r + i for i in sh]
 
 
 class Song:
-    def __init__(self, bpm, bars, seed, tail=4.0):
-        self.bpm = bpm
+    """스테레오 악보 판. put 에 (2, n) 녹음을 놓고, 소리 크기·좌우·울림 보내기를 정한다."""
+
+    def __init__(self, bpm, bars, seed=0, tail=4.0):
         self.beat = 60.0 / bpm
-        self.bars = bars
-        self.length = bars * 4 * self.beat
-        self.n = n_of(self.length)
+        self.n = n_of(bars * 4 * self.beat)
         total = self.n + n_of(tail)
         self.dry = np.zeros((2, total))
         self.send = np.zeros((2, total))
@@ -63,432 +60,323 @@ class Song:
     def t(self, bar, beat=0.0):
         return (bar * 4 + beat) * self.beat
 
-    def put(self, x, time, pan=0.0, gain=1.0, rev=0.2):
+    def put(self, x, time, gain=1.0, pan=0.0, rev=0.25, human=0.0):
+        """pan: -1 왼쪽 ~ 1 오른쪽 (녹음의 원래 좌우는 살리고 무게만 옮긴다)."""
+        if human:
+            time += self.rng.normal(0, human)
         s = n_of(max(0.0, time))
         if s >= self.dry.shape[1]:
             return
-        x = x[: self.dry.shape[1] - s] * gain
+        x = x[:, : self.dry.shape[1] - s] * gain
         a = (pan + 1) * np.pi / 4
-        l, r = x * np.cos(a), x * np.sin(a)
-        self.dry[0, s:s + len(x)] += l
-        self.dry[1, s:s + len(x)] += r
+        x = x * np.array([[np.cos(a) * 1.4142], [np.sin(a) * 1.4142]])
+        self.dry[:, s:s + x.shape[1]] += x
         if rev > 0:
-            self.send[0, s:s + len(x)] += l * rev
-            self.send[1, s:s + len(x)] += r * rev
+            self.send[:, s:s + x.shape[1]] += x * rev
 
-    def render(self, rt60=1.8, wet=0.35, target_rms_db=-17.0):
-        rng = self.rng
+    def _wet(self, rt60, wet, seed=11):
+        """홀 울림. 두 층이 같은 울림을 쓰도록 씨앗을 고정한다."""
+        rng = np.random.default_rng(seed)
         out = self.dry.copy()
         for ch in range(2):
-            d = rt60 * 1.3
-            tt = T(d)
+            tt = T(rt60 * 1.4)
             ir = rng.normal(0, 1, len(tt)) * np.exp(-tt * 6.9 / rt60)
-            ir = lp(ir, 5000)
-            ir[: n_of(0.02)] = 0
-            ir /= np.sqrt(np.sum(ir ** 2))
-            w = sg.fftconvolve(self.send[ch], ir)[: out.shape[1]]
-            out[ch] += w * wet
-        # 끝의 울림을 처음에 겹친다 → 반복할 때 이음매가 없다
-        loop = out[:, : self.n].copy()
-        tail = out[:, self.n:]
-        loop[:, : tail.shape[1]] += tail
-        return master(loop, target_rms_db)
-
-    def render_oneshot(self, rt60=1.8, wet=0.35, target_rms_db=-16.0):
-        rng = self.rng
-        out = self.dry.copy()
-        for ch in range(2):
-            tt = T(rt60 * 1.3)
-            ir = rng.normal(0, 1, len(tt)) * np.exp(-tt * 6.9 / rt60)
-            ir = lp(ir, 5000)
-            ir[: n_of(0.02)] = 0
+            ir = lp(ir, 4200)
+            ir[: n_of(0.025)] = 0
             ir /= np.sqrt(np.sum(ir ** 2))
             out[ch] += sg.fftconvolve(self.send[ch], ir)[: out.shape[1]] * wet
+        return out
+
+    def loop(self, rt60=2.2, wet=0.3):
+        """반복용: 끝의 울림을 처음에 겹친다 (소리 크기는 아직 안 맞춤)."""
+        out = self._wet(rt60, wet)
+        body = out[:, : self.n].copy()
+        tail = out[:, self.n:]
+        body[:, : tail.shape[1]] += tail
+        return body
+
+    def oneshot(self, rt60=2.2, wet=0.3):
+        out = self._wet(rt60, wet)
         a = np.abs(out).max(axis=0)
-        idx = np.where(a > a.max() * 10 ** (-50 / 20))[0]
+        idx = np.where(a > a.max() * 10 ** (-55 / 20))[0]
         out = out[:, : idx[-1] + n_of(0.05)]
-        fo = n_of(0.3)
+        fo = n_of(0.4)
         out[:, -fo:] *= np.linspace(1, 0, fo)
-        return master(out, target_rms_db)
+        return out
 
 
-def master(x, target_rms_db):
-    x = np.vstack([hp(x[0], 38), hp(x[1], 38)])
-    # 노트북/핸드폰 스피커에서도 잘 들리게 높은 쪽을 살짝 살린다
-    x = x + np.vstack([hp(x[0], 1800), hp(x[1], 1800)]) * 0.45
-    rms = np.sqrt(np.mean(x ** 2))
-    x = x / rms * 10 ** (target_rms_db / 20)
-    # 부드럽게 눌러서 튀는 소리를 막는다
-    x = np.tanh(x * 1.4) / 1.4
-    peak = np.abs(x).max()
-    if peak > 0.89:
-        x *= 0.89 / peak
-    return x
+def tone(x):
+    """마감: 아주 낮은 웅웅거림만 걷어낸다 (녹음 소리 색은 그대로)."""
+    return np.vstack([hp(x[0], 30), hp(x[1], 30)])
 
 
-# ------------------------------------------------------------------
-# 악기
-# ------------------------------------------------------------------
-
-def kick(rng):
-    d = 0.45
-    x = drop_sine(d, 160, 46, 32) * ad(d, 0.001, 7)
-    x += hp(rng.uniform(-1, 1, n_of(d)), 2500) * expenv(d, 200) * 0.25
-    return np.tanh(x * 1.6)
+def level(x, rms_db, ref=None):
+    """ref(없으면 x)의 소리 크기가 rms_db 가 되도록 x 에 같은 비율을 곱한다."""
+    ref = x if ref is None else ref
+    rms = np.sqrt(np.mean(ref ** 2)) + 1e-12
+    return x * (10 ** (rms_db / 20) / rms)
 
 
-def snare(rng):
-    d = 0.32
-    x = bp(rng.uniform(-1, 1, n_of(d)), 1200, 9000) * expenv(d, 16) * 0.8
-    x += drop_sine(d, 260, 180, 30) * expenv(d, 25) * 0.6
-    return x
-
-
-def clap(rng):
-    d = 0.3
-    x = np.zeros(n_of(d))
-    for k, dt in enumerate([0.0, 0.011, 0.022]):
-        s = n_of(dt)
-        m = n_of(d) - s
-        b = bp(rng.uniform(-1, 1, m), 900, 4000) * np.exp(-np.arange(m) / SR * (60 if k < 2 else 14))
-        x[s:] += b
-    return x * 0.7
-
-
-def hat(rng, open_=False):
-    d = 0.3 if open_ else 0.06
-    return hp(rng.uniform(-1, 1, n_of(d)), 7000) * expenv(d, 9 if open_ else 70) * 0.5
-
-
-def shaker(rng):
-    d = 0.08
-    return bp(rng.uniform(-1, 1, n_of(d)), 4000, 11000) * ad(d, 0.015, 40) * 0.4
-
-
-def taiko(rng, f=70.0, d=0.9):
-    x = drop_sine(d, f * 2.2, f, 18) * ad(d, 0.002, 4.5)
-    x += lp(rng.uniform(-1, 1, n_of(d)), 900) * expenv(d, 25) * 0.6
-    x += bp(rng.uniform(-1, 1, n_of(d)), 1500, 5000) * expenv(d, 90) * 0.2
-    return np.tanh(x * 1.3)
-
-
-def tom(rng, f):
-    return taiko(rng, f, 0.5) * 0.7
-
-
-def crash(rng, d=2.2):
-    x = hp(rng.uniform(-1, 1, n_of(d)), 4000) * ad(d, 0.002, 1.8) * 0.5
-    return x
-
-
-def riser(rng, d):
-    nz = rng.uniform(-1, 1, n_of(d))
-    t = np.linspace(0, 1, n_of(d))
-    x = hp(nz, 1500) * t ** 2.5
-    return x * 0.5
-
-
-def bass(f, d, rng, bright=1.0):
-    x = saw_band(f, d + 0.05, 2500, rng=rng)
-    dark = lp(x, 350)
-    brt = lp(x, 900 * bright)
-    e = env_adsr(d, 0.004, 0.12, 0.7, 0.05, d + 0.05)
-    fe = np.exp(-T(d + 0.05) * 14)
-    y = dark * (1 - fe) + brt * fe
-    y += np.sin(2 * np.pi * f * T(d + 0.05)) * 0.35
-    return y * e
-
-
-def pluck(f, d, rng, cut=2600):
-    x = saw_band(f, d + 0.15, 7000, rng=rng) + saw_band(f * 1.004, d + 0.15, 7000, rng=rng)
-    fe = np.exp(-T(d + 0.15) * 22)
-    y = lp(x, 700) * (1 - fe) + lp(x, cut) * fe
-    return y * env_adsr(d, 0.002, 0.09, 0.25, 0.1, d + 0.15) * 0.5
-
-
-def pad(freqs, d, rng, cut=1500, attack=0.35, release=0.8):
-    total = d + release
-    out = np.zeros(n_of(total))
-    for f in freqs:
-        for det in (-0.006, 0.0, 0.0065):
-            out += saw_band(f * (1 + det), total, 2400, rng=rng)
-    out = lp(out, cut, 2)
-    return out * env_adsr(d, attack, 0.6, 0.85, release, total) / len(freqs) * 0.5
-
-
-def brass(freqs, d, rng, cut_hi=3200, cut_lo=1100):
-    total = d + 0.25
-    out = np.zeros(n_of(total))
-    for f in freqs:
-        for det in (-0.004, 0.004):
-            out += saw_band(f * (1 + det), total, 6000, rng=rng)
-    fe = np.exp(-T(total) * 6)
-    y = lp(out, cut_lo) * (1 - fe) + lp(out, cut_hi) * fe
-    y = np.tanh(y * 0.8)
-    return y * env_adsr(d, 0.03, 0.25, 0.6, 0.2, total) / len(freqs)
-
-
-def harp(f, d, rng):
-    total = d + 1.2
-    t = T(total)
-    x = np.sin(2 * np.pi * f * t) * np.exp(-t * 2.6)
-    x += np.sin(2 * np.pi * 2 * f * t) * np.exp(-t * 4.5) * 0.35
-    x += np.sin(2 * np.pi * 3 * f * t) * np.exp(-t * 7) * 0.12
-    x *= np.clip(t / 0.003, 0, 1)
-    return x * 0.5
-
-
-def lead(f, d, rng, vib=0.006):
-    total = d + 0.3
-    t = T(total)
-    vibr = 1 + vib * np.sin(2 * np.pi * 5.2 * t) * np.clip((t - 0.15) / 0.3, 0, 1)
-    ph = 2 * np.pi * np.cumsum(f * vibr) / SR
-    x = np.zeros_like(t)
-    for k in range(1, int(min(6000 / f, 30)) + 1):
-        x += np.sin(k * ph) / k * (1.0 if k % 2 else 0.6)
-    x = lp(x, 2600)
-    return x * env_adsr(d, 0.05, 0.3, 0.8, 0.25, total) * 0.4
-
-
-# 진짜 악기 (녹음한 음을 골라 쓴다). 세기마다 소리 색이 달라서 합성보다 훨씬 자연스럽다.
-INSTRUMENTS = {"piano": "meta-piano", "steel": "meta-steel-guitar", "nylon": "meta-nylon-guitar"}
-_ref = {}
-
-
-def play(inst, m, d, rng, vel=3, release=0.15):
-    """inst: piano/steel/nylon, m: midi, d: 누르고 있는 길이(초), vel: 세기 단계.
-    사람이 친 것처럼 세기를 조금씩 흔든다. 크기는 악기마다 '가장 센 가운데 도' 가 0.5 가 되게 맞춘다."""
-    name = INSTRUMENTS[inst]
-    if name not in _ref:
-        top = max(samples._instrument(name))
-        _ref[name] = 0.5 / (np.abs(samples.note(name, 60, top)).max() + 1e-9)
-    x = samples.note(name, int(m), vel, d, release, variant=int(rng.integers(0, 4)))
-    return x * _ref[name] * rng.uniform(0.88, 1.06)
-
-
-def human(rng, amount=0.008):
-    """사람 손처럼 박자를 아주 조금 앞뒤로 (기계처럼 딱딱 맞지 않게)."""
-    return rng.uniform(-amount, amount)
+def peak_guard(*xs, ceil=0.93):
+    """여러 층을 다 같이 틀었을 때 넘치지 않게 같은 비율로 줄인다."""
+    pk = np.abs(sum(xs)).max()
+    k = min(1.0, ceil / pk)
+    return [x * k for x in xs]
 
 
 # ------------------------------------------------------------------
-# 곡
+# 경기장: 조용한 층 + 긴박한 층 (D단조, 128 BPM, 48마디 ≈ 90초)
 # ------------------------------------------------------------------
 
-MINOR = [0, 3, 7]
-MAJOR = [0, 4, 7]
-# 화음 이름 -> (근음 midi, 모양)
-CH = {
-    "Dm": (50, MINOR), "Bb": (46, MAJOR), "F": (53, MAJOR), "C": (48, MAJOR), "Gm": (55, MINOR),
-    "A": (45, MAJOR), "Eb": (51, MAJOR), "Cm": (48, MINOR), "D": (50, MAJOR), "Am": (45, MINOR),
-}
+ARENA_PROG = (["Dm", "Dm", "Bb", "Bb", "Gm", "Gm", "A", "A"]        # 1 시작
+              + ["Dm", "Bb", "F", "C", "Dm", "Bb", "Gm", "A"]       # 2 주제
+              + ["Bb", "C", "Dm", "Dm", "Bb", "C", "Asus", "A"]     # 3 밀어붙임
+              + ["Gm", "Gm", "Dm", "Dm", "Eb", "Eb", "A", "A"]      # 4 어둡게 (Eb = 한 칸 위 장화음)
+              + ["Dm", "Bb", "F", "C", "Gm", "A", "Dm", "A"]        # 5 주제 크게
+              + ["Bb", "C", "Dm", "Bb", "Gm", "Gm", "Asus", "A"])   # 6 다시 처음으로 끌어올림
+
+# 주제 (마디, 박, 길이(박), midi) — 8마디, 2·5 구간에서 쓴다
+THEME = [(0, 0, 1.5, 62), (0, 1.5, 0.5, 65), (0, 2, 2, 69),
+         (1, 0, 1, 70), (1, 1, 1, 69), (1, 2, 2, 65),
+         (2, 0, 1.5, 72), (2, 1.5, 0.5, 69), (2, 2, 2, 65),
+         (3, 0, 3, 67), (3, 3, 1, 64),
+         (4, 0, 1.5, 62), (4, 1.5, 0.5, 65), (4, 2, 2, 69),
+         (5, 0, 1, 74), (5, 1, 1, 72), (5, 2, 2, 70),
+         (6, 0, 1.5, 70), (6, 1.5, 0.5, 69), (6, 2, 2, 67),
+         (7, 0, 4, 69)]
+# 4 구간: 높은 바이올린이 길게 우는 대선율
+COUNTER = [(0, 0, 4, 74), (1, 0, 4, 74), (2, 0, 2, 77), (2, 2, 2, 76), (3, 0, 4, 74),
+           (4, 0, 4, 75), (5, 0, 2, 74), (5, 2, 2, 75), (6, 0, 4, 76), (7, 0, 4, 73)]
+
+# 16분음표 3-3-2 + 3-3-2 강세 (발을 구르는 느낌)
+ACC16 = {0, 3, 6, 8, 11, 14}
+OST = [0, 0, 1, 0, 2, 0, 1, 0, 0, 0, 1, 0, 3, 2, 1, 2]
 
 
-def chord_notes(name, octave_shift=0):
-    root, shape = CH[name]
-    return [root + i + octave_shift for i in shape]
+def arena_layers():
+    bpm, bars = 128, len(ARENA_PROG)
+    calm = Song(bpm, bars, seed=1)
+    epic = Song(bpm, bars, seed=2)
+    b4 = calm.beat * 4
+    st = calm.beat / 4  # 16분음표
 
-
-def arena():
-    """경기장: 빠르고 긴박한 D단조 (140 BPM, 32마디)."""
-    s = Song(140, 32, seed=140)
-    r = s.rng
-    prog = (["Dm", "Dm", "Bb", "Bb", "Gm", "Gm", "A", "A"]          # 1~8: 시작, 쌓아 올림
-            + ["Dm", "Bb", "F", "C", "Dm", "Bb", "Gm", "A"]         # 9~16: 전부 들어옴
-            + ["Bb", "C", "Dm", "Dm", "Bb", "C", "A", "A"]          # 17~24: 북 중심, 긴장
-            + ["Dm", "Bb", "F", "C", "Gm", "A", "Dm", "A"])         # 25~32: 주제 선율, 다시 처음으로
-    K = kick(r)
-    S = snare(r)
-    CL = clap(r)
-    TK = taiko(r, 62)
-    TKH = taiko(r, 95, 0.6)
-    pattern = [0, 3, 2, 3, 0, 3, 2, 3, 0, 3, 2, 3, 1, 3, 2, 3]
-    accent = [1.0, .5, .7, .5, .85, .5, .7, .5, 1.0, .5, .7, .5, .9, .6, .8, .6]
-
-    # 주제 선율 (마디, 박, 길이(박), midi)
-    motif = [(0, 0, 1.5, 74), (0, 1.5, 0.5, 76), (0, 2, 2, 77),
-             (1, 0, 1, 76), (1, 1, 1, 74), (1, 2, 2, 70),
-             (2, 0, 1.5, 72), (2, 1.5, 0.5, 74), (2, 2, 1, 76), (2, 3, 1, 77),
-             (3, 0, 3, 76), (3, 3, 1, 72),
-             (4, 0, 1.5, 74), (4, 1.5, 0.5, 76), (4, 2, 2, 77),
-             (5, 0, 1, 79), (5, 1, 1, 77), (5, 2, 2, 76),
-             (6, 0, 3, 74), (6, 3, 1, 73),
-             (7, 0, 4, 76)]
-
-    for bar, name in enumerate(prog):
+    for bar, name in enumerate(ARENA_PROG):
         sec = bar // 8
-        notes = chord_notes(name)
-        root = notes[0]
-        tones = [notes[0] + 12, notes[1] + 12, notes[2] + 12, notes[0] + 24]
-        # 쉼 없이 도는 16분음표: 진짜 쇠줄 기타를 빠르게 뜯는다 (센 박은 세게)
-        if not (sec == 0 and bar < 2):
-            for k in range(16):
-                m = tones[pattern[k]]
-                g = accent[k] * (0.55 if sec == 0 else 0.75 if sec == 2 else 0.85)
-                vel = 3 if accent[k] >= 0.85 else 2
-                s.put(play("steel", m, s.beat / 4 * 0.85, r, vel, 0.06), s.t(bar, k / 4) + human(r, 0.006),
-                      pan=-0.35 if k % 2 else 0.35, gain=g * 0.75, rev=0.22)
-        # 베이스
-        if sec == 0 and bar >= 4:
-            s.put(bass(mtof(root - 12), s.beat * 4 * 0.95, r, 0.8), s.t(bar), gain=0.6, rev=0.05)
-        elif sec in (1, 3):
-            for k in range(8):
-                m = root - 12 + (12 if k in (3, 7) else 0)
-                s.put(bass(mtof(m), s.beat / 2 * 0.8, r, 1.2), s.t(bar, k / 2), gain=0.55, rev=0.03)
-        elif sec == 2:
-            s.put(bass(mtof(root - 12), s.beat * 2.9, r, 0.9), s.t(bar), gain=0.8, rev=0.05)
-            s.put(bass(mtof(root - 12), s.beat * 0.9, r, 1.2), s.t(bar, 3), gain=0.7, rev=0.05)
-        # 바탕 화음
-        if sec >= 1 or bar >= 4:
-            s.put(pad([mtof(m + 12) for m in notes], s.beat * 4, r, 1300 if sec != 2 else 1000), s.t(bar), gain=0.55, rev=0.5)
-        # 찌르는 화음: 피아노 낮은 화음을 세게 + 금관은 아주 옅게 겹쳐 두께만
-        if sec in (1, 3):
-            for b in (0, 1.5):
-                for j, m in enumerate([notes[0] - 12, notes[0], notes[1], notes[2]]):
-                    s.put(play("piano", m, s.beat * 0.5, r, 4, 0.2), s.t(bar, b) + j * 0.004 + human(r, 0.004), pan=-0.1, gain=0.42, rev=0.3)
-                s.put(brass([mtof(m + 12) for m in notes] + [mtof(notes[0])], s.beat * 0.55, r), s.t(bar, b), gain=0.18, rev=0.35)
-            if bar % 2 == 1:
-                for m in [notes[0], notes[1], notes[2]]:
-                    s.put(play("piano", m, s.beat * 0.35, r, 3, 0.15), s.t(bar, 3.5) + human(r, 0.005), gain=0.28, rev=0.3)
-        # 북
-        if sec == 0:
-            s.put(TK, s.t(bar, 0), gain=0.65, rev=0.3)
-            s.put(TK, s.t(bar, 2), gain=0.45, rev=0.3)
-            for k in range(16 if bar >= 4 else 8):
-                s.put(hat(r), s.t(bar, k / (4 if bar >= 4 else 2)), pan=0.3, gain=(0.35 if k % 2 else 0.5) * (0.6 + bar * 0.05), rev=0.05)
-            if bar == 7:
-                for k in range(8):
-                    s.put(tom(r, 90 - k * 4), s.t(bar, 2 + k / 4), pan=-0.4 + k * 0.1, gain=0.5 + k * 0.05, rev=0.25)
-                s.put(riser(r, s.beat * 4), s.t(bar), gain=0.35, rev=0.3)
-        elif sec in (1, 3):
-            for b in (0, 1.5, 2, 3.5) if bar % 2 == 0 else (0, 1.5, 2.5, 3):
-                s.put(K, s.t(bar, b), gain=0.7, rev=0.02)
-            for b in (1, 3):
-                s.put(S, s.t(bar, b), gain=0.55, rev=0.25)
-                s.put(CL, s.t(bar, b), gain=0.4, rev=0.3)
-            for k in range(16):
-                s.put(hat(r, k in (6, 14)), s.t(bar, k / 4), pan=0.3, gain=0.45 if k % 2 == 0 else 0.28, rev=0.05)
-            if bar % 4 == 0:
-                s.put(TK, s.t(bar), gain=0.7, rev=0.35)
-            if bar % 8 == 0:
-                s.put(crash(r), s.t(bar), pan=-0.2, gain=0.55, rev=0.4)
-        elif sec == 2:
-            # 반박자 느낌: 큰 북이 3-3-2 로 몰아친다
-            for b in (0, 0.75, 1.5):
-                s.put(TK, s.t(bar, b), gain=0.6, rev=0.35)
-            s.put(TKH, s.t(bar, 2.5), gain=0.6, rev=0.3)
-            s.put(S, s.t(bar, 2), gain=0.55, rev=0.4)
-            s.put(K, s.t(bar, 0), gain=0.8)
-            for k in range(8):
-                s.put(hat(r), s.t(bar, k / 2), pan=0.35, gain=0.3, rev=0.05)
-            if bar == 23:
-                for k in range(12):
-                    s.put(tom(r, 110 - k * 5), s.t(bar, 1 + k / 4), pan=-0.5 + k * 0.08, gain=0.45 + k * 0.04, rev=0.25)
-                s.put(riser(r, s.beat * 4), s.t(bar), gain=0.45, rev=0.3)
-        if bar == 31:
-            s.put(riser(r, s.beat * 4), s.t(bar), gain=0.4, rev=0.3)
-    # 주제 선율 (피아노 옥타브): 9~16 마디는 낮고 여리게, 25~32 마디는 높고 세게
-    for (b, bt, ln, m) in motif:
-        h = human(r, 0.006)
-        s.put(play("piano", m - 12, ln * s.beat * 0.95, r, 2, 0.25), s.t(8 + b, bt) + h, pan=0.1, gain=0.55, rev=0.35)
-        s.put(play("piano", m, ln * s.beat * 0.95, r, 4, 0.3), s.t(24 + b, bt) + h, pan=-0.1, gain=0.6, rev=0.4)
-        s.put(play("piano", m - 12, ln * s.beat * 0.95, r, 3, 0.3), s.t(24 + b, bt) + h + 0.003, pan=0.1, gain=0.45, rev=0.4)
-        s.put(brass([mtof(m - 12)], ln * s.beat * 0.9, r, 2600, 900), s.t(24 + b, bt), pan=0.15, gain=0.14, rev=0.4)
-    # 17~24: 낮은 피아노가 마디마다 길게 울려 긴장을 끈다 (현은 바탕 화음이 맡음)
-    for i, m in enumerate([62, 64, 65, 65, 62, 64, 61, 61]):
-        s.put(play("piano", m - 12, s.beat * 3.8, r, 3, 0.5), s.t(16 + i), gain=0.45, rev=0.5)
-        s.put(play("piano", m - 24, s.beat * 3.8, r, 2, 0.5), s.t(16 + i) + 0.004, gain=0.35, rev=0.5)
-    return s.render(rt60=1.9, wet=0.4, target_rms_db=-17.0)
+        k8 = bar % 8
+        nt = chord(name)
+        root = nt[0] if nt[0] <= 50 else nt[0] - 12      # 낮은 뿌리음 D3 이하
+        third, fifth = nt[1], nt[2]
 
+        # ================= 조용한 층 =================
+        # 바닥: 첼로+콘트라베이스 뿌리음을 마디 내내 (두 마디 같은 화음이면 이어서 길게)
+        same_prev = bar > 0 and ARENA_PROG[bar - 1] == name and k8 % 2 == 1
+        if not same_prev:
+            ln = b4 * (2 if bar + 1 < bars and ARENA_PROG[bar + 1] == name and k8 % 2 == 0 else 1)
+            calm.put(orch.note("vc_sus", root, ln, 0.35, rr=bar), calm.t(bar), 0.55, -0.25, 0.3)
+            calm.put(orch.note("cb_sus", root - 12, ln, 0.4, rr=bar), calm.t(bar), 0.5, -0.1, 0.25)
+            # 비올라: 화음 가운데 음 (3음 → 5음 순으로 흔들림 없이)
+            calm.put(orch.note("vla_sus", third + 12 if third < 53 else third, ln, 0.25, rr=bar), calm.t(bar),
+                     0.38, 0.15, 0.35)
+        # 높은 바이올린 트레몰로: 숨죽인 긴장 (1구간 뒤 4마디부터, 4구간은 쉼)
+        if (sec > 0 or k8 >= 4) and sec != 3 and k8 % 2 == 0:
+            m = fifth + 12 if fifth + 12 >= 62 else fifth + 24
+            calm.put(orch.note("vln_trem", m, b4 * 2, 0.1, rr=bar), calm.t(bar), 0.26, 0.35, 0.45)
+        # 심장처럼 뛰는 낮은 첼로 스피카토 (1·3박 강, 엇박 약)
+        for bt, d in ((0, 0.55), (0.75, 0.3), (2, 0.5), (2.75, 0.3)):
+            calm.put(orch.note("vc_spic", root, st * 1.2, d, rr=bar * 4 + int(bt)), calm.t(bar, bt), 0.45, -0.3, 0.2,
+                     human=0.004)
+        # 두 마디마다 여린 팀파니
+        if k8 % 2 == 0:
+            calm.put(orch.timpani(root - 12 if root > 45 else root, 0.25, rr=bar), calm.t(bar), 0.5, 0.0, 0.3)
+        # 구간 끝: 팀파니 굴리기로 다음 구간을 예고
+        if k8 == 7:
+            calm.put(orch.timpani(45, 0.4, roll=True, dur=b4), calm.t(bar), 0.35, 0.0, 0.3)
+
+        # ================= 긴박한 층 =================
+        tones = [root + 12, fifth if fifth >= 55 else fifth + 12, third + 12, root + 24]
+        tones = [m + 12 if m < 55 else m for m in tones]
+        drive = [0.75, 0.85, 0.95, 0.8, 1.0, 0.95][sec]
+        # 바이올린 16분음표 스피카토 (3구간부터 비올라가 한 옥타브 아래 겹침)
+        for k in range(16):
+            acc = k in ACC16
+            m = tones[OST[k]]
+            epic.put(orch.note("vln_spic", m, st, 0.85 if acc else 0.4, rr=bar * 16 + k),
+                     epic.t(bar, k / 4), (0.62 if acc else 0.48) * drive, 0.4, 0.22, human=0.003)
+            if sec >= 2:
+                epic.put(orch.note("vla_spic", m - 12, st, 0.8 if acc else 0.35, rr=bar * 16 + k + 1),
+                         epic.t(bar, k / 4), (0.5 if acc else 0.38) * drive, 0.1, 0.22, human=0.003)
+        # 첼로 8분음표: 뿌리음과 옥타브를 3-3-2 로
+        for k in range(8):
+            m = root + (12 if k in (2, 5) else 0)
+            acc = k in (0, 3, 6)
+            epic.put(orch.note("vc_spic", m, calm.beat / 2, 0.9 if acc else 0.5, rr=bar * 8 + k),
+                     epic.t(bar, k / 2), (0.7 if acc else 0.5) * drive, -0.35, 0.2, human=0.003)
+        # 팀파니: 3-3-2 (마디 앞부분) + 뒤에서 몰아치기
+        tim = root - 12 if root > 47 else root
+        for bt, d in ((0, 0.95), (0.75, 0.6), (1.5, 0.75), (2.5, 0.7), (3, 0.6), (3.5, 0.8)):
+            if sec == 0 and bt > 2:
+                continue
+            epic.put(orch.timpani(tim if bt != 2.5 else tim + 7, d, rr=bar + int(bt * 4)), epic.t(bar, bt),
+                     0.85 * drive, -0.05, 0.3)
+        # 큰북: 마디 첫 박 (5구간은 3박에도)
+        epic.put(orch.bass_drum(0.75 * drive, rr=bar), epic.t(bar), 0.7, 0.0, 0.35)
+        if sec == 4:
+            epic.put(orch.bass_drum(0.6, rr=bar + 1), epic.t(bar, 2), 0.55, 0.0, 0.35)
+        # 금관 바탕: 트롬본 화음 + 튜바 뿌리음 (2구간부터, 짧게 끊었다 다시 부풀기)
+        if sec >= 1:
+            dyn = 0.55 if sec in (1, 3) else 0.8
+            for j, m in enumerate((root + 12, third + 12 if third + 12 <= 62 else third, fifth if fifth >= 50 else fifth + 12)):
+                epic.put(orch.note("tbn", m, calm.beat * 1.4, dyn, rr=bar + j), epic.t(bar), 0.32, -0.15 + 0.15 * j, 0.35)
+                epic.put(orch.note("tbn", m, calm.beat * 1.8, dyn * 0.85, rr=bar + j + 1), epic.t(bar, 2), 0.28,
+                         -0.15 + 0.15 * j, 0.35)
+            epic.put(orch.note("tuba", root - 12 if root - 12 >= 31 else root, b4 * 0.9, dyn, rr=bar), epic.t(bar),
+                     0.45, -0.1, 0.25)
+        # 심벌: 구간 첫 박
+        if k8 == 0 and sec > 0:
+            epic.put(orch.cymbal("crash_hit_ff_loose" if sec != 4 else "crash_hit_fff_loose"), epic.t(bar), 0.5, 0.25, 0.4)
+        # 구간 끝 마디: 심벌 굴리기로 끌어올림 + 팀파니 굴리기
+        if k8 == 7:
+            epic.put(orch.cymbal("susp_hit_softmall_roll2_cresc")[:, : n_of(b4)], epic.t(bar), 0.55, -0.2, 0.4)
+            epic.put(orch.timpani(tim, 0.85, roll=True, dur=b4), epic.t(bar), 0.6, 0.0, 0.3)
+
+    # 주제: 2구간은 호른 여리게(조용한 층에도 아주 옅게), 5구간은 호른 둘+트럼펫으로 크게
+    for (b, bt, ln, m) in THEME:
+        d = ln * calm.beat * 0.98
+        calm.put(orch.note("horn", m - 12, d, 0.25, rr=b), calm.t(8 + b, bt), 0.4, -0.15, 0.45)
+        epic.put(orch.note("horn", m, d, 0.6, rr=b), epic.t(8 + b, bt), 0.55, -0.2, 0.4)
+        epic.put(orch.note("horn", m, d, 0.95, rr=b), epic.t(32 + b, bt), 0.65, -0.2, 0.4)
+        epic.put(orch.note("horn", m - 12, d, 0.9, rr=b + 1), epic.t(32 + b, bt), 0.5, -0.3, 0.4)
+        epic.put(orch.note("tpt", m + 12 if m + 12 <= 81 else m, d, 0.8, rr=b), epic.t(32 + b, bt), 0.42, 0.2, 0.4)
+    # 4구간 대선율: 높은 바이올린 길게
+    for (b, bt, ln, m) in COUNTER:
+        epic.put(orch.note("vln_sus", m, ln * calm.beat, 0.8, rr=b), epic.t(24 + b, bt), 0.5, 0.3, 0.45)
+    # 6구간: 트럼펫이 길게 버티며 처음으로 넘김
+    for i, m in enumerate((70, 72, 74, 70, 74, 74, 76, 73)):
+        epic.put(orch.note("tpt", m, b4 * 0.95, 0.7, rr=i), epic.t(40 + i), 0.36, 0.2, 0.4)
+
+    # 조용한 층만 틀면 둘 다 틀었을 때보다 약 8 dB 작게 (작지만 분명히 들리게)
+    c = tone(calm.loop(2.3, 0.32)) * 2.2
+    e = tone(epic.loop(2.3, 0.32))
+    # 둘 다 틀었을 때 -16 dB, 조용한 층만이면 그보다 한참 작게 (비율은 악보 그대로)
+    c, e = [level(x, -16.0, ref=c + e) for x in (c, e)]
+    c, e = peak_guard(c, e)
+    return c, e
+
+
+# ------------------------------------------------------------------
+# 처음 화면 (G단조, 80 BPM, 16마디): 같은 주제를 따뜻하게
+# ------------------------------------------------------------------
 
 def menu():
-    """메뉴: 차분하지만 결의가 느껴지는 G단조 (92 BPM, 16마디)."""
-    s = Song(92, 16, seed=92)
-    r = s.rng
+    s = Song(80, 16, seed=3)
+    b4 = s.beat * 4
     prog = ["Gm", "Eb", "Bb", "F", "Gm", "Eb", "Cm", "D",
             "Gm", "Eb", "Bb", "F", "Cm", "Gm", "Eb", "D"]
-    TK = taiko(r, 55, 1.2)
-    melody = [(8, 0, 2, 74), (8, 2, 1, 72), (8, 3, 1, 70),
-              (9, 0, 3, 70), (9, 3, 1, 67),
-              (10, 0, 2, 70), (10, 2, 1, 72), (10, 3, 1, 74),
-              (11, 0, 4, 72),
-              (12, 0, 2, 75), (12, 2, 1, 74), (12, 3, 1, 72),
-              (13, 0, 3, 74), (13, 3, 1, 70),
-              (14, 0, 2, 70), (14, 2, 2, 72),
-              (15, 0, 4, 69)]
-    arp = [0, 1, 2, 3, 2, 1, 2, 3]
     for bar, name in enumerate(prog):
-        notes = chord_notes(name)
-        if name in ("Gm", "Cm", "D"):
-            notes = [n + 12 if n < 50 else n for n in notes]
-        s.put(pad([mtof(m) for m in notes] + [mtof(notes[0] + 12)], s.beat * 4, r, 1100, 0.8, 1.5), s.t(bar), gain=0.6, rev=0.6)
-        s.put(bass(mtof(notes[0] - 24), s.beat * 3.9, r, 0.6), s.t(bar), gain=0.35, rev=0.1)
-        tones = [notes[0] + 12, notes[1] + 12, notes[2] + 12, notes[0] + 24]
-        # 나일론 기타를 손가락으로 뜯는 아르페지오 (울림은 다음 음까지 이어 둔다)
-        for k in range(8):
-            s.put(play("nylon", tones[arp[k]], s.beat * 1.2, r, 1, 0.4), s.t(bar, k / 2) + human(r, 0.012),
-                  pan=-0.4 + 0.1 * k, gain=0.62 if k else 0.72, rev=0.45)
-        if bar % 2 == 0:
-            s.put(TK, s.t(bar), gain=0.38, rev=0.45)
+        nt = chord(name)
+        root = nt[0] if nt[0] <= 50 else nt[0] - 12
+        s.put(orch.note("vc_sus", root, b4, 0.4, rr=bar), s.t(bar), 0.5, -0.25, 0.35)
+        s.put(orch.note("cb_sus", root - 12, b4, 0.35, rr=bar), s.t(bar), 0.4, -0.1, 0.3)
+        s.put(orch.note("vla_sus", nt[1] + 12 if nt[1] < 55 else nt[1], b4, 0.3, rr=bar), s.t(bar), 0.4, 0.1, 0.4)
+        s.put(orch.note("vln_sus", nt[2] + 12 if nt[2] + 12 <= 74 else nt[2], b4, 0.25, rr=bar), s.t(bar), 0.32, 0.3, 0.45)
+        # 부드러운 걸음: 비올라 스피카토 8분음표 아르페지오 (5마디부터)
         if bar >= 4:
-            s.put(taiko(r, 80, 0.5), s.t(bar, 2.5), gain=0.25, rev=0.4)
-            for k in range(16):
-                s.put(shaker(r), s.t(bar, k / 4), pan=0.4, gain=0.3 if k % 2 else 0.4, rev=0.1)
+            arp = [nt[0] + 12, nt[1] + 12, nt[2] + 12, nt[1] + 12] * 2
+            for k, m in enumerate(arp):
+                m = m - 12 if m > 74 else m
+                s.put(orch.note("vla_spic", m, s.beat / 2, 0.55 if k % 4 == 0 else 0.3, rr=bar * 8 + k),
+                      s.t(bar, k / 2), 0.4, 0.2, 0.3, human=0.005)
+        if bar % 4 == 0:
+            s.put(orch.timpani(43, 0.3, rr=bar), s.t(bar), 0.45, 0.0, 0.35)
+    melody = [(8, 0, 2, 74), (8, 2, 1, 72), (8, 3, 1, 70), (9, 0, 3, 70), (9, 3, 1, 67),
+              (10, 0, 2, 70), (10, 2, 1, 72), (10, 3, 1, 74), (11, 0, 4, 72),
+              (12, 0, 2, 75), (12, 2, 1, 74), (12, 3, 1, 72), (13, 0, 3, 74), (13, 3, 1, 70),
+              (14, 0, 2, 70), (14, 2, 2, 72), (15, 0, 4, 69)]
     for (b, bt, ln, m) in melody:
-        h = human(r, 0.01)
-        s.put(play("piano", m, ln * s.beat * 0.95, r, 2, 0.5), s.t(b, bt) + h, pan=-0.1, gain=0.85, rev=0.5)
-        s.put(brass([mtof(m - 12)], ln * s.beat * 0.95, r, 1800, 700), s.t(b, bt), pan=0.1, gain=0.18, rev=0.5)
-    return s.render(rt60=2.4, wet=0.45, target_rms_db=-20.0)
+        s.put(orch.note("horn", m - 12, ln * s.beat * 0.98, 0.5, rr=b), s.t(b, bt), 0.6, -0.15, 0.45)
+    out = tone(s.loop(2.6, 0.36))
+    return peak_guard(level(out, -19.0))[0]
 
+
+# ------------------------------------------------------------------
+# 승리 / 패배 (짧게)
+# ------------------------------------------------------------------
 
 def victory():
-    s = Song(120, 2, seed=7, tail=3.5)
-    r = s.rng
-    seq = [(0, 58), (0.25, 62), (0.5, 65), (0.75, 70)]
-    for bt, m in seq:
-        s.put(play("piano", m + 12, s.beat * 0.3, r, 3, 0.2), s.t(0, bt), gain=0.5, rev=0.4)
-        s.put(play("steel", m, s.beat * 0.3, r, 3, 0.1), s.t(0, bt) + 0.005, gain=0.4, rev=0.4)
-    # 큰 마지막 화음: 피아노 세게 + 기타를 위에서 아래로 쓸어 치기 + 금관은 옅게
-    for j, m in enumerate((46, 58, 62, 65, 70, 74)):
-        s.put(play("piano", m, s.beat * 3.5, r, 4, 1.0), s.t(0, 1) + j * 0.006, gain=0.45, rev=0.5)
-    for j, m in enumerate((58, 62, 65, 70, 74)):
-        s.put(play("steel", m, s.beat * 3.5, r, 3, 0.8), s.t(0, 1) + 0.01 + j * 0.018, gain=0.4, rev=0.5)
-    s.put(brass([mtof(m) for m in (58, 62, 65, 70, 74)], s.beat * 3.5, r, 3600, 1400), s.t(0, 1), gain=0.3, rev=0.5)
-    s.put(pad([mtof(m) for m in (46, 58, 62, 65)], s.beat * 3.5, r, 1800, 0.05, 1.5), s.t(0, 1), gain=0.6, rev=0.5)
-    for k in range(10):
-        s.put(taiko(r, 70, 0.4), s.t(0, k * 0.1), gain=0.25 + k * 0.05, rev=0.3)
-    s.put(taiko(r, 60), s.t(0, 1), gain=1.0, rev=0.4)
-    s.put(crash(r, 3.0), s.t(0, 1), gain=0.6, rev=0.5)
-    for i, m in enumerate((82, 86, 89, 94)):
-        s.put(play("piano", m, 0.3, r, 2, 0.6), s.t(0, 1.25 + i * 0.12), gain=0.3, rev=0.6)
-    return s.render_oneshot(2.2, 0.45, -15.0)
+    s = Song(120, 2, seed=4, tail=4.0)
+    for i, m in enumerate((62, 65, 69)):
+        s.put(orch.note("tpt", m + 12, s.beat * 0.45, 0.8, rr=i), s.t(0, i * 0.33), 0.5, 0.2, 0.35)
+        s.put(orch.note("horn", m, s.beat * 0.45, 0.8, rr=i), s.t(0, i * 0.33), 0.5, -0.2, 0.35)
+    end = s.t(0, 1)
+    for j, m in enumerate((62, 66, 69, 74)):
+        s.put(orch.note("horn", m, s.beat * 3.5, 0.9, rr=j), end, 0.45, -0.3 + 0.2 * j, 0.4)
+    s.put(orch.note("tpt", 78, s.beat * 3.5, 0.9), end, 0.4, 0.25, 0.4)
+    for j, m in enumerate((50, 57, 62)):
+        s.put(orch.note("tbn", m, s.beat * 3.5, 0.85, rr=j), end, 0.35, -0.1, 0.4)
+    s.put(orch.note("tuba", 38, s.beat * 3.5, 0.8), end, 0.45, 0.0, 0.3)
+    for m in (74, 78, 81):
+        s.put(orch.note("vln_sus", m, s.beat * 3.5, 0.8), end, 0.3, 0.35, 0.45)
+    s.put(orch.note("vc_sus", 50, s.beat * 3.5, 0.8), end, 0.4, -0.3, 0.35)
+    s.put(orch.timpani(45, 0.8, roll=True, dur=s.beat), 0.0, 0.5, 0.0, 0.3)
+    s.put(orch.timpani(38, 1.0), end, 0.9, 0.0, 0.35)
+    s.put(orch.bass_drum(0.9), end, 0.7, 0.0, 0.35)
+    s.put(orch.cymbal("crash_hit_fff_loose"), end, 0.6, 0.2, 0.45)
+    return peak_guard(level(tone(s.oneshot(2.4, 0.35)), -16.0))[0]
 
 
 def defeat():
-    s = Song(80, 2, seed=8, tail=3.5)
-    r = s.rng
+    s = Song(72, 2, seed=5, tail=4.5)
     for i, m in enumerate((58, 57, 55)):
-        ln = s.beat * (0.9 if i < 2 else 3.0)
-        s.put(play("piano", m - 12, ln, r, 2, 0.6), s.t(0, i) + human(r, 0.01), gain=0.6, rev=0.5)
-        s.put(play("piano", m - 24, ln, r, 2, 0.6), s.t(0, i) + 0.006, gain=0.4, rev=0.5)
-        s.put(brass([mtof(m - 12)], ln, r, 1500, 600), s.t(0, i), gain=0.2, rev=0.5)
-    s.put(pad([mtof(m) for m in (43, 55, 58, 62)], s.beat * 3.5, r, 900, 0.4, 2.0), s.t(0, 1.5), gain=0.6, rev=0.6)
-    s.put(taiko(r, 50, 1.5), s.t(0, 2), gain=1.0, rev=0.5)
-    s.put(bass(mtof(31), s.beat * 3, r, 0.5), s.t(0, 2), gain=0.6, rev=0.2)
-    return s.render_oneshot(2.6, 0.5, -17.0)
+        ln = s.beat * (0.95 if i < 2 else 3.2)
+        s.put(orch.note("horn", m, ln, 0.35, rr=i), s.t(0, i), 0.55, -0.15, 0.45)
+    end = s.t(0, 2)
+    s.put(orch.note("vc_sus", 43, s.beat * 3.2, 0.4), s.t(0, 1.5), 0.5, -0.3, 0.4)
+    s.put(orch.note("cb_sus", 31, s.beat * 3.2, 0.4), s.t(0, 1.5), 0.45, -0.1, 0.35)
+    s.put(orch.note("vla_sus", 58, s.beat * 3.2, 0.3), s.t(0, 1.5), 0.35, 0.15, 0.45)
+    s.put(orch.note("vln_sus", 62, s.beat * 3.2, 0.25), s.t(0, 1.5), 0.3, 0.3, 0.5)
+    s.put(orch.timpani(43, 0.55), end, 0.8, 0.0, 0.4)
+    return peak_guard(level(tone(s.oneshot(2.8, 0.4)), -18.0))[0]
 
+
+# ------------------------------------------------------------------
 
 def save_ogg(name, x):
     os.makedirs(OUT, exist_ok=True)
     with tempfile.TemporaryDirectory() as tmp:
         wav = os.path.join(tmp, name + ".wav")
-        write_wav(wav, x, peak_db=-1.0, stereo=True)
+        write_wav(wav, x, peak_db=None, stereo=True)
         dst = os.path.join(OUT, name + ".ogg")
         subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", wav, "-c:a", "libvorbis", "-q:a", "4", dst], check=True)
-    print(name, f"{x.shape[1] / SR:.1f}s", f"{os.path.getsize(dst) / 1e6:.2f} MB")
+    rms = 20 * np.log10(np.sqrt(np.mean(x ** 2)) + 1e-12)
+    print(f"{name}: {x.shape[1] / SR:.1f}s  {os.path.getsize(dst) / 1e6:.2f} MB  rms {rms:.1f} dB  peak {np.abs(x).max():.2f}")
+
+
+def update_bank():
+    """scripts/audio/sound_bank.gd 의 MUSIC 목록만 지금 audio/music/ 에 맞게 다시 쓴다 (효과음 부분은 그대로)."""
+    import re
+    bank = os.path.join(ROOT, "scripts", "audio", "sound_bank.gd")
+    lines = ["const MUSIC := {"]
+    for f in sorted(os.listdir(OUT)):
+        if f.endswith(".ogg"):
+            lines.append(f'\t"{f[:-4]}": preload("res://audio/music/{f}"),')
+    lines.append("}")
+    with open(bank, encoding="utf-8") as fh:
+        text = fh.read()
+    text = re.sub(r"const MUSIC := \{.*?\n\}", lambda _m: "\n".join(lines), text, count=1, flags=re.S)
+    with open(bank, "w", encoding="utf-8") as fh:
+        fh.write(text)
+
+
+def build(name):
+    if name == "arena":
+        c, e = arena_layers()
+        save_ogg("arena", c)
+        save_ogg("arena_epic", e)
+    else:
+        save_ogg(name, globals()[name]())
 
 
 if __name__ == "__main__":
-    only = sys.argv[1:] or ["arena", "menu", "victory", "defeat"]
-    for name in only:
-        save_ogg(name, globals()[name]())
+    for nm in sys.argv[1:] or ["arena", "menu", "victory", "defeat"]:
+        build(nm)
+    update_bank()

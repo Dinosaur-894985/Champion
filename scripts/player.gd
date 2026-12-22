@@ -32,7 +32,7 @@ const JUMP_VELOCITY := 5.4
 const COYOTE_TIME := 0.12      # 발이 떨어진 직후에도 잠깐 점프 가능
 const JUMP_BUFFER := 0.12      # 착지 직전에 누른 점프도 받아줌
 const MOUSE_SENS := 0.0022
-const WEAPON_REST := Vector3(0.29, -0.27, -0.5)   # 화면에서 칼이 놓이는 자리 (손과 무기가 잘 보이게 조금 높게)
+const WEAPON_REST := Vector3(0.24, -0.2, -0.35)   # 화면에서 칼이 놓이는 자리 (손과 무기가 잘 보이게 조금 높게)
 
 # --- 방향 대시 (Shift + 방향키: 그쪽으로 튀어나감. 방향키 없으면 뒤로) ---
 const DASH_SPEED := 15.0
@@ -171,7 +171,7 @@ var _ray := PhysicsRayQueryParameters3D.new()
 # 특수 스킬
 var _grap_point := Vector3.ZERO
 var _grap_body: Node3D = null
-var _rope: MeshInstance3D
+var _rope: GrappleLine
 
 # 수싸움
 var _flick := AttackDir.Flick.new()
@@ -200,6 +200,17 @@ var _air_amt := 0.0
 var _idle_t := 0.0
 var _pump_off := Vector3.ZERO
 var _flourish_t := -1.0        # 0~1 동안 무기 돌리기 (이중 점프, 바람 발판). 음수면 없음
+var _flourish_len := 0.5       # 무기 돌리기 한 번 걸리는 시간 (가만히 있을 때 보여 주는 것은 천천히)
+var _still_t := 0.0            # 가만히 서 있은 시간: 조금 지나면 무기를 한 번 돌려 보인다 (전투 대기 동작)
+const STILL_SHOW_AFTER := 5.0
+# 무기마다 다른 손맛 (FpFeel 표): 손 반동 용수철, 준비 때 화면 기울기
+var _feel_rot := Vector3.ZERO      # 손(무기) 반동 회전 (라디안)
+var _feel_rot_v := Vector3.ZERO
+var _feel_pos := Vector3.ZERO      # 손(무기) 반동 위치
+var _feel_pos_v := Vector3.ZERO
+var _wind_lean := Vector2.ZERO     # 준비하는 동안 화면이 휘두를 반대쪽으로 기우는 정도 (x 끄덕임, y 기울기)
+var _shot_n := 0                   # 쏜 횟수 (권총 좌우 흔들림을 난수 없이 번갈아)
+var _wind_goal := Vector2.ZERO
 
 var head: Node3D
 var camera: Camera3D
@@ -315,6 +326,10 @@ func _build_sword() -> void:
 		_fp_arms = FpArms.new()
 		camera.add_child(_fp_arms)
 		_fp_arms.setup(build)
+		_fp_arms.model.set_weapon_hands(weapon)   # 무기마다 손가락 쥐는 모양 (HandShapes)
+		if weapon == "bow":   # 1인칭 활은 늘 왼손에 활, 오른손은 시위
+			_fp_arms.model.set_hand_shape("r", HandShapes.BOW_DRAW[0])
+			_fp_arms.model.set_hand_shape("l", HandShapes.BOW_DRAW[1])
 
 	if weapon == "fists":
 		# 맨몸: 두 주먹. 오른 주먹은 칼 자리(_weapon_pivot)를 따르고, 왼 주먹은 거울 자리에서 손에 따라 움직인다
@@ -341,6 +356,13 @@ func _build_sword() -> void:
 			for pair in [["r", fr.mat], ["l", fl.mat]]:
 				var w: Node3D = _fp_arms.wrist[pair[0]]
 				var v := FpArms.VIEW_SCALE
+				if Weapons.model_mesh("fists") != null:
+					# 블렌더 손목 보호대 (3인칭 몸과 같은 모델). 힘을 모으면 상아 덮개가 달아오른다
+					var gm: StandardMaterial3D = pair[1]
+					gm.albedo_color = Color(0.86, 0.8, 0.67)
+					gm.roughness = 0.55
+					Weapons.gauntlet(w, Vector3.ZERO, gm, build.accent(), pair[0] == "l", v)
+					continue
 				LowPoly.part(w, LowPoly.cyl(0.043 * v, 0.04 * v, 0.05 * v, 10), pair[1], Vector3.ZERO)
 				LowPoly.part(w, LowPoly.cyl(0.047 * v, 0.047 * v, 0.03 * v, 10), ring, Vector3(0, 0.035 * v, 0))
 			_fp_arms.set_target("r", base_r, "fist")
@@ -363,6 +385,7 @@ func _build_sword() -> void:
 	sword.rotation_degrees = Vector3(-62, 8, -8)
 	_weapon_pivot.add_child(sword)
 	var model := Weapons.build_model(sword, weapon, false, opts)
+	_lens_node = sword
 	_blade_mat = model.mat
 	_blade_tip = model.tip
 	if weapon == "spear":
@@ -372,10 +395,13 @@ func _build_sword() -> void:
 		# 활: 화면 가운데 조금 왼쪽에 세워 들고, 시위를 당기는 오른손이 화살 끝(오늬)을 잡는다
 		# 활 면이 화면 쪽으로 조금 돌아 보이게 비스듬히, 위쪽은 오른쪽으로 기울인다 (화살은 늘 화면 가운데를 겨눈다)
 		# 활은 화면 왼쪽에 세워 들고 (위쪽이 오른쪽으로 살짝 기울게), 시위 쪽이 화면 가운데를 향하게 돌린다
-		sword.rotation_degrees = Vector3(0, 35, -14)
-		sword.position = Vector3(-0.7, 0.33, -0.05)
+		sword.rotation_degrees = Vector3(0, 30, -22)
+		sword.position = Vector3(-0.8, 0.26, -0.02)
 		sword.scale = Vector3.ONE * 0.74
 		_bow_model = model
+		_bow_node = sword
+		_bow_rest_xf = sword.transform
+		model.bow.string_w = 0.45
 		var nock: Node3D = model.bow.nock
 		var g: StandardMaterial3D = hm.glove
 		if skinned:
@@ -386,7 +412,7 @@ func _build_sword() -> void:
 			_bow_hand = Node3D.new()
 			nock.add_child(_bow_hand)
 			_fp_arms.set_target("l", bow_grip)
-			_fp_arms.set_target("r", _bow_hand)
+			_fp_arms.set_target("r", _bow_hand, "grip", 1.0)   # 시위 쥔 손은 아래팔과 한 줄 (손목 곧게)
 		else:
 			_build_bow_hand_simple(sword, nock, hm, g)
 	elif weapon == "kusarigama":
@@ -395,7 +421,7 @@ func _build_sword() -> void:
 		_make_left_root()
 		# 왼손: 다른 무기처럼 주먹을 쥐고(사슬을 감아 쥔다), 쇠뭉치가 주먹 위로 나와 있다
 		var lw := Node3D.new()
-		lw.rotation_degrees = Vector3(-62, -8, 8)
+		lw.rotation_degrees = Vector3(-38, -8, 8)   # 주먹을 덜 눕혀 손목이 곧게
 		_left_pivot.add_child(lw)
 		if skinned:
 			_fp_arms.set_target("l", lw)
@@ -435,7 +461,14 @@ func _build_sword() -> void:
 
 	if skinned and weapon != "bow":
 		_fp_arms.set_target("r", sword)
-		if model.grip2 != null:
+		if weapon in ["spear", "greatsword", "hammer"]:
+			# 창: 1인칭에선 왼손을 덜 앞으로 (너무 멀면 어깨가 화면으로 밀려 나와 잘린 팔 끝이 보인다)
+			# 대검·망치: 왼손이 오른손 바로 아래를 잡아 두 손이 다 화면에 보이게
+			var g2 := Node3D.new()
+			g2.position = Vector3(0, {"spear": 0.3, "greatsword": -0.1, "hammer": -0.2}[weapon], 0)
+			model.root.add_child(g2)
+			_fp_arms.set_target("l", g2)
+		elif model.grip2 != null:
 			_fp_arms.set_target("l", model.grip2)   # 두 손 무기: 왼손이 자루 아래를 잡는다
 		elif weapon not in ["kusarigama", "daggers", "shuriken"]:
 			_fp_arms.set_target("l", null)
@@ -484,6 +517,9 @@ var _held_star: Node3D         # 수리검: 손에 쥔 한 장 (던지면 잠깐
 var _bow_model := {}           # 활: 시위와 건 화살 (Weapons.set_bow_draw)
 var _bow_draw := 0.0           # 시위를 당긴 정도 (화면에 그리는 값)
 var _bow_hand: Node3D          # 시위를 당기는 오른손
+var _bow_node: Node3D          # 활 (손잡이가 기준점)
+var _bow_rest_xf := Transform3D()  # 들고만 있을 때 활 자리 (화면 왼쪽 아래)
+var _bow_aim := 0.0            # 0 = 들고만 있다, 1 = 겨눈 자세
 var _bow_nock_t := 0.0         # 쏜 뒤 새 화살을 거는 데 남은 시간
 var _chain_hand: Node3D        # 사슬낫: 왼손 쇠뭉치 (사슬이 여기서 나간다)
 var _chain_fx: ChainFx
@@ -499,6 +535,18 @@ func _build_kick_leg(hm: Dictionary) -> void:
 	_kick_leg.position = LEG_HIDDEN
 	_kick_leg.visible = false
 	camera.add_child(_kick_leg)
+	if SkinModel.available():
+		# 고품질 몸의 오른다리를 잘라 쓴다 (신발·바지도 3인칭과 같다). 발이 기준점, 정강이·허벅지는 뒤 아래로
+		var leg := SkinModel.new()
+		_kick_leg.add_child(leg)
+		leg.setup_kick_leg(build)
+		var pts := leg.leg_points()
+		var shin := Vector3(0.5, -0.5, 0.7).normalized()       # 발목 → 무릎 (오른쪽 아래 뒤로: 오른다리로 찬다)
+		var toe := Vector3(-0.6, 0.75, 0.2)                    # 발끝 (펴기 전): 위 안쪽 — 발 옆모습이 보여 차는 발로 읽힌다
+		toe = (toe - shin * toe.dot(shin)).normalized()
+		var b := Basis(shin.cross(toe), shin, toe).scaled(Vector3.ONE * SkinModel.MODEL_SCALE)
+		leg.transform = Transform3D(b, Vector3(0, 0.0, 0.05) - b * (pts[0] as Vector3))
+		return
 	# 발끝이 앞(-Z), 정강이가 뒤 아래로 이어진다
 	LowPoly.part(_kick_leg, LowPoly.box(Vector3(0.13, 0.1, 0.26)), hm.boot, Vector3(0, 0, -0.04))
 	LowPoly.part(_kick_leg, LowPoly.box(Vector3(0.11, 0.05, 0.08)), hm.boot, Vector3(0, 0.0, -0.18), Vector3(-15, 0, 0))
@@ -577,6 +625,9 @@ func _update_arms(delta: float) -> void:
 		_fp_arms.shoulder_shift.l = lo * 0.5
 	else:
 		_fp_arms.shoulder_shift.l = Vector3(-off.x, off.y, off.z)
+	# 무기를 화면 안쪽으로 민 만큼(_keep_off_lens) 어깨도 거의 같이 민다 (팔이 늘어나 잘린 어깨 끝이 보이지 않게)
+	_fp_arms.shoulder_shift.r.z -= _lens_push * 0.3
+	_fp_arms.shoulder_shift.l.z -= _lens_push * 0.3
 	_fp_arms.update_arms(delta)
 
 
@@ -615,12 +666,11 @@ func _throw_shuriken(count: int, spread_deg: float, speed: float, homing: float,
 		info.accent = build.accent()
 		_bow_nock_t = 0.22   # 새 화살을 거는 시간
 	if shot == "bullet":
-		# 총구 불꽃과 반동
+		# 총구 불꽃 (반동은 _shot_feel)
 		Fx.sparks(get_parent(), _blade_tip.global_position, fwd, 10, Color(1.0, 0.8, 0.35))
-		_kick.x += deg_to_rad(2.2)
-		_shake = maxf(_shake, 0.12)
 	elif shot == "orb":
 		Fx.sparks(get_parent(), _blade_tip.global_position, fwd, 12, build.accent().lightened(0.3))
+	_shot_feel(shot)
 	if shot in ["bullet", "orb"]:
 		from = _blade_tip.global_position.lerp(from, 0.5)
 	for i in count:
@@ -676,7 +726,8 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event.is_action_pressed("crouch"):
 		crouch_pressed()
 	elif event.is_action_pressed("grab"):
-		try_grab()
+		if not try_zip_end():
+			try_grab()
 	elif event.is_action_pressed("block"):
 		block_pressed(_flick.dir())
 	elif event.is_action_pressed("skill1"):
@@ -733,7 +784,8 @@ func _physics_process(delta: float) -> void:
 	# 이중 점프는 점프 키를 한 번 뗐다가 다시 눌러야 나간다 (같은 누름으로 두 번 뛰지 않게)
 	if not Input.is_action_pressed("jump"):
 		_jump_released = true
-	if _can_act() and not sm.is_in(["dash", "climb", "wallrun", "grapple", "plunge", "hang", "zip", "slide"]) and Input.is_action_just_pressed("jump"):
+	if _can_act() and not sm.is_in(["dash", "climb", "wallrun", "grapple", "plunge", "hang", "zip", "slide"]) and Input.is_action_just_pressed("jump") \
+			and _super_jump_frame != Engine.get_physics_frames():
 		_jump_buffer = JUMP_BUFFER
 		# 이중 점프: 공중에서 한 번 더
 		if _coyote <= 0.0 and _jump_released and skills.try_double_jump(JUMP_VELOCITY * 0.95):
@@ -1048,9 +1100,9 @@ func _can_act() -> bool:
 func _rest_pos() -> Vector3:
 	match weapon:
 		"greatsword":
-			return WEAPON_REST + Vector3(0.02, -0.06, 0.02)
+			return WEAPON_REST + Vector3(0.0, 0.0, 0.02)
 		"spear":
-			return WEAPON_REST + Vector3(0.0, -0.02, 0.06)
+			return WEAPON_REST + Vector3(-0.02, 0.04, 0.06)
 		"staff":
 			return WEAPON_REST + Vector3(-0.02, -0.04, 0.04)
 		"fists":
@@ -1062,7 +1114,7 @@ func _rest_pos() -> Vector3:
 		"pistol":
 			return WEAPON_REST + Vector3(-0.06, 0.04, -0.02)
 		"magic":
-			return WEAPON_REST + Vector3(0.0, 0.02, 0.03)
+			return WEAPON_REST + Vector3(0.0, 0.02, -0.08)   # 긴 지팡이를 휘두를 때 화면을 덮지 않게 조금 멀리
 	return WEAPON_REST
 
 
@@ -1437,9 +1489,21 @@ func _attack_enter(d: Dictionary) -> void:
 	_kill_weapon_tween()
 	_weapon_tween = create_tween()
 	# 애니풍: 준비 자세를 무기마다 조금 더 크게 당긴다 (시간은 그대로)
-	var wind := AnimStyle.anticipate(weapon, data.fp.windup, Weapons.fp_pose(weapon, "rest"))
-	_tween_pose(_weapon_tween, wind, _windup_total,
-			Tween.TRANS_BACK if _move in ["heavy", "cleave", "spin"] else Tween.TRANS_SINE)
+	var rest := Weapons.fp_pose(weapon, "rest")
+	var wind := AnimStyle.anticipate(weapon, data.fp.windup, rest)
+	# 손맛: 무기마다 당기는 빠르기가 다르다. 가벼운 무기는 거의 다 당긴 채 바로, 무거운 무기는
+	# 먼저 크게 당긴 뒤 남은 시간 동안 조금 더 끌어당기며 힘을 모은다 (전체 준비 시간은 그대로)
+	var load_k := clampf(float(FpFeel.val(weapon, "load", 1.0)), 0.3, 1.0)
+	var creep := float(FpFeel.val(weapon, "creep", 0.0))
+	var first_trans := Tween.TRANS_BACK if _move in ["heavy", "cleave", "spin"] else Tween.TRANS_SINE
+	if load_k < 0.99 and creep > 0.0:
+		var coil: Array = [(wind[0] + (wind[0] - rest[0]) * creep).clamp(Vector3.ONE * -178.0, Vector3.ONE * 178.0),
+				wind[1] + (wind[1] - rest[1]) * creep * 0.6]
+		_tween_pose(_weapon_tween, wind, _windup_total * load_k, first_trans if first_trans == Tween.TRANS_BACK else Tween.TRANS_CUBIC)
+		_tween_pose(_weapon_tween, coil, _windup_total * (1.0 - load_k), Tween.TRANS_SINE, Tween.EASE_IN_OUT)
+	else:
+		_tween_pose(_weapon_tween, wind, _windup_total, first_trans)
+	_set_wind_lean(data)
 	attack_started.emit(_move)
 
 
@@ -1532,6 +1596,7 @@ func _enter_active(data: Dictionary) -> void:
 	else:
 		_tween_pose(_weapon_tween, data.fp.strike, data.active, snap if ease_type == Tween.EASE_OUT else Tween.TRANS_CUBIC, ease_type)
 	_swing_feel(data)
+	_strike_whip(data)
 	if data.get("slam", false):
 		_slam_fx(1.0 + 0.5 * float(mini(_chain_landed, 2)))
 		if _chain_landed >= 2:
@@ -1555,33 +1620,88 @@ func _slam_fx(power: float) -> void:
 
 
 ## 휘두를 때 화면도 같이 움직인다: 옆 베기는 기울고, 내려베기는 숙이고, 찌르기는 앞으로 당겨진다
+## 무기마다 크기가 다르다 (FpFeel cam: 대검·망치는 크게, 단검·총은 작게). 화면 흔들림 끄기면 작게만
 func _swing_feel(data: Dictionary) -> void:
 	var big := str(data.get("warn", "")) == "heavy" or data.has("finisher")
+	var cam: Dictionary = FpFeel.val(weapon, "cam", {})
+	var m := _cam_amt()
 	match str(data.get("dir", "")):
 		AttackDir.SIDE:
 			var side := signf(float(data.fp.strike[0].y))
-			_roll = deg_to_rad(6.5 if big else 3.5) * side
-			_kick.y += deg_to_rad(-1.6 if big else -0.8) * side
+			_roll = deg_to_rad(6.5 if big else 3.5) * side * float(cam.get("roll", 1.0)) * m
+			_kick.y += deg_to_rad(-1.6 if big else -0.8) * side * float(cam.get("roll", 1.0)) * m
 		AttackDir.HIGH:
-			_kick.x += deg_to_rad(-4.0 if big else -2.2)
+			_kick.x += deg_to_rad(-4.0 if big else -2.2) * float(cam.get("pitch", 1.0)) * m
 		AttackDir.MID:
-			_kick.x += deg_to_rad(-0.8)
-			camera.fov -= 5.0 if big else 3.0
+			_kick.x += deg_to_rad(-0.8) * m
+			camera.fov -= (5.0 if big else 3.0) * float(cam.get("fov", 1.0)) * m
 	if _move == "sweep":
-		_roll = deg_to_rad(-8.0)
+		_roll = deg_to_rad(-8.0) * m
 	elif _move == "spin":
-		_roll = deg_to_rad(10.0) * signf(float(data.fp.strike[0].y))
+		_roll = deg_to_rad(10.0) * signf(float(data.fp.strike[0].y)) * m
+	_wind_lean = Vector2.ZERO
+
+
+## 화면이 움직이는 크기: 설정에서 화면 흔들림을 끄면 1/3 만
+func _cam_amt() -> float:
+	return 1.0 if GameSettings.view_motion else 0.35
+
+
+## 준비하는 동안 화면이 휘두를 반대쪽으로 살짝 기운다 (옆 베기는 반대로 기울고, 내려베기는 살짝 올려다본다)
+func _set_wind_lean(data: Dictionary) -> void:
+	var lean := deg_to_rad(float(FpFeel.val(weapon, "cam", {}).get("lean", 1.0))) * _cam_amt()
+	if data.has("projectile"):
+		lean *= 0.4
+	var goal := Vector2.ZERO
+	match str(data.get("dir", "")):
+		AttackDir.SIDE:
+			goal.y = -signf(float(data.fp.strike[0].y)) * lean
+		AttackDir.HIGH:
+			goal.x = lean * 0.6
+		_:
+			goal.x = lean * 0.2
+	_wind_goal = goal
+
+
+## 손 반동 용수철을 툭 친다. rot 은 도, pos 는 m 단위의 '가장 크게 밀리는 양'
+func _feel_push(rot_deg: Vector3, pos: Vector3) -> void:
+	var w := float(FpFeel.val(weapon, "spring", [20.0, 0.5])[0])
+	_feel_rot_v += rot_deg * (PI / 180.0) * w
+	_feel_pos_v += pos * w
+
+
+## 휘두르는 순간: 가벼운 무기는 끝이 채찍처럼 더 나가고(+), 무거운 무기는 늦게 따라온다(-)
+func _strike_whip(data: Dictionary) -> void:
+	if data.has("projectile") or not data.has("fp"):
+		return
+	var whip := float(FpFeel.val(weapon, "whip", 0.0))
+	var d := FpFeel.swing_dir(data.fp)
+	if absf(whip) > 0.0 and d != Vector3.ZERO:
+		_feel_push(d * whip, Vector3.ZERO)
+	if str(data.get("dir", "")) == AttackDir.MID:
+		_feel_push(Vector3.ZERO, Vector3(0, 0, -0.04 if weapon == "spear" else -0.02))   # 찌르기는 손이 앞으로 쭉
 
 
 func _tween_back(time: float, data := {}) -> void:
 	_kill_weapon_tween()
 	_weapon_tween = create_tween()
 	var rest := Weapons.fp_pose(weapon, "rest")
+	# 손맛: 다 휘두른 뒤 잠깐 멈추는 시간과 돌아오는 모양이 무기마다 다르다 (회복 시간 전체는 그대로)
+	var hang := clampf(float(FpFeel.val(weapon, "hang", 0.0)), 0.0, 0.3) if data.has("fp") else 0.0
+	var back := FpFeel.back_trans(weapon)
 	if data.has("fp") and not data.has("projectile") and not str(data.get("limb", "")).begins_with("kick"):
 		# 애니풍: 휘두른 뒤 그 방향으로 조금 더 흘러갔다가 자세를 되찾는다
 		var fp: Dictionary = data.fp
-		_tween_pose(_weapon_tween, AnimStyle.follow_through(weapon, fp.windup, fp.strike), time * 0.26, Tween.TRANS_SINE, Tween.EASE_OUT)
-		_tween_pose(_weapon_tween, rest, time * 0.74, Tween.TRANS_BACK, Tween.EASE_OUT)
+		var follow := clampf(float(FpFeel.val(weapon, "follow", 0.26)), 0.1, 0.4)
+		if hang > 0.0:
+			_weapon_tween.tween_interval(time * hang)
+		_tween_pose(_weapon_tween, AnimStyle.follow_through(weapon, fp.windup, fp.strike), time * follow, Tween.TRANS_SINE, Tween.EASE_OUT)
+		_tween_pose(_weapon_tween, rest, time * (1.0 - follow - hang), back[0], back[1])
+		return
+	if data.has("projectile") and hang > 0.0:
+		# 쏜 뒤 겨눈 채 잠깐 버텼다가 내린다 (권총·활·마법)
+		_weapon_tween.tween_interval(time * hang)
+		_tween_pose(_weapon_tween, rest, time * (1.0 - hang), back[0], back[1])
 		return
 	_tween_pose(_weapon_tween, rest, time, Tween.TRANS_SINE, Tween.EASE_IN_OUT)
 
@@ -1907,6 +2027,7 @@ func _resolve_attack(info: Dictionary, attacker: Node3D) -> String:
 		Fx.sparks(get_parent(), _blade_tip.global_position, to_attacker.normalized(), 24, Color(1.0, 0.85, 0.4))
 		combat_event.emit("철벽!", Color(1.0, 0.85, 0.4))
 		_shake = 0.3
+		_iron_flash = 1.0
 		return "blocked"
 	if blocking and in_front and info.guard != "unblockable" and not AttackDir.blocks(guard_dir, info.get("dir", "")):
 		# 막기 방향이 틀렸다: 반만 막는다 (피해 절반, 큰 공격이면 살짝 움찔)
@@ -1980,7 +2101,12 @@ func _after_skill_hit(result: String) -> void:
 		skills.break_cloak()
 
 
+## 마지막으로 맞은 쪽 (월드 방향, 나 → 때린 쪽). HUD 가 조준점 둘레에 방향 표시를 그린다
+var last_hit_dir := Vector3.ZERO
+
+
 func _take_damage(amount: int, from_dir: Vector3) -> void:
+	last_hit_dir = from_dir
 	hp = max(hp - amount, 0)
 	add_gauge(amount * Weapons.GAUGE.taken)
 	hp_changed.emit(hp, max_hp)
@@ -2021,6 +2147,51 @@ func _slow_motion(ts: float, real_seconds: float) -> void:
 
 # ---------------- 맞히기 ----------------
 
+## 쏘는 순간의 반동: 권총은 총구가 확 튀고, 활은 활대가 앞으로 튀며 떨리고, 마법은 앞으로 밀어낸다
+func _shot_feel(shot: String) -> void:
+	var f := FpFeel.shot(weapon)
+	var m := _cam_amt()
+	_shot_n += 1
+	var yaw := float(f.get("yaw", 0.0)) * (1.0 if _shot_n % 2 == 0 else -0.6)
+	_kick.x += deg_to_rad(float(f.kick)) * m
+	_kick.y += deg_to_rad(yaw) * m
+	_roll += deg_to_rad(float(f.get("roll", 0.0))) * m
+	camera.fov += float(f.get("fov", 0.0)) * m
+	_shake = maxf(_shake, float(f.get("shake", 0.0)))
+	_feel_push(f.rot, f.pos)
+	if f.get("flash", false) and _blade_tip != null:
+		var c := Color(1.0, 0.75, 0.35) if shot == "bullet" else build.accent().lightened(0.3)
+		SkillFx.flash_light(get_parent(), _blade_tip.global_position, c, 2.2 if shot == "bullet" else 1.6, 4.0, 0.09 if shot == "bullet" else 0.2)
+
+
+## 맞힌 순간의 손맛: 무기마다 화면 반응, 손이 튕겨 나오는 정도, 맞은 자리 연출이 다르다
+func _hit_feel(body: Node3D, hit_dir: Vector3, big: bool) -> void:
+	var h: Dictionary = FpFeel.val(weapon, "hit", {})
+	var m := _cam_amt()
+	var k := 1.3 if big else 1.0
+	_shake = maxf(_shake, float(h.get("shake", 0.3)) * k)
+	_kick.x += deg_to_rad(float(h.get("kick", 0.0))) * k * m
+	camera.fov += float(h.get("fov", 0.0)) * k * m
+	var data := _mv(_move) if _move != "" else {}
+	var d := FpFeel.swing_dir(data.get("fp", {}))
+	# 손은 휘두른 반대쪽으로 튕기고 몸 쪽으로 밀린다
+	_feel_push(-d * float(h.get("rot", 5.0)) * k + Vector3(float(h.get("rot", 5.0)) * 0.3 * k, 0, 0), Vector3(0, 0, float(h.get("pos", 0.03)) * k))
+	if body == null or not is_instance_valid(body):
+		return
+	# 휘두른 방향을 세상 방향으로: 옆 베기는 좌우, 내려베기는 위아래, 찌르기는 앞으로
+	var cb := camera.global_transform.basis
+	var axis := Vector3.ZERO
+	match str(data.get("dir", "")):
+		AttackDir.SIDE:
+			axis = cb.x * signf(float(data.fp.strike[0].y)) * -1.0 + cb.y * 0.15
+		AttackDir.HIGH:
+			axis = -cb.y + cb.x * 0.2
+		_:
+			axis = cb.x
+	var pos := body.global_position + Vector3.UP * 1.25 - hit_dir * 0.35
+	FpFeel.impact(get_parent(), pos, hit_dir, axis, weapon, big, build.accent())
+
+
 func _check_hits(data: Dictionary) -> void:
 	var fwd := -camera.global_transform.basis.z
 	# 판정 상자 길이 = 닿는 거리 (무기마다 다르다)
@@ -2046,6 +2217,8 @@ func _check_hits(data: Dictionary) -> void:
 		info.damage = int(round(float(info.damage) * build.damage_mult() * vkit.damage_mult())) + randi_range(-2, 2)
 		info.power = vkit.powered()
 		var result = body.take_hit(info, hit_dir, self)
+		if str(result) not in ["blocked", "parried", "dodged", "none", "decoy", "reflected", "pending"]:
+			_hit_feel(body as Node3D, hit_dir, info.react == "stagger")
 		if _hit_result(str(result), info, hit_dir, _blade_tip.global_position):
 			return
 
@@ -2181,8 +2354,12 @@ func _update_camera(delta: float, on_floor: bool, sprinting: bool) -> void:
 		roll_target = ln.x * deg_to_rad(12.0)
 	elif sm.state == "slide":
 		roll_target = deg_to_rad(-4.0)
+	elif sm.state == "grapple" and _swing:
+		roll_target = _swing_roll
 	_roll = lerpf(_roll, roll_target, clampf(delta * 10.0, 0, 1))
-	camera.rotation = _kick + Vector3(0, 0, _roll + _tilt)
+	var winding := sm.state == "attack" and _attack_phase == "windup"
+	_wind_lean = _wind_lean.lerp(_wind_goal if winding else Vector2.ZERO, clampf(delta * (5.0 if winding else 12.0), 0, 1))
+	camera.rotation = _kick + Vector3(_wind_lean.x, 0, _roll + _tilt + _wind_lean.y)
 	# 달리거나 대시할 때 시야가 넓어짐
 	var target_fov := 78.0
 	if sm.state == "special" and float(_ult.get("zoom", 0.0)) > 0.0:
@@ -2213,15 +2390,89 @@ func _update_camera(delta: float, on_floor: bool, sprinting: bool) -> void:
 	camera.fov = lerpf(camera.fov, target_fov, clampf(delta * 8.0, 0, 1))
 	# 칼도 걸음에 맞춰 살짝 흔들림
 	var tr := Vector3.ZERO
-	if _tremble > 0.0:
+	var trem := _tremble
+	if winding and _windup_total > 0.0:
+		# 무거운 무기: 힘을 모으는 끝 무렵 손이 부르르 떨린다
+		var k := 1.0 - clampf(_attack_timer / _windup_total, 0.0, 1.0)
+		trem = maxf(trem, float(FpFeel.val(weapon, "tremble", 0.0)) * smoothstep(0.45, 1.0, k))
+	if trem > 0.0:
 		var t := Time.get_ticks_msec() * 0.06
-		tr = Vector3(sin(t * 1.3), sin(t * 1.9), 0) * _tremble * 0.006
+		tr = Vector3(sin(t * 1.3), sin(t * 1.9), 0) * trem * 0.006
+	_feel_step(delta)
 	var sw := _sway * motion
 	var st := AnimStyle.get_style(weapon)
 	_sway_off = Vector3(-sw.x * 0.35, sw.y * 0.3, 0) + Vector3(0, _land * motion * 0.35 * float(st.land), 0)
 	var style := _style_layer(delta, on_floor, sprinting, horiz, st)
-	_weapon_root.position = _rest_pos() + Vector3(bob.x * 0.5, -bob.y * 0.6, 0) + tr + _sway_off + style[1]
-	_weapon_root.rotation = Vector3(sw.y * 0.8, sw.x * 1.0, -_tilt * 1.5) + style[0]
+	_weapon_root.position = _rest_pos() + Vector3(bob.x * 0.5, -bob.y * 0.6, 0) + tr + _sway_off + style[1] + _feel_pos
+	_weapon_root.rotation = Vector3(sw.y * 0.8, sw.x * 1.0, -_tilt * 1.5) + style[0] + _feel_rot
+	_keep_off_lens(delta)
+
+
+## 큰 무기(망치·대검·창 등)를 휘두를 때 머리·날이 카메라 바로 앞을 스치면 화면 앞면(near)에 잘려
+## 무기 속이 비어 보이고 팔 안쪽이 튀어나와 보였다. 그런 순간에만 무기 전체를 화면 안쪽으로 살짝 밀어 둔다.
+## 보이는 자리만 옮긴다 (공격 판정·방향 읽기는 _weapon_pivot 그대로).
+const LENS_KEEP := 0.3        # 카메라에서 이만큼(m)은 떨어져 있게
+const LENS_SIDE := 0.3        # 카메라 바로 앞에서 이 범위 안의 점만 본다 (옆으로 빠진 건 안 보여서 괜찮다)
+const LENS_MAX_PUSH := 0.45
+var _lens_push := 0.0
+var _lens_node: Node3D        # 손에 든 무기 모양 (손잡이 기준, 날 +Y)
+var _lens_pts := PackedVector3Array()   # 무기 앞쪽(날·머리)의 겉 상자 모서리들 (_lens_node 공간)
+
+
+## 무기 모양의 겉 상자에서 손잡이에서 먼 쪽(날·망치 머리) 모서리들을 한 번 모아 둔다
+func _make_lens_pts() -> void:
+	var box := AABB()
+	var first := true
+	var inv := _lens_node.global_transform.affine_inverse()
+	for mi in _lens_node.find_children("*", "MeshInstance3D", true, false):
+		var m := mi as MeshInstance3D
+		if m.mesh == null:
+			continue
+		var b: AABB = (inv * m.global_transform) * m.get_aabb()
+		box = b if first else box.merge(b)
+		first = false
+	if first or box.end.y <= 0.05:
+		return
+	for f in [0.45, 0.75, 1.0]:
+		var y: float = box.end.y * f
+		for x in [box.position.x, box.end.x]:
+			for z in [box.position.z, box.end.z]:
+				_lens_pts.append(Vector3(x, y, z))
+
+
+func _keep_off_lens(delta: float) -> void:
+	var want := 0.0
+	if _lens_node != null and weapon not in ["fists", "bow"] and _weapon_root.visible:
+		if _lens_pts.is_empty():
+			_make_lens_pts()
+		var xf := camera.global_transform.affine_inverse() * _lens_node.global_transform
+		for pt in _lens_pts:
+			var q: Vector3 = xf * pt
+			# 카메라 뒤로 한참 넘어간 점은 안 보인다. 앞쪽은 화면 가운데 가까울수록 (멀면 시야 안 넓이만큼) 본다
+			if q.z > 0.15:
+				continue
+			var ahead := maxf(-q.z, 0.0)
+			if absf(q.x) < LENS_SIDE + ahead and absf(q.y) < LENS_SIDE * 0.8 + ahead * 0.8:
+				want = maxf(want, LENS_KEEP + q.z)   # q.z 는 앞이 음수
+	want = clampf(want, 0.0, LENS_MAX_PUSH)
+	# 밀 때는 바로, 돌아올 때는 부드럽게
+	_lens_push = want if want > _lens_push else move_toward(_lens_push, want, delta * 2.5)
+	if _lens_push > 0.0:
+		_weapon_root.position.z -= _lens_push
+
+
+## 손 반동 용수철을 한 걸음 움직인다 (무기마다 빠르기·멈춤이 다르다: 망치는 묵직하게 출렁, 봉·사슬낫은 오래 떨림)
+func _feel_step(delta: float) -> void:
+	var sp: Array = FpFeel.val(weapon, "spring", [20.0, 0.5])
+	var w := float(sp[0])
+	var z := float(sp[1])
+	var dt := minf(delta, 1.0 / 30.0)
+	_feel_rot_v += (-_feel_rot * w * w - _feel_rot_v * 2.0 * z * w) * dt
+	_feel_rot += _feel_rot_v * dt
+	_feel_pos_v += (-_feel_pos * w * w - _feel_pos_v * 2.0 * z * w) * dt
+	_feel_pos += _feel_pos_v * dt
+	_feel_rot = _feel_rot.clamp(Vector3.ONE * -0.6, Vector3.ONE * 0.6)
+	_feel_pos = _feel_pos.clamp(Vector3.ONE * -0.15, Vector3.ONE * 0.15)
 
 
 ## 애니풍 몸놀림 (무기마다 AnimStyle 표): 서 있을 때 숨쉬기, 달릴 때 무기를 젖히고 손 흔들기,
@@ -2256,8 +2507,17 @@ func _style_layer(delta: float, on_floor: bool, sprinting: bool, horiz: float, s
 	# 달릴 때 손이 걸음에 맞춰 앞뒤로 (두 손 쓰는 무기는 같이, 쌍단검/맨몸은 번갈아)
 	_pump_off = Vector3(0, absf(cos(_bob_t * 0.5)) * 0.4, sin(_bob_t * 0.5)) * float(st.pump) * _run_amt
 	pos += _pump_off
+	# 가만히 서 있으면 조금 뒤 무기를 한 번 돌려 보인다 (다시 서 있으면 몇 초 뒤 또)
+	if free and on_floor and still > 0.97 and _flourish_t < 0.0 and weapon != "bow":
+		_still_t += delta
+		if _still_t > STILL_SHOW_AFTER:
+			_still_t = -(3.0 + fposmod(_idle_t * 7.31, 3.0))   # 전역 난수는 쓰지 않는다 (AI 난수 순서 그대로)
+			_flourish_t = 0.0
+			_flourish_len = 1.1
+	elif _flourish_t < 0.0:
+		_still_t = minf(_still_t, 0.0) if _still_t < 0.0 else 0.0
 	if _flourish_t >= 0.0:
-		_flourish_t += delta / 0.5
+		_flourish_t += delta / _flourish_len
 		var t := clampf(_flourish_t, 0.0, 1.0)
 		var e := 1.0 - pow(1.0 - t, 3.0)
 		var lift := sin(t * PI)
@@ -2275,6 +2535,7 @@ func _style_layer(delta: float, on_floor: bool, sprinting: bool, horiz: float, s
 				pos.y += lift * 0.07
 		if _flourish_t >= 1.0 or not free:
 			_flourish_t = -1.0
+			_flourish_len = 0.5
 	return [rot, pos]
 
 
@@ -2343,8 +2604,8 @@ func use_skill(skill: String) -> bool:
 			skills.use(skill)
 			_do_decoy()
 		"time_slow":
-			if not _opponent_near(float(CharacterBuild.SKILLS.time_slow.range)):
-				combat_event.emit("상대가 너무 멀다", Color(0.8, 0.8, 0.8))
+			if _skill_foes(float(CharacterBuild.SKILLS.time_slow.range)).is_empty():
+				combat_event.emit("주변에 상대가 없다", Color(0.8, 0.8, 0.8))
 				return false
 			skills.use(skill)
 			_do_time_slow()
@@ -2357,13 +2618,16 @@ func use_skill(skill: String) -> bool:
 		"rewind":
 			_do_rewind()
 		"mark":
-			if not _can_mark():
+			var foe := _mark_target()
+			if foe == null:
 				combat_event.emit("표식을 붙일 상대가 안 보인다", Color(0.8, 0.8, 0.8))
 				return false
 			skills.use(skill)
-			opponent.skills.set_mark(float(CharacterBuild.SKILLS.mark.duration))
+			(foe.get("skills") as SkillKit).set_mark(float(CharacterBuild.SKILLS.mark.duration))
 			combat_event.emit("표식!", SkillFx.C_MARK)
-			Fx.sparks(get_parent(), opponent.global_position + Vector3.UP * 2.1, Vector3.UP, 18, SkillFx.C_MARK)
+			var head := foe.global_position + Vector3.UP * 2.1 * _body_scale(foe)
+			Fx.sparks(get_parent(), head, Vector3.UP, 18, SkillFx.C_MARK)
+			SkillFx.beam(get_parent(), _rope_hand(), head, SkillFx.C_MARK, 0.06, 0.3)
 			_play("mark")
 			_fp_cast(0.35)
 		"sprint":
@@ -2380,6 +2644,8 @@ func use_skill(skill: String) -> bool:
 var decoy: Decoy                   # 내가 남긴 분신 (AI 가 노린다)
 var _barrier: MeshInstance3D       # 반사 방벽 (화면 앞)
 var _barrier_flash := 0.0
+var _iron_shield: MeshInstance3D   # 철벽: 눈앞의 금빛 육각 방패
+var _iron_flash := 0.0
 var _sprint_fx := 0.0
 var rewind_run: RewindRun = null   # 되감는 중
 var _rw_weapon: LooseWeapon = null # 되감는 동안 손에서 떨어져 끌려오는 무기
@@ -2387,6 +2653,7 @@ var _rw_spin := 0.0
 var _screen: ColorRect             # 1인칭 화면 효과 (skill_screen.gdshader)
 var _scr := {"rewind": 0.0, "slow": 0.0, "mark": 0.0, "cloak": 0.0, "sprint": 0.0, "blink": 0.0, "haste": 0.0, "iron": 0.0}
 var _scr_pulse := 0.0              # 질풍: 잠깐 가장자리가 번진다
+var _slow_cast_pulse := 0.0        # 시간 감속을 걸었다: 잠깐 푸르게
 var _was_barrier := false
 var _cast_node: Node3D             # 1인칭 스킬 손동작: 왼손이 쥘 자리
 var _cast_t := 0.0
@@ -2397,6 +2664,8 @@ var _cast_kind := ""
 
 func _build_skill_fx() -> void:
 	_barrier = SkillFx.make_barrier(camera, Vector3(0, -0.12, -0.95), 1.25)
+	_iron_shield = SkillFx.make_barrier(camera, Vector3(0, -0.1, -1.1), 1.05)
+	(_iron_shield.material_override as ShaderMaterial).set_shader_parameter("tint", SkillFx.C_IRON)
 	_screen = SkillFx.make_screen(self)
 	_cast_node = Node3D.new()
 	_cast_node.top_level = true
@@ -2417,6 +2686,13 @@ func _skill_fx_tick(delta: float) -> void:
 		Fx.sparks(get_parent(), _barrier.global_position, -camera.global_transform.basis.z, 22, Color(0.55, 0.9, 1.0))
 	_was_barrier = bar
 	SkillFx.set_barrier(_barrier, bar, skills.barrier_t / bt, _barrier_flash)
+	_iron_flash = maxf(_iron_flash - delta * 5.0, 0.0)
+	var iron := sm.state == "iron" and not dead
+	# 화면 테두리(금빛)가 이미 감싸므로 눈앞 육각 방패는 펼쳐질 때와 막는 순간에만 번쩍인다 (밝은 경기장에서 화면을 덮지 않게)
+	var shield := iron and _iron_flash > 0.03
+	SkillFx.set_barrier(_iron_shield, shield, 0.0, _iron_flash)
+	if shield:
+		(_iron_shield.material_override as ShaderMaterial).set_shader_parameter("strength", _iron_flash * 0.5)
 	_screen_tick(delta)
 	# 질주 모드: 무기가 금빛으로 달아오른다
 	var want := 1.0 if skills.sprint_on else 0.0
@@ -2429,16 +2705,48 @@ func _skill_fx_tick(delta: float) -> void:
 
 ## 상대가 이 거리 안에 있나
 func _opponent_near(dist: float) -> bool:
-	return opponent != null and is_instance_valid(opponent) and not bool(opponent.get("dead")) \
+	return opponent != null and is_instance_valid(opponent) and opponent.get("dead") != true \
 			and opponent.global_position.distance_to(global_position) <= dist
 
 
-## 표식: 화면 가운데 근처에 보이는 상대 (벽 뒤라도 된다)
+## 스킬이 걸 수 있는 둘레 상대들 (결투사·대련 상대·허수아비: 스킬 상태(SkillKit)가 있는 몸), 가까운 순
+func _skill_foes(max_range: float) -> Array:
+	var out := []
+	for b in UltKit.foes(self, max_range):
+		if b.get("skills") is SkillKit:
+			out.append(b)
+	return out
+
+
+## 표식을 붙일 상대: 화면 가운데에 가장 가까운 상대 (벽 뒤라도 된다). 조준점에서 MARK_CONE 안이면 되고,
+## 가까운 상대는 조금 더 넓게 봐 준다. 없으면 null. (2026-12-07: 예전엔 대결 상대 한 명만 봐서
+## 연습장 허수아비·대련 상대, 1대2·1대3 의 다른 상대에겐 걸리지 않았다)
+const MARK_CONE := 0.78
+
+func _mark_target() -> Node3D:
+	var look := -camera.global_transform.basis.z
+	var best: Node3D = null
+	var best_s := -INF
+	for b in _skill_foes(float(CharacterBuild.SKILLS.mark.range)):
+		var to: Vector3 = (b as Node3D).global_position + Vector3.UP * 1.1 * _body_scale(b) - camera.global_position
+		var d := look.dot(to.normalized())
+		var cone := MARK_CONE - clampf((6.0 - to.length()) * 0.04, 0.0, 0.18)
+		if d < cone:
+			continue
+		var sc := d * 4.0 - to.length() * 0.02
+		if sc > best_s:
+			best_s = sc
+			best = b
+	return best
+
+
 func _can_mark() -> bool:
-	if not _opponent_near(float(CharacterBuild.SKILLS.mark.range)) or opponent.get("skills") == null:
-		return false
-	var to := (opponent.global_position + Vector3.UP * 1.1 - camera.global_position).normalized()
-	return to.dot(-camera.global_transform.basis.z) > 0.82
+	return _mark_target() != null
+
+
+static func _body_scale(b: Node) -> float:
+	var v = b.get("size")
+	return float(v) if v is float else 1.0
 
 
 ## 분신: 제자리에 가짜 몸을 남기고 투명해진 채 누르는 방향으로 살짝 빠진다
@@ -2468,19 +2776,20 @@ func decoy_trapped(_t: float) -> void:
 	_react("parried", Vector3.ZERO)
 
 
+## 시간 감속: 둘레(range) 의 모든 상대를 느리게 하고, 이 자리에 감속 구역(area)을 남긴다 (TimeField)
 func _do_time_slow() -> void:
 	var d: Dictionary = CharacterBuild.SKILLS.time_slow
-	if opponent.get("skills") != null:
-		opponent.skills.apply_slow(float(d.slow), float(d.duration), "time")
-	combat_event.emit("시간 감속!", SkillFx.C_SLOW)
+	var n := TimeField.cast(get_parent(), self, global_position, float(d.range), float(d.get("area", 7.0)),
+			float(d.duration), float(d.slow), true)
+	combat_event.emit("시간 감속!" + ("  %d명" % n if n > 1 else ""), SkillFx.C_SLOW)
+	_slow_cast_pulse = 1.0
 	Fx.sparks(get_parent(), global_position + Vector3.UP, Vector3.UP, 30, SkillFx.C_SLOW)
-	SkillFx.wave(get_parent(), global_position + Vector3.UP, SkillFx.C_SLOW, 7.0, 0.7)
 	_play("time_slow")
 	_fp_cast(0.45)
 	camera.fov -= 6.0
 
 
-## 되감기: 3초 전 자리로 지나온 길을 거꾸로 2초 동안 감아 돌아가고, 그동안 잃은 체력의 절반을 되찾는다.
+## 되감기: 3초 전 자리로 지나온 길을 거꾸로 1.8초 만에 감아 돌아가고, 그동안 잃은 체력의 절반을 되찾는다.
 ## 감는 동안(travel 초)은 맞지 않고 조종할 수 없다. 체력도 감는 동안 조금씩 차오른다.
 func _do_rewind() -> void:
 	var pt := skills.rewind_point()
@@ -2574,6 +2883,9 @@ func _screen_tick(delta: float) -> void:
 	_scr.blink = maxf(float(_scr.blink) - delta * 3.5, 0.0)
 	var vals := _scr.duplicate()
 	vals.haste = maxf(float(vals.haste), _scr_pulse)
+	# 시간 감속을 건 쪽: 잠깐 화면이 푸르게 가라앉았다가 돌아온다 (구역이 펼쳐지는 느낌)
+	_slow_cast_pulse = maxf(_slow_cast_pulse - delta * 1.6, 0.0)
+	vals.slow = maxf(float(vals.slow), _slow_cast_pulse * 0.55)
 	vals.spin = _rw_spin
 	SkillFx.set_screen(_screen, vals)
 	_cast_tick(delta)
@@ -2666,14 +2978,8 @@ func input_side(dir: Vector3) -> float:
 # --- 갈고리 ---
 
 func _build_rope() -> void:
-	_rope = MeshInstance3D.new()
-	var m := BoxMesh.new()
-	m.size = Vector3(0.025, 0.025, 1.0)
-	_rope.mesh = m
-	_rope.material_override = SkillFx.web_material()
-	_rope.top_level = true
-	_rope.visible = false
-	_rope.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_rope = GrappleLine.new()
+	_rope.name = "GrappleLine"
 	add_child(_rope)
 
 
@@ -2689,6 +2995,8 @@ func _grapple_aim(max_range := -1.0) -> Dictionary:
 		hit = near
 	if hit.is_empty():
 		return {}
+	if hit.collider is Object and (hit.collider as Object).has_meta("no_grapple"):
+		return {}   # 떠다니는 돌판처럼 움직이는 곳 (줄이 허공에 남는다)
 	var body: Node3D = hit.collider if hit.collider is Duelist else null
 	if (hit.position as Vector3).distance_to(from) < 2.5:
 		return {}
@@ -2734,33 +3042,52 @@ func _grapple_target() -> Vector3:
 	return _grap_point
 
 
-## 갈고리 그네: 머리 위 높은 곳(밑면, 또는 공중에서 벽)에 줄을 걸면 끌려가지 않고 줄 길이를 지키며 그네처럼 휙 날아간다.
-## 방향키로 밀어 흔들고, 점프나 스킬 키를 한 번 더 누르면 줄을 놓고 그 빠르기 그대로 날아간다.
+## 갈고리 그네: 머리 위 높은 곳(밑면, 또는 공중에서 벽)에 줄을 걸면 끌려가지 않고 진자처럼 휙 날아간다.
+## 2026-12-07 개편(웹스윙): 줄은 진짜 밧줄처럼 '길이만 지킨다' — 중력이 흔들고, 팽팽하면 바깥으로만 못 나가고,
+## 느슨하면(걸린 곳 쪽으로 날아갈 때) 그냥 포물선. 줄이 짧아지면 각운동량을 지켜 빨라진다 (스케이트 선수가 팔을 모으듯).
+## 줄은 아주 천천히만 저절로 감기고, 점프 키를 누르고 있으면 빨리 감아 올라가고, 앉기 키를 누르고 있으면 줄을 풀어 내려간다.
+## 방향키: 앞뒤 = 흔드는 방향으로 힘 보태기(펌프), 옆 = 옆으로 휘기. 스킬 키를 한 번 더 누르면 줄을 놓고 그 빠르기로 날아간다.
 const SWING_MIN_UP := 2.2        # 걸린 곳이 이만큼 높아야 그네 (낮으면 예전처럼 끌려간다)
-const SWING_STEER := 11.0        # 방향키로 미는 힘
-## 2026-12-04: 줄은 걸린 순간부터 점점 짧아진다 (감는 빠르기가 시간이 갈수록 빨라져 휘며 끌려 들어간다)
-const SWING_REEL := 4.0          # 걸자마자 감는 빠르기 (초당 m)
-const SWING_REEL_ACCEL := 8.0    # 1초마다 이만큼 더 빨리 감는다
-const SWING_REEL_MAX := 14.0
+const SWING_STEER := 9.0         # 방향키로 미는 힘 (줄에 수직인 방향으로만)
+const SWING_TUG := 0.08          # 걸리는 순간 줄이 이만큼(비율) 확 당겨져 몸이 떠오르며 흔들림이 시작된다
+const SWING_TUG_T := 0.3
+const SWING_CLEAR := 1.9         # 땅에서 걸 때: 걸린 곳 아래 이만큼(몸 1m + 여유) 띄워 흔들린다
+const SWING_REEL := 0.5          # 저절로 감기는 빠르기 (초당 m) — 예전 3+5.5t 에서 크게 줄임
+const SWING_REEL_ACCEL := 0.35   # 1초마다 이만큼 더 (오래 매달릴수록 조금씩 걸린 곳으로)
+const SWING_REEL_MAX := 1.8
+const SWING_REEL_HOLD := 6.5     # 점프 키를 누르고 있으면 감는 빠르기
+const SWING_PAY_OUT := 5.0       # 앉기 키를 누르고 있으면 풀리는 빠르기
 const SWING_MIN_LEN := 2.2       # 이만큼 짧아지면 걸린 곳 위로 올라서며 놓는다
-const SWING_MAX := 3.2           # 가장 오래 매달려 있는 시간
-const SWING_TOP_SPEED := 24.0
+const SWING_SPIN_MAX := 1.35     # 줄이 짧아질 때 한 번에 빨라지는 한계 (튀지 않게)
+const SWING_GRAVITY := 1.7       # 그네 타는 동안 중력을 이만큼 세게 (진짜 진자는 너무 느긋해서 휙 떨어지는 맛이 없다)
+const SWING_DRAG := 0.04         # 공기 저항 (초당 비율) — 무한히 흔들리지 않게
+const SWING_MAX := 6.5           # 가장 오래 매달려 있는 시간
+const SWING_TOP_SPEED := 26.0
 var _swing := false
 var _swing_len := 0.0
+var _swing_len0 := 0.0         # 걸린 순간의 줄 길이
+var _swing_tug := 0.0          # 처음 SWING_TUG_T 동안 확 감을 길이
+var _swing_slack := 0.0        # 줄이 느슨한 정도 0~1 (줄 그림이 늘어진다)
+var _swing_roll := 0.0         # 그네 타는 동안 화면 기울기
 ## 기둥 돌기: 달리다(빠르기 ORBIT_MIN_SPEED 넘게) 옆에 있는 기둥·벽 옆면에 걸면 끌려가지 않고
 ## 빠르기를 지킨 채 기둥을 중심으로 휘어 돈다. 반 바퀴쯤(ORBIT_MAX_TURN) 돌면 그 방향으로 놓고 날아간다.
 const ORBIT_MIN_SPEED := 5.0
 const ORBIT_MIN_SIDE := deg_to_rad(28.0)   # 가는 방향과 줄 방향이 이만큼 벌어져야 (정면이면 예전처럼 끌려간다)
-const ORBIT_MAX_TURN := deg_to_rad(200.0)
-const ORBIT_MAX_T := 1.8
+const ORBIT_MAX_TURN := deg_to_rad(240.0)
+const ORBIT_MAX_T := 2.5
 const ORBIT_GAIN := 4.0                     # 도는 동안 조금씩 빨라진다 (초당)
 const ORBIT_TOP := 20.0
-const ORBIT_REEL := 1.5                     # 기둥 돌기: 줄이 걸린 순간부터 감긴다 (초당 m)
-const ORBIT_REEL_ACCEL := 3.5               # 점점 빨리 감겨 기둥 쪽으로 휘감겨 든다
+const ORBIT_REEL := 1.1                     # 기둥 돌기: 줄이 걸린 순간부터 감긴다 (초당 m)
+const ORBIT_REEL_ACCEL := 2.5               # 점점 빨리 감겨 기둥 쪽으로 휘감겨 든다
 ## 땅·낮은 곳에 걸기: 낮은 곳(허리 아래, 위를 보는 면)에 걸면 달리던 중엔 그 점을 축으로 휘어 돌고,
 ## 멈춰 있거나 정면이면 땅을 미끄러지듯 끌려가 그 빠르기로 앞으로 튕겨 나간다
 const GROUND_MAX_UP := 1.2                  # 걸린 곳이 발보다 이만큼 아래·위 사이면 '낮은 곳'
 const GROUND_PULL := 20.0
+## 끌려가기: 줄을 감는 빠르기는 처음 GRAPPLE_EASE_FROM 배에서 시작해 초당 GRAPPLE_EASE_RATE 만큼 올라간다.
+## 걸린 채로 가장 오래 버티는 시간 GRAPPLE_MAX_T
+const GRAPPLE_EASE_FROM := 0.55
+const GRAPPLE_EASE_RATE := 1.6
+const GRAPPLE_MAX_T := 1.9
 const GROUND_FLING := 0.7                   # 끝에 닿을 때 빠르기를 이만큼 남겨 튕겨 나간다
 var _ground := false
 var _orbit := false
@@ -2777,24 +3104,37 @@ func _grapple_enter(d: Dictionary) -> void:
 	_grap_point = d.point
 	_grap_body = d.body
 	_hooking = bool(d.get("hook", false))
-	_rope.visible = not _hooking
+	if not _hooking:
+		_rope.fire(_rope_hand(), _grapple_target(), d.get("normal", Vector3.ZERO) if _grap_body == null else Vector3.ZERO)
 	if _hooking:
 		_kill_chain()
 		_chain_fx = ChainFx.shoot(get_parent(), _chain_from(), _grap_body if _grap_body else _grap_point, 0.1, 3.0, 0.15)
 	# 그네: 아래를 보는 면(다리·아치·들보 밑)에 걸었거나, 공중에서 높이 올려다보며(30도 넘게) 벽에 걸었을 때.
 	# 땅에서 또는 앞을 보며 벽이나 지붕 위에 걸면 예전처럼 끌려 올라간다 (지붕 오르기)
 	var n: Vector3 = d.get("normal", Vector3.UP)
-	_swing = not _hooking and _grap_body == null and _grap_point.y - global_position.y > SWING_MIN_UP \
-			and (n.y < -0.3 or (not is_on_floor() and _coyote <= 0.0 and n.y < 0.5 and head.rotation.x > deg_to_rad(30.0)))
+	# 2026-12-07: 공중에선 25도(예전 30도)만 올려다봐도 벽에 걸면 그네, 땅에서도 높이(5m 넘게) 올려다보며(35도) 벽에 걸면 그네.
+	# 땅에서 앞을 보며 벽이나 지붕 위에 걸면 예전처럼 끌려 올라간다 (지붕 오르기)
+	var up_by := _grap_point.y - global_position.y
+	var airborne := not is_on_floor() and _coyote <= 0.0
+	_swing = not _hooking and _grap_body == null and up_by > SWING_MIN_UP \
+			and (n.y < -0.3 or (n.y < 0.5 and ((airborne and head.rotation.x > deg_to_rad(25.0)) \
+					or (up_by > 5.0 and head.rotation.x > deg_to_rad(35.0)))))
 	_ground = not _hooking and _grap_body == null and not _swing and n.y > 0.6 \
 			and _grap_point.y < global_position.y + GROUND_MAX_UP
 	_orbit = not _swing and _orbit_start(d)
 	if _swing:
 		var to := _grap_point - (global_position + Vector3.UP * 1.0)
 		_swing_len = clampf(to.length(), 3.0, float(CharacterBuild.SKILLS.grapple.range))
-		# 줄이 붙는 순간 살짝 뛰어오르며 줄 쪽으로 몸이 쏠린다 (나머지는 줄과 중력이 그네를 만든다)
+		_swing_len0 = _swing_len
+		# 처음 당김: 땅에서 걸면 흔들리는 가장 낮은 곳이 땅에 끌리지 않을 만큼 줄을 확 감아 몸을 띄우고 (끌려 오르다 휙 흔들림),
+		# 공중이면 조금만 (SWING_TUG)
+		var tug := _swing_len * SWING_TUG
+		if is_on_floor():
+			tug = maxf(tug, _swing_len - maxf(_grap_point.y - global_position.y - SWING_CLEAR, SWING_MIN_LEN + 0.8))
+		_swing_tug = maxf(tug, 0.0)
+		# 줄이 붙는 순간 줄 쪽으로 몸이 쏠리며 발이 땅에서 떨어진다 (나머지는 줄과 중력이 그네를 만든다)
 		var flat := Vector3(to.x, 0, to.z).normalized()
-		velocity += flat * 5.0 + Vector3.UP * 3.0
+		velocity += flat * 4.0 + Vector3.UP * 3.5 if is_on_floor() else flat * 2.0
 	if not _hooking:
 		SkillFx.ring(get_parent(), _grap_point, SkillFx.C_WEB, 0.8, 0.3, d.get("normal", Vector3.UP))
 		Fx.sparks(get_parent(), _grap_point, d.get("normal", Vector3.UP), 10, SkillFx.C_WEB)
@@ -2890,8 +3230,8 @@ func _orbit_update(delta: float) -> void:
 	rotation.y += step
 	# 줄은 기둥을 감아 몸 쪽 옆면에 걸린 것처럼 보인다
 	_grap_point = _orbit_c + out * _orbit_pr
-	if (_can_act() and Input.is_action_just_pressed("jump")):
-		_orbit_release(true)
+	if _ground and _can_act() and Input.is_action_just_pressed("jump"):
+		_super_jump()   # 땅에 박은 줄: 점프 = 줄을 박차고 높이 튀어 오른다
 	elif _orbit_turn > ORBIT_MAX_TURN or sm.time > ORBIT_MAX_T:
 		_orbit_release(false)
 	elif sm.time > 0.3 and get_real_velocity().length() < 2.0:
@@ -2911,50 +3251,83 @@ func _orbit_release(boost: bool) -> void:
 ## 그네를 놓는다: 빠르기는 그대로 (바람 발판처럼 땅에 닿을 때까지 궤적을 따른다)
 func _swing_release(boost: bool) -> void:
 	if boost:
+		# 놓는 순간 가던 방향으로 살짝 더 밀어 준다 (흔들림이 빠를수록 멀리)
+		var flat := Vector3(velocity.x, 0, velocity.z)
+		if flat.length() > 1.0:
+			velocity += flat.normalized() * 2.0
 		velocity.y = maxf(velocity.y, 0.0) + 4.5
 		_play("jump")
 	_flying = Vector2(velocity.x, velocity.z).length() > 6.0
 	_fly_grace = 0.25
 	_swing = false
+	Audio.loop_stop("swing_wind")
 	sm.go("free")
 
 
 func _swing_update(delta: float) -> void:
 	var anchor := _grap_point
-	velocity.y -= _gravity * delta
-	# 방향키로 흔든다 (보는 쪽 기준, 위아래는 빼고)
+	velocity.y -= _gravity * SWING_GRAVITY * delta
+	velocity *= 1.0 - SWING_DRAG * delta
+	var body := global_position + Vector3.UP * 1.0
+	var rope := body - anchor
+	var dist := maxf(rope.length(), 0.01)
+	var n := rope / dist                         # 걸린 곳에서 몸 쪽 (줄 방향)
+	# 방향키: 줄에 수직인 방향으로만 민다 (앞뒤 = 흔들기, 옆 = 휘기)
 	var input := Input.get_vector("move_left", "move_right", "move_forward", "move_back") if controls_enabled else Vector2.ZERO
 	var push := transform.basis * Vector3(input.x, 0, input.y)
+	push -= n * push.dot(n)
 	velocity += push * SWING_STEER * delta
-	# 줄은 걸린 순간부터 점점 짧아진다 (처음엔 살살, 갈수록 빨리 감긴다)
+	# 줄 길이: 처음 잠깐 확 당기고(몸이 떠오르며 흔들림 시작), 그 뒤로는 아주 천천히 감긴다.
+	# 점프 키 = 빨리 감아 올라가기, 앉기 키 = 줄 풀기
+	var old_len := _swing_len
 	var reel := minf(SWING_REEL + SWING_REEL_ACCEL * sm.time, SWING_REEL_MAX)
-	_swing_len = maxf(_swing_len - reel * delta, SWING_MIN_LEN)
-	# 줄 길이 지키기: 다음 자리가 줄보다 멀면 바깥으로 나가는 빠르기를 없앤다
-	var body := global_position + Vector3.UP * 1.0
-	var nxt := body + velocity * delta
-	var to := nxt - anchor
-	var dist := to.length()
-	if dist > _swing_len:
-		var n := to / dist
+	if controls_enabled and Input.is_action_pressed("jump"):
+		reel = SWING_REEL_HOLD
+	elif controls_enabled and Input.is_action_pressed("crouch"):
+		reel = -SWING_PAY_OUT
+	if sm.time < SWING_TUG_T:
+		reel += _swing_tug / SWING_TUG_T
+	_swing_len = clampf(_swing_len - reel * delta, SWING_MIN_LEN, float(CharacterBuild.SKILLS.grapple.range))
+	# 팽팽한 줄: 바깥으로 나가는 빠르기만 없앤다 (도는 빠르기는 그대로 = 진자)
+	var taut := dist >= _swing_len - 0.05
+	if taut:
 		var out := velocity.dot(n)
 		if out > 0.0:
 			velocity -= n * out
-		velocity -= n * minf((dist - _swing_len) / delta * 0.5, 12.0)
+		# 줄이 짧아지면 각운동량을 지켜 도는 빠르기가 붙는다 (감을수록 휙 빨라진다)
+		if _swing_len < old_len:
+			var tang := velocity - n * velocity.dot(n)
+			velocity += tang * (minf(old_len / _swing_len, SWING_SPIN_MAX) - 1.0)
+		# 줄보다 멀면 끌어당긴다: 늘어난 만큼만 안쪽으로 (이미 그보다 빨리 들어오고 있으면 그대로 — 쌓여서 튕겨 나가지 않게)
+		if dist > _swing_len:
+			var want := -minf((dist - _swing_len) * 20.0, 20.0)
+			var vr := velocity.dot(n)
+			if vr > want:
+				velocity += n * (want - vr)
+	_swing_slack = move_toward(_swing_slack, clampf((_swing_len - dist) / maxf(_swing_len * 0.25, 0.5), 0.0, 1.0), delta * 6.0)
+	if _rope:
+		_rope.slack = _swing_slack
 	if velocity.length() > SWING_TOP_SPEED:
 		velocity = velocity.normalized() * SWING_TOP_SPEED
-	var above := body.y > anchor.y - 0.6
+	# 흔들릴 때 귀를 스치는 바람: 빠를수록 크게
+	if not Audio.is_looping("swing_wind"):
+		Audio.loop_start("swing_wind", "swing_wind", self, -30.0)
+	Audio.loop_volume("swing_wind", lerpf(-24.0, 0.0, clampf(velocity.length() / SWING_TOP_SPEED, 0.0, 1.0)))
+	# 화면은 흔들리는 옆 방향으로 기운다 (_update_camera 가 _swing_roll 을 쓴다)
+	var side_v := (global_transform.basis.inverse() * velocity).x
+	_swing_roll = -clampf(side_v / 14.0, -1.0, 1.0) * deg_to_rad(9.0)
+	var above := body.y > anchor.y - 0.6 and velocity.y > 0.0
 	var landed := is_on_floor() and sm.time > 0.35
-	if (_can_act() and Input.is_action_just_pressed("jump")):
-		_swing_release(true)
-	elif _swing_len <= SWING_MIN_LEN + 0.01 and body.distance_to(anchor) < SWING_MIN_LEN + 0.6:
+	if _swing_len <= SWING_MIN_LEN + 0.01 and dist < SWING_MIN_LEN + 0.6:
 		# 다 감겼다: 걸린 곳 쪽으로 살짝 튀어 올라 그 위(다리·들보 위)로 올라설 수 있게 놓는다
 		var flat := Vector3(anchor.x - body.x, 0, anchor.z - body.z).normalized()
 		velocity = Vector3(velocity.x, 0, velocity.z) * 0.6 + flat * 3.0 + Vector3.UP * 6.0
 		_swing_release(false)
 	elif above or sm.time > SWING_MAX:
-		_swing_release(false)
+		_swing_release(false)   # 걸린 곳 높이를 넘어 휙 올라가면 그대로 놓고 날아간다
 	elif landed or (sm.time > 0.3 and get_real_velocity().length() < 1.0):
 		_swing = false
+		Audio.loop_stop("swing_wind")
 		sm.go("free")
 
 
@@ -2976,7 +3349,7 @@ func _grapple_update(_delta: float) -> void:
 	if _hooking:
 		spd = float(Weapons.get_weapon(weapon).hook.speed)
 	var stalled := sm.time > 0.25 and get_real_velocity().length() < 2.0
-	if dist < stop or sm.time > 1.4 or stalled or (_can_act() and Input.is_action_just_pressed("jump")):
+	if dist < stop or sm.time > GRAPPLE_MAX_T or stalled:
 		if _grap_body:
 			velocity = to.normalized() * 4.0
 		else:
@@ -2985,7 +3358,8 @@ func _grapple_update(_delta: float) -> void:
 			velocity = flat * 4.0 + Vector3.UP * 5.5
 		sm.go("free")
 		return
-	velocity = to / dist * spd
+	# 줄은 걸린 순간부터 천천히 감기기 시작해 점점 빨라진다
+	velocity = to / dist * spd * minf(GRAPPLE_EASE_FROM + sm.time * GRAPPLE_EASE_RATE, 1.0)
 
 
 ## 땅에 건 줄: 땅을 미끄러지듯 걸린 곳으로 끌려가고 (줄이 점점 짧아진다), 닿으면 그 빠르기로 앞으로 튕겨 나간다
@@ -2993,11 +3367,14 @@ func _ground_update(delta: float) -> void:
 	var to := _grap_point - global_position
 	to.y = 0.0
 	var dist := to.length()
-	var spd := minf(GROUND_PULL * (0.55 + sm.time * 1.6), GROUND_PULL)   # 처음엔 살살, 점점 세게
+	var spd := minf(GROUND_PULL * (0.45 + sm.time * 1.15), GROUND_PULL)   # 처음엔 살살, 점점 세게
 	var flat := to / dist if dist > 0.01 else -transform.basis.z
 	var passed := Vector3(velocity.x, 0, velocity.z).dot(flat) < -0.5 and sm.time > 0.1
 	var stalled := sm.time > 0.3 and get_real_velocity().length() < 2.0
-	if dist < 1.0 or passed or stalled or sm.time > 1.4 or (_can_act() and Input.is_action_just_pressed("jump")):
+	if _can_act() and Input.is_action_just_pressed("jump"):
+		_super_jump()   # 땅에 박은 줄: 점프 = 줄을 박차고 높이 튀어 오른다
+		return
+	if dist < 1.0 or passed or stalled or sm.time > GRAPPLE_MAX_T:
 		var keep := Vector3(velocity.x, 0, velocity.z) * GROUND_FLING
 		velocity = keep + Vector3.UP * 4.0
 		_flying = keep.length() > 6.0
@@ -3011,9 +3388,28 @@ func _ground_update(delta: float) -> void:
 	velocity = Vector3(flat.x * spd, vy, flat.z * spd)
 
 
+## 갈고리 슈퍼 점프: 땅에 박은 줄을 박차고 높이 튀어 오른다 (달리던 빠르기는 조금 남긴다)
+const GRAPPLE_SUPER_JUMP := 11.0
+var _super_jump_frame := -1      # 같은 프레임의 보통 점프가 덮어쓰지 않게
+func _super_jump() -> void:
+	_super_jump_frame = Engine.get_physics_frames()
+	var keep := Vector3(velocity.x, 0, velocity.z) * 0.8
+	velocity = keep + Vector3.UP * GRAPPLE_SUPER_JUMP
+	_flying = keep.length() > 6.0
+	_fly_grace = 0.25
+	SkillFx.ring(get_parent(), global_position + Vector3.UP * 0.05, SkillFx.C_WEB, 1.3, 0.35)
+	Fx.sparks(get_parent(), global_position + Vector3.UP * 0.1, Vector3.UP, 14, SkillFx.C_WEB)
+	_play("jump")
+	_orbit = false
+	sm.go("free")
+
+
 func _grapple_exit() -> void:
-	_rope.visible = false
+	_rope.slack = 0.0
+	_rope.release()
 	_swing = false
+	Audio.loop_stop("swing_wind")
+	_swing_slack = 0.0
 	_orbit = false
 	_ground = false
 	if _hooking and is_instance_valid(_chain_fx):
@@ -3023,15 +3419,13 @@ func _grapple_exit() -> void:
 
 
 func _update_rope() -> void:
-	if not _rope.visible:
-		return
-	var a := camera.global_transform * Vector3(0.25, -0.25, -0.4)
-	var b := _grapple_target()
-	var rope_len := a.distance_to(b)
-	if rope_len < 0.05:
-		return
-	_rope.global_transform = Transform3D(Basis.looking_at(b - a, Vector3.UP if absf((b - a).normalized().y) < 0.98 else Vector3.RIGHT), (a + b) * 0.5)
-	_rope.scale = Vector3(1, 1, rope_len)
+	if _rope.is_active():
+		_rope.tick(_rope_hand(), _grapple_target())
+
+
+## 줄이 나가는 손 자리 (화면 오른쪽 아래)
+func _rope_hand() -> Vector3:
+	return camera.global_transform * Vector3(0.22, -0.22, -0.42)
 
 
 # --- 철벽 ---
@@ -3042,6 +3436,14 @@ func _iron_enter(_d: Dictionary) -> void:
 	_blade_mat.emission_energy_multiplier = 1.6
 	combat_event.emit("철벽!", Color(1.0, 0.85, 0.4))
 	_play("iron")
+	# 발밑 육각 고리 + 눈앞 금빛 육각 방패가 '쾅' 하고 펼쳐진다
+	SkillFx.sigil(get_parent(), global_position, SkillFx.C_IRON, 1.5,
+			float(CharacterBuild.SKILLS.iron_guard.duration) + 0.2, 1, self)
+	SkillFx.flash_light(get_parent(), global_position + Vector3.UP * 1.2, SkillFx.C_IRON, 2.0, 4.0, 0.3)
+	_iron_flash = 1.0
+	_iron_shield.scale = Vector3(0.3, 0.3, 1)
+	_iron_shield.create_tween().tween_property(_iron_shield, "scale", Vector3.ONE, 0.14).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	_shake = maxf(_shake, 0.2)
 
 
 func _iron_update(_delta: float) -> void:
@@ -3068,6 +3470,7 @@ var _hang_cd := 0.0
 var _mantle_attack := ""         # 난간에서 올라서자마자 쓸 기술
 var _zip: Zipline
 var _zip_t := 0.0
+var _zip_s := 1                  # 짚라인 방향: +1 = a→b, -1 = b→a
 var _zip_cd := 0.0
 var _zip_stall := 0.0
 
@@ -3078,7 +3481,7 @@ func _vertical_attack(kind: String) -> bool:
 		_mantle_from_hang("ledge_slash")
 		return true
 	if sm.state == "zip":
-		_zip_release(_zip.dir() * Zipline.SPEED * 0.6 if is_instance_valid(_zip) else Vector3.ZERO)
+		_zip_release(_zip.dir_s(_zip_s) * Zipline.SPEED * 0.6 if is_instance_valid(_zip) else Vector3.ZERO)
 		# 줄에서 손을 놓으며 그대로 아래로 찍거나 벤다
 	if is_on_floor() or not sm.is_in(["free", "dash", "wallrun", "climb"]):
 		return false
@@ -3204,9 +3607,10 @@ func _try_hang_or_zip(input: Vector2) -> bool:
 	if _flying:
 		return false   # 바람 발판으로 날아가는 중에는 줄이나 난간을 잡지 않는다
 	if arena and _zip_cd <= 0.0 and sm.is_in(["free", "wallrun", "climb"]):
-		var z := arena.zipline_near(global_position)
+		# 중간: 손이 닿으면 저절로 잡고, 바라보는 방향으로 이어 간다
+		var z := arena.zipline_near(global_position, -head.global_transform.basis.z)
 		if not z.is_empty():
-			sm.go("zip", {"z": z[0], "t": z[1]})
+			sm.go("zip", {"z": z[0], "t": z[1], "s": z[2]})
 			return true
 	if _hang_cd > 0.0 or velocity.y > 0.5 or input.y > 0.3:
 		return false
@@ -3289,9 +3693,30 @@ func _hit_while_hanging(info: Dictionary, attacker: Node3D) -> String:
 
 # --- 짚라인 ---
 
+## 짚라인 끝 아래에 서서 잡기 키(F): 줄에 매달려 반대쪽 끝으로 간다. 탔으면 true
+func try_zip_end() -> bool:
+	if arena == null or not _can_act() or _zip_cd > 0.0 or _flying:
+		return false
+	if not sm.is_in(["free", "dash", "climb", "wallrun"]):
+		return false
+	var z := zip_end_here()
+	if z.is_empty():
+		return false
+	sm.go("zip", {"z": z[0], "t": z[1], "s": z[2]})
+	return true
+
+
+## 지금 선 자리가 짚라인 끝이면 [줄, 위치, 방향] (화면 안내에도 씀)
+func zip_end_here() -> Array:
+	if arena == null or sm.state == "zip":
+		return []
+	return arena.zipline_end(global_position)
+
+
 func _zip_enter(d: Dictionary) -> void:
 	_zip = d.z
 	_zip_t = d.t
+	_zip_s = d.get("s", 1)
 	_zip_stall = 0.0
 	_zip.rider_count += 1
 	_pose_to(Weapons.fp_pose(weapon, "zip"), 0.12)
@@ -3303,9 +3728,14 @@ func _zip_update(delta: float) -> void:
 	if not is_instance_valid(_zip) or not _zip.alive:
 		_zip_release(Vector3.ZERO)
 		return
-	_zip_t += Zipline.SPEED * delta / _zip.length()
-	if _zip_t >= 1.0:
-		_zip_release(_zip.dir() * 5.0 + Vector3.UP * 2.5)
+	# 끝에서 F 로 막 잡았으면 먼저 줄 밑으로 붙는다 (한 번에 순간 이동하지 않게)
+	var to_line := _zip.feet_at(_zip_t) - global_position
+	if to_line.length() > 0.5 and sm.time < 0.4:
+		velocity = to_line.limit_length(18.0)
+		return
+	_zip_t += _zip.step(_zip_s, delta)
+	if _zip.at_end(_zip_t, _zip_s):
+		_zip_release(_zip.dir_s(_zip_s) * 5.0 + Vector3.UP * 2.5)
 		return
 	var target := _zip.feet_at(_zip_t)
 	velocity = (target - global_position) / maxf(delta, 0.001)
@@ -3318,9 +3748,9 @@ func _zip_update(delta: float) -> void:
 	if not _can_act():
 		return
 	if Input.is_action_just_pressed("jump"):
-		_zip_release(_zip.dir() * Zipline.SPEED * 0.7 + Vector3.UP * 4.5)
+		_zip_release(_zip.dir_s(_zip_s) * Zipline.SPEED * 0.7 + Vector3.UP * 4.5)
 	elif Input.is_action_pressed("move_back") and sm.time > 0.25:
-		_zip_release(_zip.dir() * Zipline.SPEED * 0.5)
+		_zip_release(_zip.dir_s(_zip_s) * Zipline.SPEED * 0.5)
 
 
 func _zip_release(v: Vector3) -> void:
@@ -3625,6 +4055,7 @@ func _ult_info(dmg: float, extra := {}) -> Dictionary:
 func _ult_landed(r: String, body: Node3D, info: Dictionary) -> void:
 	if UltKit.landed(r) and is_instance_valid(body):
 		Fx.impact(get_parent(), body.global_position + Vector3(0, 1.2, 0), Vector3.UP, Color(0.75, 0.1, 0.08), 12)
+		UltKit.impact_fx(self, body, info, str(_sp.get("effect", "")))
 		if str(info.get("react", "")) == "stagger":
 			_on_hit_landed(true)
 		else:
@@ -3655,6 +4086,8 @@ func _ult_aimed(max_range: float, cone := 0.8) -> Node3D:
 func _ult_enter() -> void:
 	_ult = {}
 	_ult_drive = false
+	UltKit.cast_fx(self, str(_sp.effect))
+	camera.fov += 5.0
 	match str(_sp.effect):
 		"colossus":
 			_ult_blade = UltKit.make_giant_blade(_blade_tip, UltKit.C_GIANT)
@@ -3677,7 +4110,7 @@ func _ult_hold_update(delta: float) -> void:
 			var lv := int(floor(k * 3.0 + 0.001))
 			if lv > int(_ult.get("lv", 0)):
 				_ult.lv = lv
-				_play("charge_ready" if lv >= 3 else "swing", 1.0 + lv * 0.1, -2.0)
+				_play("charge_ready" if lv >= 3 else _wsnd("swing"), 1.0 + lv * 0.1, -2.0)
 				Fx.sparks(get_parent(), _blade_tip.global_position, Vector3.UP, 10 + lv * 6, UltKit.C_GIANT)
 				_shake = maxf(_shake, 0.15 * lv)
 			if is_instance_valid(_ult_blade):
@@ -3833,7 +4266,7 @@ func _ult_update(delta: float, fwd: Vector3) -> void:
 			while int(_ult.i) < n and elapsed >= gap * float(_ult.i):
 				var i := int(_ult.i)
 				_ult.i = i + 1
-				var list: Array = (_ult.targets as Array).filter(func(b): return is_instance_valid(b) and not bool(b.get("dead")))
+				var list: Array = (_ult.targets as Array).filter(func(b): return is_instance_valid(b) and b.get("dead") != true)
 				if list.is_empty():
 					_attack_timer = 0.0
 					break
@@ -4533,6 +4966,17 @@ func is_pulled() -> bool:
 
 # ---------------- 활: 시위 당기기 ----------------
 
+## 겨눌 때 활 손잡이 자리와 기울기 (카메라 기준). 국궁 자세처럼 활을 거의 곧게 세우고(위쪽만 살짝 오른쪽으로)
+## 앞팔을 쭉 뻗어 조준점 조금 왼쪽 아래에 든다
+const BOW_AIM_POS := Vector3(-0.085, -0.09, -0.4)
+const BOW_AIM_ROT := Vector3(0, 12, -6)
+## 끝까지 당겼을 때 오늬(시위 쥔 손)가 오는 자리 (카메라 기준): 얼굴 옆을 지나 오른쪽 귀 뒤까지 (화면 밖)
+const BOW_ANCHOR := Vector3(0.13, -0.06, 0.05)
+## 끝까지 당겼을 때 화살 꼬리가 보이는 자리 (뺨 아래). 화살은 여기서 활 손잡이 위(화살 받침)를 지나 앞을 향한다
+const ARROW_TAIL := Vector3(0.025, -0.085, -0.02)
+## 활 기준 화살 받침 자리 (손잡이 바로 위, 활대 옆)
+const ARROW_REST := Vector3(0.025, 0.05, 0.0)
+
 func _update_bow(delta: float) -> void:
 	if _bow_model.is_empty():
 		return
@@ -4546,11 +4990,42 @@ func _update_bow(delta: float) -> void:
 	_bow_nock_t = maxf(_bow_nock_t - delta, 0.0)
 	var released := _bow_nock_t > 0.0
 	# 놓을 때는 단번에 튕기고, 당길 때는 부드럽게
-	_bow_draw = 0.0 if released else move_toward(_bow_draw, want, delta * (6.0 if want > _bow_draw else 12.0))
-	Weapons.set_bow_draw(_bow_model, _bow_draw, not released and (ammo > 0 or ammo_max <= 0))
-	# 건 화살은 비스듬한 활과 상관없이 화면 가운데(조준점)를 향한다
+	_bow_draw = 0.0 if released else move_toward(_bow_draw, want, delta * (4.5 if want > _bow_draw else 12.0))
+	# 당기면 활을 들어 겨눈다 (들 때는 빠르게, 내릴 때는 천천히)
+	_bow_aim = move_toward(_bow_aim, 1.0 if want > 0.0 else 0.0, delta * (7.0 if want > 0.0 else 2.5))
+	if _bow_aim > 0.001:
+		var k := _bow_aim * _bow_aim * (3.0 - 2.0 * _bow_aim)
+		var sc := _bow_rest_xf.basis.get_scale()
+		var cb := camera.global_basis * Basis.from_euler(BOW_AIM_ROT * (PI / 180.0))
+		var parent := _bow_node.get_parent() as Node3D
+		var pg := parent.global_transform
+		var aim := pg.affine_inverse() * Transform3D(cb.scaled(sc * pg.basis.get_scale()), camera.global_transform * BOW_AIM_POS)
+		aim.basis = aim.basis.orthonormalized().scaled(sc)
+		_bow_node.transform = _bow_rest_xf.interpolate_with(aim, k)
+	else:
+		_bow_node.transform = _bow_rest_xf
+	# 시위는 얼굴 옆을 지나 귀 뒤(BOW_ANCHOR)까지 당긴다: 당기는 손은 화면 밖으로 빠진다.
+	# 처음엔 쭉 당겨지다 끝(귀)에 가까울수록 천천히 (활이 무거워지는 느낌)
+	var nock: Node3D = _bow_model.bow.nock
+	_bow_model.bow.pull_to = (nock.get_parent() as Node3D).to_local(camera.global_transform * BOW_ANCHOR)
+	var e := 1.0 - (1.0 - _bow_draw) * (1.0 - _bow_draw)
+	Weapons.set_bow_draw(_bow_model, e, not released and (ammo > 0 or ammo_max <= 0))
+	# 화살: 들고만 있을 땐 화면 앞을 향하고, 당기면 꼬리가 뺨 아래로 오고 화살 받침(활 손잡이 위)에 얹혀 앞을 향한다
 	var arrow: Node3D = _bow_model.bow.arrow
-	arrow.global_basis = camera.global_basis.scaled(arrow.global_basis.get_scale())
+	var asc := arrow.global_basis.get_scale()
+	var plain := Transform3D(camera.global_basis.scaled(asc), nock.global_position)
+	if _bow_aim > 0.001:
+		var rest_w := _bow_node.global_transform * ARROW_REST
+		var tail := nock.global_position.lerp(camera.global_transform * ARROW_TAIL, e)
+		var dir := rest_w - tail
+		if dir.length() > 0.05:
+			var aimed := Transform3D(Basis.looking_at(dir.normalized(), camera.global_basis.y).scaled(asc), tail)
+			var ka := _bow_aim * _bow_aim * (3.0 - 2.0 * _bow_aim)
+			arrow.global_transform = plain.interpolate_with(aimed, ka)
+		else:
+			arrow.global_transform = plain
+	else:
+		arrow.global_transform = plain
 	_bow_hand.visible = _bow_draw > 0.04
 
 

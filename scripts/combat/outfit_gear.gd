@@ -11,9 +11,13 @@ extends RefCounted
 
 const SHADER := preload("res://scripts/shaders/gear.gdshader")
 const CLOTH_SHADER := preload("res://scripts/shaders/gear_cloth.gdshader")
+## 1인칭 팔 옷을 겉으로 부풀리는 두께 (모델 단위, 약 1cm)
+const FP_GROW := 0.012
 
 ## 새 옷 모양 id (CharacterBuild.STYLE_ORDER 에 이어 붙인다)
 const STYLES := ["guard", "gale", "pilgrim", "mech"]
+## 예전 모양 중 이 옷 조각으로 입히는 부위 (격투가: 흰 도복 + 손 붕대, 맨발은 그대로)
+const GEAR_PARTS := {"brawler": ["torso", "arms", "legs"]}
 ## 도형 몸(고품질 몸을 끈 때)에서 대신 쓰는 예전 모양
 const SHAPE_FALLBACK := {"guard": "knight", "gale": "shadow", "pilgrim": "monk", "mech": "heavy"}
 ## 장신구(등) 칸
@@ -37,7 +41,7 @@ const RUST := Color(0.6, 0.27, 0.18)
 ## 미리 구운 조각 메시 자리. 끄면 매번 새로 만든다 (굽기·옷 다듬기용)
 const BAKED_DIR := "res://assets/outfits/"
 static var use_baked := true
-static var _base := {}        # 몸 메시 정보 (한 번만 계산)
+static var _bases := {}       # 몸 모양 번호 → 몸 메시 정보 (한 번만 계산)
 static var _cache := {}       # 조각 key → ArrayMesh
 
 
@@ -64,13 +68,7 @@ static func pieces(style: String, part: String) -> Array:
 					_plate(LEATHER, GOLD, 0.006, Vector3.UP, 0.0, 0.0, 0.0, 0.6)))
 		"guard:arms":
 			out.append(_pc("suit_arms", _arm_clip(0.2, 0.69), 0.006, _cloth("acc_dark"), true))
-			# 왼쪽 어깨만 큰 어깨 갑옷 (두 겹), 오른쪽은 작은 것
-			out.append(_pc("guard_pauldron_l", func(p, _r): return minf(_sphere(p, Vector3(0.23, 1.47, -0.05), 0.17), p.y - 1.33 - (p.x - 0.2) * 0.25) if p.x > 0.0 else -1.0,
-					func(p): return 0.03 + 0.03 * clampf((p.y - 1.33) / 0.18, 0.0, 1.0), _plate(WHITE, GOLD, 0.012, Vector3(0.2, 1, 0), 0.06)))
-			out.append(_pc("guard_pauldron_l2", func(p, _r): return minf(_sphere(p, Vector3(0.25, 1.5, -0.05), 0.105), p.y - 1.42) if p.x > 0.0 else -1.0,
-					0.075, _plate(WHITE, GOLD, 0.01, Vector3.UP, 0.0)))
-			out.append(_pc("guard_pauldron_r", func(p, _r): return minf(_sphere(p, Vector3(-0.23, 1.48, -0.05), 0.12), p.y - 1.4) if p.x < 0.0 else -1.0,
-					0.032, _plate(WHITE, GOLD, 0.01, Vector3.UP, 0.0)))
+			# 어깨 갑옷(날개 달린 상아 판)은 블렌더 모델 (OutfitHard: guard_pauldron)
 			# 팔뚝 갑옷 (금 테)
 			out.append(_pc("guard_vambrace", _arm_clip(0.5, 0.675), func(p): return 0.016 + 0.012 * clampf((absf(p.x) - 0.5) / 0.17, 0, 1),
 					_plate(WHITE, GOLD, 0.01, Vector3.RIGHT, 0.0), true))
@@ -88,6 +86,23 @@ static func pieces(style: String, part: String) -> Array:
 					_plate(WHITE, GOLD, 0.01, Vector3.UP, 0.1)))
 			out.append(_pc("sole_dark", func(p, _r): return 0.035 - p.y, 0.016, _cloth(CHAR, 0.8)))
 
+		# ---- 격투가: 흰 도복 (반팔, V 깃, 색 띠) + 손 붕대 ----
+		"brawler:torso":
+			# 웃옷: 엉덩이까지 내려오고 앞은 V 로 파였다
+			out.append(_pc("dobok_top", func(p, _r): return minf(_torso_clip(0.9, 1.53).call(p, _r), maxf(_dobok_v(p), 0.015 - p.z)),
+					0.014, _cloth(OFFWHITE, 0.9), false, 4))
+			# 띠 (캐릭터 색)
+			out.append(_pc("dobok_belt", func(p, _r): return minf(_slab(p.y, 0.95, 1.01), 0.2 - absf(p.x)), 0.024,
+					_plate("acc", "acc_dark", 0.006, Vector3.UP, 0.0, 0.0, 0.0, 0.8, 0)))
+		"brawler:arms":
+			# 반팔: 어깨에서 팔꿈치 위까지, 넉넉하게
+			out.append(_pc("dobok_sleeve", _arm_clip(0.17, 0.37), 0.018, _cloth(OFFWHITE, 0.9), true, 4))
+			# 손 붕대: 팔뚝 끝에서 손가락 마디까지 감은 줄
+			out.append(_pc("brawler_wrap", _arm_clip(0.6, 0.8), 0.007, _wrap(CREAM, Vector3.RIGHT, 0.016), true, 3))
+		"brawler:legs":
+			# 바지: 발목 위까지 넉넉하게
+			out.append(_pc("dobok_pants", _legs_clip(0.13, 1.0), 0.016, _cloth(OFFWHITE, 0.9), false, 4))
+
 		# ---- 질풍: 몸에 붙는 먹색 전투복 + 색 띠 + 밝은 감개 ----
 		"gale:torso":
 			out.append(_pc("suit_torso_dark", _torso_clip(0.9, 1.6), 0.006, _cloth(CHAR, 0.82)))
@@ -104,6 +119,7 @@ static func pieces(style: String, part: String) -> Array:
 			# 위팔 바깥 색 줄
 			out.append(_pc("gale_stripe", func(p, _r): return minf(_arm_clip(0.24, 0.44).call(p, _r), 0.022 - absf(p.y - 1.49)), 0.009,
 					_plate("acc", "acc", 0.0, Vector3.UP, 0.0, 0.0, 0.0, 0.55, 0), true))
+			# 어깨 겹판·깃털은 블렌더 모델 (OutfitHard: gale_pauldron)
 			# 팔뚝 감개
 			out.append(_pc("gale_wrap_arm", _arm_clip(0.5, 0.7), 0.012, _wrap(LIGHT, Vector3.RIGHT, 0.024), true))
 			out.append(_pc("gale_glove", _arm_clip(0.7, 1.0), 0.004, _cloth(CHAR, 0.8), true))
@@ -129,6 +145,7 @@ static func pieces(style: String, part: String) -> Array:
 			# 팔꿈치 쪽으로 넓어지는 소매
 			out.append(_pc("pilgrim_sleeve", _arm_clip(0.19, 0.53), func(p): return 0.012 + 0.03 * clampf((absf(p.x) - 0.3) / 0.23, 0, 1),
 					_plate(RUST, CREAM, 0.016, Vector3.UP, 0.0, 0.0, 0.0, 0.85, 0), true, 4))
+			# 어깨(두드린 청동 판 + 감은 천)는 블렌더 모델 (OutfitHard: pilgrim_pauldron)
 			out.append(_pc("pilgrim_wrist", _arm_clip(0.55, 0.71), 0.011, _wrap(LEATHER, Vector3.RIGHT, 0.022), true))
 		"pilgrim:legs":
 			# 아래로 갈수록 넉넉한 바지 (다리 안쪽은 덜 부풀린다)
@@ -146,13 +163,10 @@ static func pieces(style: String, part: String) -> Array:
 			out.append(_pc("mech_back", func(p, _r): return minf(minf(_slab(p.y, 1.17, 1.47), 0.15 - absf(p.x)), -0.02 - p.z),
 					0.03, _glow_plate(STEEL, Vector3.UP, 0.1, 0.02)))
 			out.append(_pc("mech_abs", func(p, _r): return minf(_slab(p.y, 0.98, 1.15), 0.13 - absf(p.x)), 0.018, _glow_plate(GRAPHITE, Vector3.UP, 0.056, 0.0)))
-			# 가슴 가운데 빛나는 핵
-			out.append(_pc("mech_core", func(p, _r): return _sphere(p, Vector3(0, 1.33, 0.14), 0.045), 0.05, _core()))
+			# 가슴 핵·등 동력통은 블렌더 모델 (OutfitHard: mech_reactor)
 			out.append(_pc("mech_collar", func(p, _r): return minf(_slab(p.y, 1.46, 1.55), 0.12 - absf(p.x)), 0.026, _glow_plate(GRAPHITE, Vector3.UP, 0.0, 0.0)))
 		"mech:arms":
 			out.append(_pc("suit_arms_black", _arm_clip(0.2, 0.69), 0.005, _cloth(SUIT, 0.78), true))
-			out.append(_pc("mech_shoulder", func(p, _r): return minf(_sphere(p, Vector3(signf(p.x) * 0.24, 1.48, -0.04), 0.13), p.y - 1.4), 0.04,
-					_glow_plate(GRAPHITE, Vector3.RIGHT, 0.07, 0.25)))
 			out.append(_pc("mech_upper", _arm_clip(0.3, 0.43), 0.02, _glow_plate(STEEL, Vector3.RIGHT, 0.0, 0.0), true))
 			out.append(_pc("mech_gauntlet", _arm_clip(0.49, 0.69), func(p): return 0.022 + 0.014 * clampf((absf(p.x) - 0.49) / 0.2, 0, 1),
 					_glow_plate(GRAPHITE, Vector3.RIGHT, 0.08, 0.5), true))
@@ -178,6 +192,9 @@ static func all_parts() -> Array:
 	var out := []
 	for st in STYLES:
 		for part in ["torso", "arms", "legs", "feet"]:
+			out.append([st, part])
+	for st in GEAR_PARTS:
+		for part in GEAR_PARTS[st]:
 			out.append([st, part])
 	for b in BACK_ORDER:
 		out.append([b, "back"])
@@ -220,6 +237,11 @@ static func _slab(v: float, lo: float, hi: float) -> float:
 
 static func _sphere(p: Vector3, c: Vector3, r: float) -> float:
 	return r - p.distance_to(c)
+
+
+## 도복 앞 V 파임: 0 보다 크면 옷, 작으면 파인 곳 (가슴 가운데 1.39 에서 목 옆으로 올라감)
+static func _dobok_v(p: Vector3) -> float:
+	return 1.39 + absf(p.x) * 1.3 - p.y
 
 
 static func _bump(v: float, c: float, w: float) -> float:
@@ -332,8 +354,8 @@ static func _col(v, acc: Color) -> Color:
 
 ## 몸 메시의 정점 정보와, 같은 자리 정점을 묶은 매끈한 법선
 static func _base_info(body: Mesh, skin: Skin, sm: SkinModel) -> Dictionary:
-	if not _base.is_empty():
-		return _base
+	if _bases.has(sm.body):
+		return _bases[sm.body]
 	var a := body.surface_get_arrays(0)
 	var verts: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
 	var idx: PackedInt32Array = a[Mesh.ARRAY_INDEX]
@@ -386,16 +408,48 @@ static func _base_info(body: Mesh, skin: Skin, sm: SkinModel) -> Dictionary:
 	tris.resize(idx.size())
 	for i in idx.size():
 		tris[i] = weld[idx[i]]
-	_base = {"pos": wpos, "n": wn, "reg": wreg, "first": wfirst, "bones": bones, "weights": weights, "per": per,
-		"tris": tris, "sign": s}
-	return _base
+	# 옷 조각 표의 자리(남자 몸 기준 좌표)에서 볼 자리. 여자 몸은 정점마다 뼈 무게대로
+	# (남자 뼈 자리 - 여자 뼈 자리)만큼 옮겨 본다: 어깨·허리·무릎 높이가 맞아 같은 옷이 같은 곳에 생긴다
+	var cpos := wpos
+	if sm.body != 0:
+		cpos = PackedVector3Array()
+		cpos.resize(wpos.size())
+		var shift := _bone_shift(skin, sm.skeleton)
+		for i in wpos.size():
+			var v := wfirst[i]
+			var d := Vector3.ZERO
+			for j in per:
+				var w := weights[v * per + j]
+				if w > 0.0:
+					d += shift.get(bones[v * per + j], Vector3.ZERO) * w
+			cpos[i] = wpos[i] + d
+	var info := {"pos": wpos, "cpos": cpos, "n": wn, "reg": wreg, "first": wfirst, "bones": bones, "weights": weights,
+		"per": per, "tris": tris, "sign": s}
+	_bases[sm.body] = info
+	return info
+
+
+## 몸 메시의 뼈 번호(skin bind) → 남자 몸 뼈 자리 - 이 몸 뼈 자리 (쉬는 자세)
+static func _bone_shift(skin: Skin, skel: Skeleton3D) -> Dictionary:
+	var out := {}
+	for bi in skin.get_bind_count():
+		var bn := skin.get_bind_name(bi)
+		var a := skel.find_bone(bn)
+		if a >= 0:
+			out[bi] = SkinModel.male_rest(bn) - skel.get_bone_global_rest(a).origin
+	return out
+
+
+## 미리 구운 조각 이름 (여자 몸은 앞에 f_)
+static func baked_key(key: String, body: int) -> String:
+	return key if body == 0 else "f_" + key
 
 
 # ---------------- 조각 만들기 ----------------
 
 ## 조각 메시 (몸의 뼈 무게 그대로). 남는 게 없으면 null
 static func build_piece(pc: Dictionary, body: Mesh, skin: Skin, sm: SkinModel) -> ArrayMesh:
-	var key: String = pc.key
+	var key: String = baked_key(pc.key, sm.body)
 	if _cache.has(key):
 		return _cache[key]
 	# 미리 구워 둔 메시 (tests/bake_outfits.gd). 옷 모양을 바꾸면 다시 구울 것
@@ -405,6 +459,7 @@ static func build_piece(pc: Dictionary, body: Mesh, skin: Skin, sm: SkinModel) -
 		return baked
 	var B := _base_info(body, skin, sm)
 	var pos: PackedVector3Array = B.pos
+	var cpos: PackedVector3Array = B.cpos
 	var nrm: PackedVector3Array = B.n
 	var reg: PackedStringArray = B.reg
 	var first: PackedInt32Array = B.first
@@ -417,7 +472,7 @@ static func build_piece(pc: Dictionary, body: Mesh, skin: Skin, sm: SkinModel) -
 	var f := PackedFloat32Array()
 	f.resize(pos.size())
 	for i in pos.size():
-		f[i] = clip.call(pos[i], reg[i])
+		f[i] = clip.call(cpos[i], reg[i])
 
 	var o_pos := PackedVector3Array()
 	var o_n := PackedVector3Array()
@@ -430,12 +485,12 @@ static func build_piece(pc: Dictionary, body: Mesh, skin: Skin, sm: SkinModel) -
 	var o_idx := PackedInt32Array()
 	var map := {}   # 묶음 번호 또는 "a_b" → 새 정점 번호
 
-	var add_vert := func(p: Vector3, n: Vector3, e: float, bw: Array) -> int:
-		o_t.append(tf.call(p) if tf is Callable else float(tf))
+	var add_vert := func(p: Vector3, n: Vector3, e: float, bw: Array, cp: Vector3) -> int:
+		o_t.append(tf.call(cp) if tf is Callable else float(tf))
 		o_pos.append(p)
 		o_n.append(n)
-		o_uv.append(Vector2(p.x, p.y))
-		o_uv2.append(Vector2(p.z, e))
+		o_uv.append(Vector2(cp.x, cp.y))
+		o_uv2.append(Vector2(cp.z, e))
 		for j in 4:
 			o_b.append(bw[j][0])
 			o_w.append(bw[j][1])
@@ -453,7 +508,7 @@ static func build_piece(pc: Dictionary, body: Mesh, skin: Skin, sm: SkinModel) -
 			return map[w]
 		var bw: Array = weights_of.call(w)
 		bw.sort_custom(func(x, y): return x[1] > y[1])
-		var i: int = add_vert.call(pos[w], nrm[w], f[w], bw.slice(0, 4))
+		var i: int = add_vert.call(pos[w], nrm[w], f[w], bw.slice(0, 4), cpos[w])
 		map[w] = i
 		return i
 
@@ -481,7 +536,7 @@ static func build_piece(pc: Dictionary, body: Mesh, skin: Skin, sm: SkinModel) -
 			bw.append([0, 0.0])
 		for e in bw:
 			e[1] = e[1] / maxf(sum, 1e-6)
-		var i: int = add_vert.call(p, n, 0.0, bw)
+		var i: int = add_vert.call(p, n, 0.0, bw, cpos[a].lerp(cpos[b], t))
 		map[k] = i
 		return i
 
@@ -735,13 +790,16 @@ static func _edge_distance(pos: PackedVector3Array, idx: PackedInt32Array, edges
 
 ## 옷 입히기: 부위마다 새 옷 조각을 만들어 SkinModel 뼈대에 붙인다.
 ## looks: 부위 → 모양 id. arms_only: 1인칭 팔 (fp 조각만, 팔 부분만 잘라서)
-static func dress(sm: SkinModel, body: Mesh, skin: Skin, looks: Dictionary, acc: Color, arms_only: bool) -> void:
+## only: 1인칭 다리처럼 그 부위(뼈 부위 이름)만 잘라 입힐 때
+static func dress(sm: SkinModel, body: Mesh, skin: Skin, looks: Dictionary, acc: Color, arms_only: bool, only: Array = []) -> void:
 	for part in ["torso", "arms", "legs", "feet", "back"]:
 		var style: String = looks.get(part, "")
-		if not style in STYLES and part != "back":
+		if not style in STYLES and part != "back" and not part in GEAR_PARTS.get(style, []):
 			continue
 		for pc in pieces(style, part):
 			if arms_only and not pc.fp:
+				continue
+			if not only.is_empty() and part not in ["legs", "feet"]:
 				continue
 			var mesh := build_piece(pc, body, skin, sm)
 			if mesh == null:
@@ -758,5 +816,17 @@ static func dress(sm: SkinModel, body: Mesh, skin: Skin, looks: Dictionary, acc:
 					mi.free()
 					continue
 				mi.mesh = cut
+			elif not only.is_empty():
+				var cut := sm._cut(mi, only, "gear_" + pc.key)
+				if cut == null:
+					mi.free()
+					continue
+				mi.mesh = cut
 			mi.material_override = material(pc.mat, acc)
+			if arms_only:
+				# 1인칭 팔은 눈앞에 크게 보여서, 몸 맨살이 옷을 뚫고 얼룩덜룩 튀어나와 보였다 (팔을 크게 들 때)
+				(mi.material_override as ShaderMaterial).set_shader_parameter("grow", FP_GROW)
 			sm.meshes.append(mi)
+		# 단단한 장식 (블렌더 모델: 어깨 갑옷·가슴 보석·등 짐 등). 1인칭에선 눈앞을 가려 뺀다
+		if not arms_only and only.is_empty():
+			OutfitHard.dress(sm, skin, style, part, acc)

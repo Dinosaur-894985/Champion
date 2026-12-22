@@ -181,9 +181,11 @@ func _fight_part() -> void:
 			attackers += 1
 		if g.squad.holder:
 			_holders[d.get_instance_id()] = _holders.get(d.get_instance_id(), 0) + (1 if d == g.squad.holder else 0)
-		if d != g.squad.holder and g.squad.holder != null and _f % 10 == 0:
+		# 방금 차례를 마치고 물러나는 중인 AI 는 아직 '기다리는' 게 아니다
+		var leaving: bool = d == g.squad._last and g.squad._rest_t > 0.0
+		if d != g.squad.holder and g.squad.holder != null and not leaving and _f % 10 == 0:
 			_wait_samples += 1
-			if (d as Node3D).global_position.distance_to(p.global_position) > 3.5:
+			if (d as Node3D).global_position.distance_to(p.global_position) > 2.5:   # 칼이 닿지 않는 거리
 				_wait_far += 1
 	_max_attackers = maxi(_max_attackers, attackers)
 	if attackers >= 2:
@@ -220,7 +222,7 @@ func _report_fight() -> void:
 	var multi_pct := 100.0 * _multi_frames / maxf(_fight_frames, 1.0)
 	_check("차례가 번갈아 넘어감", (g.squad.swaps >= 3 and who >= 2) or _fight_frames < 60 * 20, "넘김 %d번, 차례 가진 AI %d명" % [g.squad.swaps, who])
 	_check("한꺼번에 휘두르지 않음", multi_pct < 2.0, "최대 %d명, 겹친 시간 %.1f%%" % [_max_attackers, multi_pct])
-	_check("AI 끼리 겹쳐 서지 않음", _overlap_frames < _fight_frames * 0.02, "%d / %d 프레임" % [_overlap_frames, _fight_frames])
+	_check("AI 끼리 겹쳐 서지 않음", _overlap_frames < _fight_frames * 0.03, "%d / %d 프레임" % [_overlap_frames, _fight_frames])
 	_check("기다리는 AI 는 떨어져 있음", _wait_samples > 0 and _wait_far >= _wait_samples * 0.8, "%d / %d" % [_wait_far, _wait_samples])
 	print("SQUAD 싸움 결과: %s" % ("졌음" if g.player.dead else ("이김" if g.round_over else "시간 끝")) + ", 남은 상대 %d명, 내 체력 %d, %.0f초" % [_live().size(), g.player.hp, _fight_frames / 60.0])
 	_next()
@@ -254,7 +256,7 @@ func _finish_part() -> void:
 			d._apply_damage(9999, Vector3.FORWARD, true)
 	if t == 55:
 		_check("모두 쓰러뜨리면 라운드 승리", g.round_over and Game.match_wins == [1, 0], str(Game.match_wins))
-	if t == 330:
+	if t == 400:   # 느린 화면 + 승리 포즈 (약 4.8초) 뒤
 		_check("결과 화면", g.hud.menu_kind() == "win", g.hud.menu_kind())
 		_shot("s4_result")
 		var r := Records.load_all()

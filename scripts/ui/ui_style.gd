@@ -24,6 +24,8 @@ const TEXT_DIM := Color(0.80, 0.84, 0.94, 0.72)
 ## 체력 색: 나(청록), 상대(산호)
 const ME := Color(0.30, 0.86, 0.80)
 const FOE := Color(0.96, 0.36, 0.30)
+## 먹선 색: 캐릭터·맵 외곽선(outline.gdshader 의 ink)과 같은 짙은 남색 → HUD 테두리도 같은 그림체
+const INK_LINE := Color(0.07, 0.08, 0.18)
 
 ## 버튼이 기울어진 정도 (오른쪽 위로 비스듬한 판)
 const SKEW := 0.16
@@ -71,9 +73,10 @@ static func button_box(bg: Color, accent: Color, accent_w := 4, skew := SKEW) ->
 	sb.border_color = accent
 	sb.border_width_left = accent_w
 	sb.border_width_bottom = 1 if accent_w > 0 else 0
-	sb.shadow_color = Color(0, 0, 0, 0.28)
-	sb.shadow_size = 4
-	sb.shadow_offset = Vector2(2, 3)
+	# 셀 그림체: 흐린 그림자 대신 먹색 판이 오른쪽 아래로 또렷하게 한 겹
+	sb.shadow_color = Color(INK_LINE, 0.6)
+	sb.shadow_size = 1
+	sb.shadow_offset = Vector2(3, 4)
 	sb.anti_aliasing = true
 	return sb
 
@@ -198,7 +201,7 @@ static func _bounce(b: BaseButton, s: float, t: float) -> void:
 	if not is_instance_valid(b) or not b.is_inside_tree():
 		return
 	b.pivot_offset = b.size / 2.0
-	var old: Tween = b.get_meta("ui_tween", null)
+	var old: Tween = b.get_meta("ui_tween") if b.has_meta("ui_tween") else null   # 기본값 null 은 없을 때 오류를 낸다
 	if old and old.is_valid():
 		old.kill()
 	var tw := b.create_tween().set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)

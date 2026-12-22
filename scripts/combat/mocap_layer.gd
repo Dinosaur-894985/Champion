@@ -1,13 +1,14 @@
 class_name MocapLayer
 extends RefCounted
-## 믹사모(Mixamo) 몸 동작을 결투사 몸(BodyRig 관절)에 입힌다.
+## 믹사모(Mixamo)·Quaternius UAL 몸 동작을 결투사 몸(BodyRig 관절)에 입힌다.
 ##
-## 동작 자료: assets/motions/*.res (MocapClip, tools/mixamo_convert.gd 가 만든다).
+## 동작 자료: assets/motions/*.res (MocapClip, tools/mixamo_convert.gd · tools/ual_convert.gd 가 만든다).
 ## 쓰는 곳
 ##   아래 몸 (다리, 엉덩이, 허리 기울기): 서 있기, 걷기/달리기/옆걸음/뒷걸음, 점프·떨어지기·착지, 맞기 2가지
+##     + UAL: 전력 질주(빠르게 달려들 때), 미끄러지기(다리 베기), 넘어졌다 일어나기, 막기 깨져 휘청
 ##     팔과 무기 드는 자세는 지금처럼 무기별 코드(BodyRig/AnimStyle)가 정한다.
 ##     허리는 동작의 기울기만 받고 몸이 보는 방향(좌우 돌림)은 빼서, 공격 방향이 지금과 똑같이 보이게 한다.
-##   온몸: 쓰러지기 2가지, 승리 3가지 (팔까지 동작대로. 무기는 손에 붙은 채로 따라간다)
+##   온몸: 쓰러지기 3가지, 승리 3가지 (팔까지 동작대로. 무기는 손에 붙은 채로 따라간다)
 ## 공격 판정, 시간, 막기는 이 층과 상관없다 (보이는 몸만 바뀐다).
 ##
 ## 뼈 옮기기: 동작 자료는 "T 자세에서 세계 기준으로 얼마나 돌았나"를 담고 있다.
@@ -26,13 +27,22 @@ const NATIVE_SPEED := {
 	"strafe_l_walk": 1.73, "strafe_r_walk": 1.73, "strafe_l_run": 4.5, "strafe_r_run": 4.5,
 }
 const SRC_HIPS := 1.04
+## 전력 질주: 이 빠르기(m/s)부터 섞기 시작해 +SPRINT_SPAN 에서 다 바뀐다 (걷기 3.9, 달려들기 7.2)
+const SPRINT_FROM := 5.4
+const SPRINT_SPAN := 1.4
+## 큰 반응 (UAL): [동작들(이어서), 재생 빠르기]. 넘어짐은 게임 경직 1.05초 안에 넘어졌다 일어난다
+const REACTS := {
+	"knockdown": [["knockback", "get_up"], [1.75, 2.9]],
+	"guard_break": [["guard_break"], [1.35]],
+}
 ## 방향별 [걷기, 달리기] 동작
 const DIRS := [["walk", "run"], ["run_back", "run_back"], ["strafe_l_walk", "strafe_l_run"], ["strafe_r_walk", "strafe_r_run"]]
 ## 맞기: [동작, 재생 빠르기]
 const HITS := {"light": ["hit_light", 2.4], "heavy": ["hit_heavy", 1.9]}
 const VICTORY := ["victory_a", "victory_b", "victory_idle"]
 const CLIP_NAMES := ["idle", "walk", "run", "run_back", "strafe_l_walk", "strafe_r_walk", "strafe_l_run", "strafe_r_run",
-		"jump_up", "fall", "land", "hit_light", "hit_heavy", "die_fwd", "die_back", "victory_a", "victory_b", "victory_idle"]
+		"jump_up", "fall", "land", "hit_light", "hit_heavy", "die_fwd", "die_back", "victory_a", "victory_b", "victory_idle",
+		"sprint", "slide", "slide_in", "knockback", "get_up", "guard_break", "die_side"]
 
 ## 끄면 예전 코드 움직임만 (비교 사진용)
 static var enabled := true
@@ -53,6 +63,13 @@ var _phase := 0.0
 var _idle_t := 0.0
 var _move := 0.0
 var _runk := 0.0
+var _sprk := 0.0
+var _slide := 0.0
+var _slide_t := 0.0
+var _react := ""
+var _react_i := 0
+var _react_t := 99.0
+var _react_w := 0.0
 var _dirw := [1.0, 0.0, 0.0, 0.0]
 var _air := 0.0
 var _was_air := false
@@ -115,6 +132,14 @@ static func _prepare(geo: Dictionary) -> void:
 			roots.append(Basis(kq) * clip.root[f] * scale)
 		_loc[n] = loc
 		_root[n] = roots
+
+
+## 원래 동작의 이동 빠르기 (믹사모 크기 m/s). UAL 동작은 담아 둔 한 바퀴 거리로 구한다
+static func _native(n: String) -> float:
+	if NATIVE_SPEED.has(n):
+		return NATIVE_SPEED[n]
+	var c: MocapClip = _clips.get(n)
+	return c.stride.length() * SRC_HIPS / c.length() if c and c.length() > 0.0 else 1.0
 
 
 static func clip_length(n: String) -> float:
@@ -192,7 +217,8 @@ func _overlay(n: String, t: float, w: float, bones: Array) -> void:
 # ---------------- 아래 몸 ----------------
 
 ## 매 프레임. local_vel: 몸 기준 이동 속도 (x 오른쪽, z 뒤쪽). landed: 이번에 착지했으면 세기(0~1)
-func update(delta: float, local_vel: Vector3, airborne: bool, vy: float, landed: float) -> void:
+## low: 미끄러지기 (0~1, BodyRig.low)
+func update(delta: float, local_vel: Vector3, airborne: bool, vy: float, landed: float, low: float = 0.0) -> void:
 	var speed := Vector2(local_vel.x, local_vel.z).length()
 	var sk: float = 1.0
 	_move = lerpf(_move, smoothstep(0.15, 1.4, speed), clampf(delta * 10.0, 0, 1))
@@ -204,13 +230,17 @@ func update(delta: float, local_vel: Vector3, airborne: bool, vy: float, landed:
 		for i in 4:
 			_dirw[i] = lerpf(_dirw[i], want[i] / s, clampf(delta * 9.0, 0, 1))
 	_runk = lerpf(_runk, clampf((speed - 2.4) / 2.4, 0.0, 1.0), clampf(delta * 6.0, 0, 1))
+	var has_sprint := _clips.has("sprint")
+	_sprk = lerpf(_sprk, clampf((speed - SPRINT_FROM) / SPRINT_SPAN, 0.0, 1.0) if has_sprint else 0.0, clampf(delta * 6.0, 0, 1))
 	# 걸음 한 바퀴에 나아가는 거리를 섞어, 발이 땅에서 미끄러지지 않을 빠르기로 돌린다
 	var scale := _pivot.y / SRC_HIPS
 	var cyc := 0.0
 	for i in 4:
 		var d: Array = DIRS[i]
-		var lw: float = NATIVE_SPEED[d[0]] * clip_length(d[0])
-		var lr: float = NATIVE_SPEED[d[1]] * clip_length(d[1])
+		var lw: float = _native(d[0]) * clip_length(d[0])
+		var lr: float = _native(d[1]) * clip_length(d[1])
+		if i == 0 and _sprk > 0.001:
+			lr = lerpf(lr, _native("sprint") * clip_length("sprint"), _sprk)
 		cyc += _dirw[i] * lerpf(lw, lr, _runk) * scale
 	if cyc > 0.01:
 		_phase = fposmod(_phase + delta * speed / cyc, 1.0)
@@ -232,6 +262,15 @@ func update(delta: float, local_vel: Vector3, airborne: bool, vy: float, landed:
 					wj = w if j == 0 else 0.0
 				if wj < 0.01:
 					continue
+				if i == 0 and j == 1 and _sprk > 0.001:
+					# 앞으로 빨리 달리면 전력 질주로 바뀐다
+					var cs: MocapClip = _clips["sprint"]
+					var fs := fposmod(_phase + cs.sync, 1.0) * cs.frames
+					_add("sprint", fs, wj * _sprk, LOWER)
+					r += _root_at("sprint", fs) * wj * _sprk
+					wj *= 1.0 - _sprk
+					if wj < 0.01:
+						continue
 				var c: MocapClip = _clips[n]
 				var f := fposmod(_phase + c.sync, 1.0) * c.frames
 				_add(n, f, wj, LOWER)
@@ -279,6 +318,21 @@ func update(delta: float, local_vel: Vector3, airborne: bool, vy: float, landed:
 			var w := env * clampf(_land_pow * 1.2, 0.35, 1.0) * (1.0 - _move * 0.65) * (1.0 - _air)
 			_overlay("land", _land_t, w, LOWER)
 
+	# 미끄러지기: 몸을 땅까지 낮추고 한 다리를 앞으로 뻗는다 (들어가는 동작 → 미끄러지는 자세)
+	if _clips.has("slide"):
+		if low > 0.01:
+			_slide_t += delta
+		else:
+			_slide_t = 0.0
+		_slide = lerpf(_slide, clampf(low, 0.0, 1.0), clampf(delta * 14.0, 0, 1))
+		if _slide > 0.01:
+			var il := clip_length("slide_in")
+			var tin := _slide_t * 1.6 + il * 0.25    # 서서 숙이는 앞부분은 건너뛴다
+			if tin < il:
+				_overlay("slide_in", tin, _slide, LOWER)
+			else:
+				_overlay("slide", _slide_t, _slide, LOWER)
+
 	# 맞기
 	if _hit != "":
 		var h: Array = HITS[_hit]
@@ -291,6 +345,28 @@ func update(delta: float, local_vel: Vector3, airborne: bool, vy: float, landed:
 			var env := smoothstep(0.0, 0.08, _hit_t) * (1.0 - smoothstep(hl * 0.45, hl, _hit_t))
 			_overlay(hn, _hit_t, env * (1.0 - _air) * sk, LOWER)
 
+	# 큰 반응: 넘어졌다 일어나기, 막기가 깨져 휘청 (공중에 떠 있어도 한다)
+	_react_w = 0.0
+	if _react != "":
+		var rc: Array = REACTS[_react]
+		var names: Array = rc[0]
+		var rn: String = names[_react_i]
+		_react_t += delta * float(rc[1][_react_i])
+		var rl := clip_length(rn)
+		if _react_t >= rl and _react_i + 1 < names.size():
+			_react_t -= rl
+			_react_i += 1
+			rn = names[_react_i]
+			rl = clip_length(rn)
+		if _react_t >= rl:
+			_react = ""
+		else:
+			var last := _react_i == names.size() - 1
+			var env := (smoothstep(0.0, 0.06, _react_t) if _react_i == 0 else 1.0) \
+					* (1.0 - smoothstep(rl * 0.7, rl, _react_t) if last else 1.0)
+			_react_w = env
+			_overlay(rn, _react_t, env, LOWER)
+
 	# 허리: 좌우로 돈 만큼 빼서 윗몸은 늘 앞을 본다 (공격 방향이 지금과 같게)
 	var g := pose[0] * pose[1]
 	var twist := Quaternion(0.0, g.y, 0.0, g.w).normalized()
@@ -301,8 +377,33 @@ func update(delta: float, local_vel: Vector3, airborne: bool, vy: float, landed:
 		torso_q = torso_q.slerp(no_tilt.normalized(), 0.6 * _air)
 
 
+## 큰 반응 (REACTS 의 이름: "knockdown", "guard_break"). 동작이 없으면 아무것도 안 한다
+func react(kind: String) -> void:
+	if not REACTS.has(kind):
+		return
+	for n in REACTS[kind][0]:
+		if not _clips.has(n):
+			return
+	_react = kind
+	_react_i = 0
+	_react_t = 0.0
+	_hit = ""
+
+
+## 큰 반응·미끄러지기가 몸을 얼마나 차지하고 있나 (0~1). BodyRig 가 차분한 서 있기를 그만큼 뺀다
+func busy() -> float:
+	return maxf(_react_w, _slide)
+
+
+## 미끄러지기 동작이 있나 (없으면 BodyRig 의 예전 코드 자세)
+func has_slide() -> bool:
+	return _clips.has("slide")
+
+
 ## 맞았을 때 (strength: BodyRig.hit_kick 의 세기)
 func hit(strength: float) -> void:
+	if _react != "":
+		return   # 넘어지는 중에 또 맞아도 넘어지는 동작을 끊지 않는다
 	_hit = "heavy" if strength >= 1.8 else "light"
 	_hit_t = 0.0
 
@@ -373,8 +474,14 @@ func celebrate() -> void:
 	play_full(n, 1.0, "" if n == "victory_idle" else "victory_idle")
 
 
-## 쓰러지기: 앞에서 맞으면 주로 뒤로, 뒤에서 맞으면 앞으로
+## 쓰러지기: 앞에서 맞으면 주로 뒤로(두 가지 중 하나), 뒤에서 맞으면 앞으로
 func die(local_dir: Vector3) -> void:
+	# 난수는 예전처럼 한 번만 뽑는다 (AI 점검의 난수 순서가 바뀌지 않게)
 	var from_front := local_dir.z > -0.2
-	var n := "die_back" if from_front and randf() < 0.65 else "die_fwd"
+	var roll := randf() if from_front else 1.0
+	var n := "die_back" if roll < 0.65 else "die_fwd"
+	_react = ""
+	if roll < 0.25 and _clips.has("die_side"):
+		play_full("die_side", 1.6)   # 무릎이 꺾이며 휘청이다 뒤로 넘어간다
+		return
 	play_full(n, 1.5)

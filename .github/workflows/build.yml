@@ -1,6 +1,6 @@
 # 게임을 자동으로 만든다.
 # - 코드가 올라올 때마다(push, PR) 자동 점검을 돌리고 Windows 실행 파일과 웹 버전을 만들어
-#   "Artifacts" 에 Champion-Windows, Champion-Web 으로 올린다.
+#   "Artifacts" 에 BoundDuelist-Windows, BoundDuelist-Web 으로 올린다.
 # - main 에 합쳐지면
 #   * Releases 의 "최신 빌드(latest)" 에 Windows zip 을 올리고
 #   * 웹 버전을 GitHub Pages 에 올려서 주소만 열면 바로 할 수 있게 한다.
@@ -18,13 +18,13 @@ permissions:
   id-token: write
 
 env:
-  GODOT_VERSION: "4.3"
+  GODOT_VERSION: "4.7.2"
 
 jobs:
   build:
     runs-on: ubuntu-latest
     container:
-      image: barichello/godot-ci:4.3
+      image: barichello/godot-ci:4.7.2
     steps:
       - uses: actions/checkout@v4
 
@@ -69,6 +69,31 @@ jobs:
         run: |
           godot --headless --fixed-fps 60 -s res://tests/vertical_test.gd 2>&1 | grep -vE 'Parameter "m" is null|mesh_get_surface_count' | tee vertical.log
           grep -q "VERTICAL => OK" vertical.log
+
+      - name: 자동 점검 (A 맵 움직이는 장치 - 바람 기둥, 떠다니는 돌판, 하늘 고리)
+        run: |
+          godot --headless --fixed-fps 60 -s res://tests/sky_motion_test.gd 2>&1 | grep -vE 'Parameter "m" is null|mesh_get_surface_count' | tee skymotion.log
+          grep -q "SKY_MOTION => OK" skymotion.log
+
+      - name: 자동 점검 (B 맵 움직이는 장치 - 매달린 짐 기중기, 짐 컨베이어)
+        run: |
+          godot --headless --fixed-fps 60 -s res://tests/harbor_motion_test.gd 2>&1 | grep -vE 'Parameter "m" is null|mesh_get_surface_count' | tee harbormotion.log
+          grep -q "HARBOR_MOTION => OK" harbormotion.log
+
+      - name: 자동 점검 (C 맵 움직이는 장치 - 그네 통나무, 튀어 오르는 버섯)
+        run: |
+          godot --headless --fixed-fps 60 -s res://tests/forest_motion_test.gd 2>&1 | grep -vE 'Parameter "m" is null|mesh_get_surface_count' | tee forestmotion.log
+          grep -q "FOREST_MOTION => OK" forestmotion.log
+
+      - name: 자동 점검 (D 맵 움직이는 장치 - 하늘 등불 발판)
+        run: |
+          godot --headless --fixed-fps 60 -s res://tests/temple_motion_test.gd 2>&1 | grep -vE 'Parameter "m" is null|mesh_get_surface_count' | tee templemotion.log
+          grep -q "TEMPLE_MOTION => OK" templemotion.log
+
+      - name: 자동 점검 (협곡 훈련장 움직이는 장치 - 열기구 발판)
+        run: |
+          godot --headless --fixed-fps 60 -s res://tests/temple_motion_test.gd -- map=p 2>&1 | grep -vE 'Parameter "m" is null|mesh_get_surface_count' | tee balloonmotion.log
+          grep -q "TEMPLE_MOTION => OK" balloonmotion.log
 
       - name: 자동 점검 (달리기, 슬라이딩, 연속기 갈래, 상황별 공격, 상자, 기둥)
         run: |
@@ -140,10 +165,25 @@ jobs:
           godot --headless --fixed-fps 60 -s res://tests/loading_test.gd 2>&1 | grep -vE 'Parameter "m" is null|mesh_get_surface_count' | tee loading.log
           grep -q "LOADING => OK" loading.log
 
+      - name: "자동 점검 (관절 범위·몸과 무기 관통)"
+        run: |
+          godot --headless --fixed-fps 60 -s res://tests/body_limits_test.gd 2>&1 | grep -vE 'Parameter "m" is null|mesh_get_surface_count' | tee limits.log
+          grep -q "LIMITS => OK" limits.log
+
+      - name: "자동 점검 (두 손 무기는 공격 중에도 두 손으로)"
+        run: |
+          godot --headless --fixed-fps 60 -s res://tests/two_hand_grip_test.gd 2>&1 | grep -vE 'Parameter "m" is null|mesh_get_surface_count' | tee twohand.log
+          grep -q "TWOHAND .*=> OK" twohand.log
+
       - name: "자동 점검 (캐릭터 3개 저장)"
         run: |
           godot --headless --fixed-fps 60 -s res://tests/roster_test.gd 2>&1 | grep -vE 'Parameter "m" is null|mesh_get_surface_count' | tee roster.log
           grep -q "ROSTER => OK" roster.log
+
+      - name: "자동 점검 (옷 장식 블렌더 모델: 두 몸에서 뼈 무게)"
+        run: |
+          godot --headless -s res://tests/outfit_hard_test.gd 2>&1 | tee outfithard.log
+          grep -q "OUTFIT_HARD => OK" outfithard.log
 
       - name: "자동 점검 (온라인 대결: 방 코드로 게임 두 개를 이어 한 경기)"
         run: sh tools/net_test.sh
@@ -154,11 +194,21 @@ jobs:
           grep -q "LAGTEST => OK" lag.log
           VIA=enet SIM="lag=200 jitter=50 loss=0.05" sh tools/net_test.sh
 
+      - name: "자동 점검 (빠른 대전: 실력 점수, 찾는 범위 넓히기, 네 명 자리 다툼, 두 게임 한 경기)"
+        run: |
+          godot --headless -s res://tests/rank_test.gd 2>&1 | tee rank.log
+          grep -q "^RANK .*=> OK" rank.log
+          godot --headless -s res://tests/signal_server.gd -- port=9131 seconds=90 > crowd_signal.log 2>&1 &
+          sleep 2
+          godot --headless -s res://tests/quick_crowd_test.gd -- signal=ws://127.0.0.1:9131/peerjs 2>&1 | tee crowd.log
+          grep -q "CROWD paired=4/4" crowd.log
+          VIA=quick sh tools/net_test.sh
+
       - name: Windows 실행 파일 만들기
         run: |
           mkdir -p build/windows
-          godot --headless --export-release "Windows Desktop" build/windows/Champion.exe
-          test -f build/windows/Champion.exe
+          godot --headless --export-release "Windows Desktop" build/windows/BoundDuelist.exe
+          test -f build/windows/BoundDuelist.exe
 
       - name: "만든 사람·사용 허가 글 함께 넣기 (CREDITS.txt)"
         run: |
@@ -177,13 +227,13 @@ jobs:
       - name: 결과물 올리기 (Windows)
         uses: actions/upload-artifact@v4
         with:
-          name: Champion-Windows
+          name: BoundDuelist-Windows
           path: build/windows/
 
       - name: 결과물 올리기 (웹)
         uses: actions/upload-artifact@v4
         with:
-          name: Champion-Web
+          name: BoundDuelist-Web
           path: build/web/
 
       - name: 웹 버전을 Pages 용으로 묶기
@@ -196,7 +246,22 @@ jobs:
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         run: |
           apt-get update -qq && apt-get install -y -qq zip >/dev/null || true
-          cd build/windows && zip -r ../../Champion-Windows.zip .
+          cd build/windows && zip -r ../../BoundDuelist-Windows.zip .
+
+      - name: 예전 이름 zip 지우기 (Champion-Windows.zip 이 남아 헷갈리지 않게)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          api="https://api.github.com/repos/${{ github.repository }}"
+          rel=$(curl -fsS -H "Authorization: Bearer $GH_TOKEN" "$api/releases/tags/latest" || true)
+          id=$(printf '%s' "$rel" | python3 -c 'import json,sys
+          try:
+              d=json.load(sys.stdin)
+              print(next((a["id"] for a in d.get("assets",[]) if a["name"]=="Champion-Windows.zip"),""))
+          except Exception:
+              print("")' 2>/dev/null || true)
+          if [ -n "$id" ]; then curl -fsS -X DELETE -H "Authorization: Bearer $GH_TOKEN" "$api/releases/assets/$id" || true; fi
 
       - name: 최신 빌드로 공개 (Releases)
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
@@ -206,10 +271,10 @@ jobs:
           name: 최신 빌드
           prerelease: true
           make_latest: true
-          files: Champion-Windows.zip
+          files: BoundDuelist-Windows.zip
           body: |
             가장 최근 버전의 Windows 실행 파일입니다.
-            Champion-Windows.zip 을 받아 압축을 풀고 Champion.exe 를 더블클릭하세요.
+            BoundDuelist-Windows.zip 을 받아 압축을 풀고 BoundDuelist.exe 를 더블클릭하세요.
 
   # 웹 버전을 GitHub Pages 에 올린다 (저장소 Settings → Pages → Source 를 "GitHub Actions" 로 한 번 설정해야 함)
   deploy-web:
