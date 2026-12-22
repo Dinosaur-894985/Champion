@@ -40,7 +40,7 @@ var _spectated := false
 var _shots := ""
 var _shot_names := {}
 var _early := false
-var _mode := "duel"             # zone: 점령전 (지킬 시간을 16초로 줄여서)
+var _mode := "duel"             # zone: 점령전 (지킬 시간을 8초로 줄여서)
 var _ups := 0                   # 점령전: 다시 나온 몸 수
 var _fall := false              # 첫 라운드에 일찍 쓰러진다 (우리 편 구경 화면을 보려고)
 
@@ -65,7 +65,7 @@ func _initialize() -> void:
 			"fall": _fall = kv[1] == "1"
 	seed(100 + _n)
 	if _mode == "zone":
-		Conquest.need = 16.0
+		Conquest.need = 8.0
 	Game.record_results = false
 	_build = CharacterBuild.preset(["검객", "탱커", "암살자", "검객"][_n])
 	_build.name = _name()
@@ -317,15 +317,25 @@ func _bot(now: int) -> void:
 				b.hp = 1
 	if _fall and Game.match_round == 1 and now - _round_ms > 12000:
 		p.hp = 1
-	var to := foe.global_position - p.global_position
+	var goal := foe.global_position
+	if _mode == "zone" and now - _round_ms > 8000 and TeamNet.team_of(p.seat) != (0 if Game.match_round == 2 else 1) \
+			and goal.distance_to(p.global_position) > 3.0:
+		goal = Vector3.ZERO   # 이길 팀은 자리로 가서 지킨다 (서로 쫓기만 하면 아무도 못 차지한다)
+	var to := goal - p.global_position
 	to.y = 0
 	var dist := to.length()
+	var face := to
+	if _mode == "zone" and dist > 4.0:
+		# 진영은 멀고 사이에 구조물이 있다: 곧장 걷지 않고 길을 따라간다
+		var path := _game.arena.find_path(p.global_position, goal, false)
+		if path.size() > 2:
+			face = path[1].pos - p.global_position
 	if dist > 0.1:
-		p.rotation.y = atan2(-to.x, -to.z)
+		p.rotation.y = atan2(-face.x, -face.z)
 	if dist < 5.0:
 		_shot("fight%d" % Game.match_round)
 	Input.action_press("move_forward") if dist > 2.0 else Input.action_release("move_forward")
-	if dist < 2.6 and p.sm.state == "free" and _frame % 20 == 0:
+	if foe.global_position.distance_to(p.global_position) < 2.6 and p.sm.state == "free" and _frame % 20 == 0:
 		p.attack_pressed(["side", "high", "mid"][randi() % 3])
 		p.attack_released()
 
@@ -355,7 +365,7 @@ func _finish(left := false) -> bool:
 			_fail.append("nobody came back")
 		if _role == "guest" and _lost == "":
 			_fail.append("host leaving not noticed")
-		if _role == "host" and _humans < 4 and int(_traffic.get("guest>ai", 0)) < 1:
+		if _role == "host" and _mode == "duel" and _humans < 4 and int(_traffic.get("guest>ai", 0)) < 1:
 			_fail.append("guest never hit an AI")
 	print("TEAM %s traffic %s spectated=%s ups=%d lost='%s'" % [_name(), _traffic, _spectated, _ups, _lost])
 	print("ROUNDS %s%s %s" % [_role + str(_n), "(left)" if left else "", " ".join(_rounds)])

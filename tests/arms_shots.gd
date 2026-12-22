@@ -83,13 +83,13 @@ func _process(_d: float) -> bool:
 			if w == "bow":
 				Input.action_press("attack")
 				p.attack_pressed("", 0.0)
-			elif w in ["pistol", "magic", "hammer", "fists"]:
+			elif w in ["pistol", "magic", "hammer", "fists", "shield", "scythe", "fan"]:
 				p.sm.go("free")
 				p._start_attack("slash3" if w == "fists" else "heavy")   # 맨몸: 돌려차기 (발차기 다리)
 			else:
 				_next()
 		158:
-			if w in ["pistol", "magic", "hammer"]:
+			if w in ["pistol", "magic", "hammer", "shield", "scythe", "fan"]:
 				_shot("5_heavy")
 			if w == "fists":
 				_shot("5_kick")
@@ -104,18 +104,22 @@ func _process(_d: float) -> bool:
 			if w == "bow":
 				_shot("4a_drawing")
 		200:
-			if w in ["pistol", "magic", "hammer"]:
+			if w in ["pistol", "magic", "hammer", "shield", "scythe", "fan"]:
 				p.sm.go("free")
 				p.guard_dir = "side"
 				Input.action_press("block")
 				p.sm.go("block")
 		218:
-			if w in ["pistol", "magic", "hammer"]:
+			if w in ["pistol", "magic", "hammer", "shield", "scythe", "fan"]:
 				_shot("6_block")
 				p.set_guard("high")
 		232:
-			if w in ["pistol", "magic", "hammer"]:
+			if w in ["pistol", "magic", "hammer", "shield", "scythe", "fan"]:
 				_shot("7_block_high")
+				p.set_guard("mid")
+		239:
+			if w in ["pistol", "magic", "hammer", "shield", "scythe", "fan"]:
+				_shot("8_block_mid")
 				Input.action_release("block")
 				_next()
 		240:

@@ -241,6 +241,8 @@ func _ready() -> void:
 
 ## pose = [어깨 회전(도), 손목 회전(도), 허리 비틀기, 숙이기, (팔꿈치 굽힘, 라디안)]
 ## hand: 맨몸 격투에서 어느 손으로 하는 동작인가 ("l", "r", "both"). 무기 동작이면 비워 둔다.
+var _shield_mode := "cover"   # 방패 든 왼팔이 지금 할 일 (AnimStyle shield 표의 이름)
+
 func set_pose(pose: Array, speed: float = 12.0, hand: String = "") -> void:
 	_hand = hand
 	_pose_speed = speed
@@ -265,6 +267,13 @@ func set_pose(pose: Array, speed: float = 12.0, hand: String = "") -> void:
 	elif _was_attack and _neutral:
 		_pose_speed = speed * float(_swf.back)   # 기본 자세로 돌아가는 빠르기도 무게에 따라
 	_was_attack = is_attack
+	if weapon == "shield":
+		_shield_mode = "cover"
+		for g in ["block", "block_high", "block_mid"]:
+			if pose == Weapons.body_pose(weapon, g):
+				_shield_mode = g
+		if hand == "l":
+			_shield_mode = "bash" if speed >= 25.0 else "wind"
 	if _neutral and st.has("hold"):
 		p = hold_pose(st.hold)   # 손 위치와 무기 방향으로 정한 자세 (오른팔 IK)
 	elif _neutral and not (st.guard as Array).is_empty():
@@ -784,7 +793,8 @@ func _idle_show(delta: float, speed: float) -> Array:
 
 
 ## 두 손 무기 왼손이 자루 위에서 미끄러질 수 있는 범위 (무기 길이 방향, 오른손 기준). 봉은 오른손 위·아래 어느 쪽이든
-const GRIP_SLIDE := {"greatsword": [-0.14, -0.1], "hammer": [-0.36, -0.12], "spear": [0.26, 0.76], "staff": [0.28, 0.56]}
+const GRIP_SLIDE := {"greatsword": [-0.14, -0.1], "hammer": [-0.36, -0.12], "spear": [0.26, 0.76], "staff": [0.28, 0.56],
+		"scythe": [0.26, 0.6]}
 
 
 ## 왼손 잡을 자리를 자루 위에서 왼어깨에 가장 가까운 곳으로 옮긴다 (사람처럼 손을 미끄러뜨려 고쳐 쥔다).
@@ -867,7 +877,7 @@ func _left_arm(delta: float) -> void:
 	if _air_amt > 0.05 and _neutral and _grip2 == null:
 		target = target.lerp(Vector3(35, 0, -70), _air_amt)   # 공중: 팔을 펼쳐 균형
 	var mirror := Vector3(_shoulder_target.x, -_shoulder_target.y, -_shoulder_target.z)
-	if weapon == "daggers" and not (_neutral and not left.is_empty() and _run_amt < 0.05):
+	if weapon in ["daggers", "fan"] and not (_neutral and not left.is_empty() and _run_amt < 0.05):
 		target = mirror
 		elbow = _elbow_target
 	elif weapon == "fists":
@@ -886,6 +896,13 @@ func _left_arm(delta: float) -> void:
 			_elbow_r_ang = lerpf(_elbow_r_ang, 2.0, k)
 			_arm_r.rotation_degrees = _arm_r_eul
 			_elbow_r.transform.basis = Basis(Vector3.RIGHT, _elbow_r_ang)
+	elif weapon == "shield":
+		var sp := _shield_arm()
+		if not sp.is_empty():
+			target = sp[0]
+			elbow = sp[2]
+			_wrist_l_eul = _wrist_l_eul.lerp(sp[1], k)
+			_wrist_l.transform.basis = Basis.from_euler(_wrist_l_eul * (PI / 180.0))
 	else:
 		# 한 손 무기: 걸을 때 팔을 흔든다
 		target.x -= sin(_walk_phase) * 25.0 * clampf(_dash_amt + 0.5, 0, 1) * (1.0 - _run_amt)
@@ -899,6 +916,21 @@ func _left_arm(delta: float) -> void:
 	_l_elbow = lerpf(_l_elbow, elbow, k)
 	_arm_l.transform.basis = Basis.from_euler(_l_shoulder * (PI / 180.0))
 	_elbow_l.transform.basis = Basis(Vector3.RIGHT, _l_elbow)
+
+
+## 방패 든 왼팔: 막을 때는 앞에 세우고, 돌진·던지기는 당겼다가 앞으로 내민다. 칼을 휘두를 때는 가슴 앞을 가린다.
+## 서 있거나 달릴 때는 lhold 그대로 (빈 배열)
+func _shield_arm() -> Array:
+	var tab: Dictionary = AnimStyle.val(weapon, "shield", {})
+	if _neutral and _run_amt < 0.05 and _air_amt < 0.05:
+		return []
+	return _lhold_pose(tab[_shield_mode if not _neutral else "cover"])
+
+
+## 방패를 던져 손에 없는 동안 손의 방패를 감춘다 (Duelist 가 부른다)
+func set_left_shown(on: bool) -> void:
+	if _holder_l != null and _holder_l.visible != on:
+		_holder_l.visible = on
 
 
 ## 두 손 무기: 왼손이 자루(grip2)를 감아쥔다. 손바닥이 자루에 닿게 손목 자리를 잡고,
@@ -1407,8 +1439,8 @@ func _build() -> void:
 		blade_mat.emission = Color(1.0, 0.5, 0.1)
 		blade_tip = model.tip
 		_grip2 = model.grip2
-		if weapon in ["daggers", "shuriken"]:
-			# 왼손에도 하나
+		if weapon in ["daggers", "shuriken", "fan", "shield"]:
+			# 왼손에도 하나 (방패와 한손검은 방패)
 			var lh := Node3D.new()
 			lh.position = Vector3(0, -0.04, 0) + (FIST_IN * Vector3(-1, 1, 1) if skinned else Vector3.ZERO)
 			lh.rotation_degrees = Vector3(-90, 0, 0)
@@ -1534,7 +1566,7 @@ func _spin_holders() -> void:
 
 ## 둥근 자루: 쥔 손을 자루를 축으로 돌려도 되는 무기
 func _round_grip() -> bool:
-	return weapon in ["spear", "staff", "hammer", "magic", "kusarigama"]
+	return weapon in ["spear", "staff", "hammer", "magic", "kusarigama", "scythe"]
 
 
 ## 팔 하나를 사람 관절 범위 안으로, 그리고 손·아래팔·무기가 몸에 파고들지 않게 (매 프레임, 팔 자세를 다 잡은 뒤)

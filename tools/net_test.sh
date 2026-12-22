@@ -5,6 +5,7 @@
 #   VIA=quick      : 빠른 대전 (등급이 다른 두 사람이 찾는 범위가 넓어져 만나는지, 점수가 걸리는지까지)
 #   VIA=enet       : 바로 연결 (부품 없이도 된다)
 #   SIM="lag=200 jitter=50 loss=0.05" : 손님 쪽에 느린 인터넷 흉내를 켠다 (scripts/net/net_sim.gd, 핑이 lag 만큼 늘어난다)
+#   WEAPON=shield : 둘 다 그 무기를 들고 고유 동작을 돌아가며 쓴다 (방패와 한손검·대낫·쌍부채)
 # 둘 다 "=> OK" 이고 서로 본 점수가 맞아야 통과.
 GODOT=${GODOT:-godot}
 PORT=${PORT:-24690}
@@ -14,6 +15,7 @@ CODEFILE=/tmp/champion_room_code_$$.txt
 rm -f "$CODEFILE"
 FILTER='Parameter "m" is null|mesh_get_surface_count'
 ARGS="via=$VIA port=$PORT signal=ws://127.0.0.1:$SIG/peerjs codefile=$CODEFILE"
+[ -n "$WEAPON" ] && ARGS="$ARGS weapon=$WEAPON"
 if [ "$VIA" != "enet" ]; then
   $GODOT --headless -s res://tests/signal_server.gd -- port=$SIG seconds=170 > net_signal.log 2>&1 &
   SIGPID=$!

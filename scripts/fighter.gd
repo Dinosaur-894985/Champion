@@ -25,6 +25,29 @@ var blocking: bool:
 	get: return sm.state == "block"
 
 
+## 던져서 손에 없는 방패 (Projectile). 손에 돌아오면 스스로 사라진다
+var shield_fly: Projectile
+
+
+func shield_away() -> bool:
+	return is_instance_valid(shield_fly) and not shield_fly.is_queued_for_deletion()
+
+
+## 던진 방패가 손에 돌아왔다 (Projectile 이 부른다)
+func catch_shield() -> void:
+	shield_fly = null
+
+
+## 방패가 있어야 하는 동작인데 방패가 날아가 있나
+func needs_shield(data: Dictionary) -> bool:
+	return shield_away() and (data.get("bash", false) or str(data.get("shot", "")) == "shield")
+
+
+## 막을 때 드는 기력 배율. 방패를 던져 놓은 동안은 칼로만 막아 훨씬 많이 든다
+func block_cost_mult() -> float:
+	return Weapons.stat(weapon, "bare_block_cost" if shield_away() else "block_cost")
+
+
 ## 같은 편인가 (자기 자신도 같은 편. 편이 없으면 아무도 같은 편이 아니다)
 func is_ally(other) -> bool:
 	return team != 0 and other is Fighter and (other as Fighter).team == team

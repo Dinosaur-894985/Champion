@@ -55,7 +55,7 @@ func _run() -> void:
 		await _wait(20)
 		await _shot("1_online")
 	var net := Net.link()
-	net.host_team_enet(g.player.build, g._team_info(), 24811)
+	net.host_team_enet(g.player.build, g._team_info(), 24811 + _map.unicode_at(0))
 	net.room_code = "K7M2P"
 	var t := net.team
 	var b := CharacterBuild.preset("탱커")

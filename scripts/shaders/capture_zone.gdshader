@@ -1,6 +1,6 @@
 shader_type spatial;
 render_mode unshaded, cull_disabled, depth_draw_never, blend_mix, shadows_disabled;
-// 점령 자리 (CaptureZone). wall=false: 바닥 원, wall=true: 둘레 빛 벽 (UV.x 둘레, UV.y 위 0 → 아래 1)
+// 점령 자리 (CaptureZone). wall=false: 바닥 원, wall=true: 둘레 빛 벽 (UV.x 둘레, UV.y 위 0 → 아래 0.5)
 //   tint: 주인 색, tint2: 차지하는 팀 색, fill: 차지하는 정도 (가운데에서 퍼진다), alarm: 다투는 중
 
 uniform vec4 tint : source_color = vec4(1.0, 0.95, 0.8, 1.0);
@@ -29,7 +29,7 @@ void fragment() {
 	float a = 0.0;
 	vec3 col = tint.rgb;
 	if (wall) {
-		float up = 1.0 - UV.y;
+		float up = 1.0 - UV.y * 2.0;   // 원통 옆면은 UV.y 0~0.5
 		float fade = pow(1.0 - up, 2.2);
 		float lines = 0.72 + 0.28 * sin(UV.x * 6.2831853 * 24.0) * sin(up * 9.0 - TIME * 2.2);
 		float foot = 1.0 - smoothstep(0.02, 0.06, up);
@@ -69,6 +69,8 @@ void fragment() {
 		col = mix(col, INK, ink * (1.0 - line));
 		a = max(a, ink * 0.62);
 	}
+	// 다투는 중: 금빛이 번갈아 비친다
+	col = mix(col, vec3(1.0, 0.62, 0.12), alarm * (0.3 + 0.3 * sin(TIME * 6.0)) * step(0.08, dot(col, vec3(1.0))));
 	ALBEDO = col * (1.0 + flash * 0.6);
 	ALPHA = clamp(a, 0.0, 0.92);
 }
