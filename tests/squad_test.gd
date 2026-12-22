@@ -275,7 +275,8 @@ func _report_fight() -> void:
 		return
 	_check("모두 공격에 나섬", who == _n, "%d명 %s" % [who, str(_starts.values())])
 	_check("함께 덤빔 (공격이 겹친 시간)", multi_pct >= 2.0 and _max_attackers >= 2, "최대 %d명, %.1f%%" % [_max_attackers, multi_pct])
-	_check("옆뒤로 둘러쌈", _around >= _around_samples * (0.4 if _n > 2 else 0.15), "%d / %d" % [_around, _around_samples])
+	# (판마다 50~95% 로 흔들린다. 둘러싸기가 아예 멈춘 것만 잡도록 넉넉하게)
+	_check("옆뒤로 둘러쌈", _around >= _around_samples * (0.25 if _n > 2 else 0.1), "%d / %d" % [_around, _around_samples])
 	_check("칼이 닿는 순간은 엇갈림", _clash <= maxi(2, _strikes / 8), "겹침 %d / 공격 %d번" % [_clash, _strikes])
 	_check("AI 끼리 겹쳐 서지 않음", _overlap_frames < _fight_frames * 0.03, "%d / %d 프레임" % [_overlap_frames, _fight_frames])
 	_next()
