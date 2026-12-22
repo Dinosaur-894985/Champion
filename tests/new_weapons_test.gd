@@ -319,5 +319,21 @@ func _ammo_air(p: Player, ai: Duelist) -> void:
 		_check("ammo_pickup", _v.empty_state != "attack" and p.ammo >= 1 and Weapons.falloff_mult("shuriken", 16.0) < 0.5
 				and is_equal_approx(Weapons.falloff_mult("shuriken", 5.0), 1.0),
 				"empty_state=%s ammo_after_pickup=%d" % [_v.empty_state, p.ammo])
+		# 3m 떨어진 것도 끌려온다
+		p.ammo = 0
+		_v.star = Projectile.launch(p.get_parent(), p.global_position + Vector3(0, 1.5, 3.0), Vector3.DOWN, 10.0,
+				{"damage": 1, "ammo": true}, p)
+	if _f == 170:
+		_check("star_magnet", p.ammo == 1 and not is_instance_valid(_v.star), "ammo=%d" % p.ammo)
+		# 멀리 떨어진 것은 떠서 빛나고, 가득 차면 표시가 꺼진다
+		p.ammo = 0
+		_v.star = Projectile.launch(p.get_parent(), p.global_position + Vector3(0, 1.5, 6.0), Vector3.DOWN, 10.0,
+				{"damage": 1, "ammo": true}, p)
+	if _f == 225:
+		var st: Projectile = _v.star
+		_v.lit = st._beacon.visible and st.global_position.y > 0.3
+		p.ammo = p.ammo_max
+	if _f == 228:
+		_check("star_beacon", _v.lit and not (_v.star as Projectile)._beacon.visible, "lit=%s" % _v.lit)
 		_next()
 
