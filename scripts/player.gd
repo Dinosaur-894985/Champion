@@ -1813,7 +1813,7 @@ func _grab_result(result: String, target: Node3D) -> void:
 ## 상대가 나를 잡았을 때. 결과: "thrown" 던져짐, "beaten" 내 공격이 잡기를 끊음, "clash" 맞잡기,
 ## "dodged" 피함, "blocked" (철벽)
 func take_grab(info: Dictionary, attacker: Node3D) -> String:
-	if is_ally(attacker):
+	if passes(attacker):
 		return "none"
 	var r := _take_grab(info, attacker)
 	attack_received.emit("grabbed" if r == "thrown" else "grab_" + r)
@@ -1974,7 +1974,7 @@ func hit_by(info: Dictionary, attacker: Node3D) -> String:
 ## 상대의 공격이 나에게 닿았을 때 불린다.
 ## info: {"damage", "react", "guard"} — 결과: "hit", "blocked", "parried", "dodged", "guard_broken"
 func receive_attack(info: Dictionary, attacker: Node3D) -> String:
-	if is_ally(attacker):
+	if passes(attacker):
 		return "none"   # 우리 편 공격은 그냥 지나간다
 	if sm.state == "hang" and not dead:
 		var hung := _hit_while_hanging(info, attacker)
@@ -2132,9 +2132,42 @@ func _die() -> void:
 	_kill_weapon_tween()
 	died.emit()
 	var tw := create_tween().set_parallel(true)
+	_die_tween = tw
 	tw.tween_property(head, "position:y", 0.35, 0.8).set_trans(Tween.TRANS_BOUNCE).set_ease(Tween.EASE_OUT)
 	tw.tween_property(head, "rotation:z", deg_to_rad(28), 0.8)
 	tw.tween_property(_weapon_root, "position:y", -1.2, 0.5)
+
+
+var _die_tween: Tween
+
+
+## 점령전: 쓰러졌다가 at 에서 다시 나온다 (체력·기력·던질 것은 가득, 필살기 게이지는 그대로)
+func revive(at: Vector3, yaw: float) -> void:
+	if _die_tween:
+		_die_tween.kill()
+	dead = false
+	collision_layer = 1
+	global_position = at
+	velocity = Vector3.ZERO
+	rotation.y = yaw
+	head.rotation = Vector3.ZERO
+	head.position.y = 1.62
+	_head_y = 1.62
+	_flying = false
+	_thrown_t = 0.0
+	_pull_t = 0.0
+	_ult_cleanup()
+	sm.go("free")
+	skills.refresh()
+	vkit.reset_fall()
+	vkit.power_left = 0.0
+	_pose_to(Weapons.fp_pose(weapon, "rest"), 0.2)
+	hp = max_hp
+	hp_changed.emit(hp, max_hp)
+	stamina = max_stamina
+	stamina_changed.emit(stamina, max_stamina)
+	ammo = ammo_max
+	ammo_changed.emit(ammo, ammo_max)
 
 
 func _slow_motion(ts: float, real_seconds: float) -> void:

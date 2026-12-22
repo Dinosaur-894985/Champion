@@ -4,6 +4,8 @@ extends SceneTree
 
 var _dir := "/tmp/team_shots"
 var _only := ""
+var _mode := "duel"         # zone: 점령전 화면 (자리, 다투기, 쓰러졌을 때)
+var _map := "b"
 
 
 func _initialize() -> void:
@@ -12,6 +14,10 @@ func _initialize() -> void:
 			_dir = a.substr(6)
 		elif a.begins_with("only="):
 			_only = a.substr(5)     # lobby: 대기방까지만
+		elif a.begins_with("mode="):
+			_mode = a.substr(5)
+		elif a.begins_with("map="):
+			_map = a.substr(4)
 	DirAccess.make_dir_recursive_absolute(_dir)
 	seed(5)
 	Game.record_results = false
@@ -70,7 +76,7 @@ func _run() -> void:
 	t.my_seat = 0
 	t.seats[2] = {}
 	t.seats[3] = {}
-	t.start_match({"map": "b", "wins": 1, "mix": 7, "diff": "easy"})
+	t.start_match({"map": _map, "wins": 1, "mix": 7, "diff": "easy", "mode": _mode})
 	while current_scene == g:
 		await process_frame
 	g = await _scene()
@@ -86,6 +92,10 @@ func _run() -> void:
 		await process_frame
 	await _wait(12)
 	await _shot("5_fight_start")
+	if _mode == "zone":
+		await _zone_shots(g)
+		quit()
+		return
 	g.hud._match_fx.clear()   # 그림이 느린 컴퓨터에서는 "싸워라!"가 오래 남는다 (실제 시간으로 사라지는 글자)
 	for k in 3:
 		await _wait(28)
@@ -115,3 +125,37 @@ func _run() -> void:
 func _face(g: Game) -> void:
 	var to: Vector3 = g.player.opponent.global_position - g.player.global_position
 	g.player.rotation.y = atan2(-to.x, -to.z)
+
+
+## 점령전: 자리 밖에서 본 모습, 우리가 차지한 자리, 다투는 자리, 쓰러져 기다리는 화면
+func _zone_shots(g: Game) -> void:
+	g.hud._match_fx.clear()
+	var z := g.team_match.conquest
+	var home: Vector3 = Conquest.camp(g.arena, 0)[0]
+	var side := home.normalized().rotated(Vector3.UP, 0.75)   # 진영 앞 구조물에 가리지 않는 쪽
+	g.player.global_position = side * (z.radius + 3.5) + Vector3.UP * 0.2
+	g.player.rotation.y = atan2(side.x, side.z)
+	g.mate.global_position = Vector3(1.5, 0.2, 0.5)
+	await _wait(3)
+	await _shot("6_zone_outside")
+	z.holder = 0
+	z._changed()
+	z.score = [21.0, 9.0]
+	await _wait(14)
+	g.player.global_position = side * (z.radius + 3.5) + Vector3.UP * 0.2
+	g.player.rotation.y = atan2(side.x, side.z)
+	await _shot("7_zone_ours")
+	g.player.global_position = side * (z.radius - 0.8) + Vector3.UP * 0.2
+	g.duelists[0].global_position = Vector3(0.6, 0.2, 0.0)
+	z.score = [37.0, 28.0]
+	await _wait(8)
+	g.player.rotation.y = atan2(side.x, side.z)
+	g.hud._match_fx.clear()
+	await _shot("8_zone_contested")
+	g.player.receive_attack({"move": "charge", "damage": 999, "react": "stagger", "guard": "unblockable", "dir": "side"}, g.duelist)
+	await _wait(60)
+	await _shot("9_zone_down")
+	while g.player.dead:
+		await _wait(5)
+	await _wait(8)
+	await _shot("10_zone_back")

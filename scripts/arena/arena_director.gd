@@ -21,6 +21,7 @@ var arena: Arena
 var fighters: Array = []
 var running := false
 var items := true              # 아이템을 내놓는가 (온라인 대결에서는 아직 끈다)
+var collapse := true           # 바닥이 무너지는가 (점령전에서는 끈다)
 var time := 0.0
 var pickups: Array[ArenaPickup] = []
 var collapsed := 0             # 무너진 단계 수
@@ -38,6 +39,8 @@ func _physics_process(delta: float) -> void:
 	if not running:
 		return
 	time += delta
+	if not collapse:
+		return
 	# 바닥 무너짐
 	if _warned < STAGES.size() and time >= STAGES[_warned][0] - WARN_TIME:
 		var ring: int = STAGES[_warned][1]

@@ -305,7 +305,7 @@ func _physics_process(delta: float) -> void:
 	_face = Vector3.ZERO
 	_turn_speed = TURN_SPEED
 
-	if active and not dead and target and not target.dead:
+	if active and not dead and target and (not target.dead or _duty() != ""):
 		# 상대가 분신을 남기고 숨었으면 분신을 진짜로 알고 덤빈다
 		var tpos := _decoy_pos() if _fooled() else target.global_position
 		var to_t := tpos - global_position
@@ -474,6 +474,8 @@ func _think() -> void:
 		return
 	if spar and not _spar_engaged():
 		_spar_think()
+		return
+	if _think_zone():
 		return
 	if _fooled():
 		# 분신을 진짜로 안다: 다가가서 벤다
@@ -904,6 +906,9 @@ func _neutral_update(delta: float) -> void:
 		_move = _nav_move(delta)
 		return
 	_path.clear()
+	if _duty() == "guard":
+		_move = _edge_guard(_guard_move())
+		return
 	if tutor and state == "idle":
 		# 튜토리얼 상대: 제자리에서 거리만 맞춘다 (빙빙 돌지 않는다)
 		_move = _dir * clampf((_dist - 2.2) * 1.5, -1.5, 1.5)
@@ -1678,7 +1683,7 @@ func _throw_dir() -> Vector3:
 
 ## 상대가 나를 잡았을 때. 결과: "thrown", "beaten", "clash", "dodged", "blocked"
 func take_grab(info: Dictionary, attacker: Node3D) -> String:
-	if is_ally(attacker):
+	if passes(attacker):
 		return "none"
 	last_hit_by = attacker
 	var r := _take_grab(info, attacker)
@@ -1746,7 +1751,7 @@ func hit_by(info: Dictionary, attacker: Node3D) -> String:
 ## 플레이어의 칼에 닿았을 때 불린다. info: {"damage", "react", "guard"}
 ## 결과: "hit", "blocked", "parried", "dodged"
 func take_hit(info: Dictionary, dir: Vector3, _attacker: Node3D = null) -> String:
-	if is_ally(_attacker):
+	if passes(_attacker):
 		return "none"   # 우리 편 공격은 그냥 지나간다
 	last_hit_by = _attacker
 	var r := ""
@@ -1916,6 +1921,37 @@ func _die(dir: Vector3) -> void:
 	collision_layer = 0
 	died.emit()
 	rig.fall(global_transform.basis.inverse() * dir)
+
+
+## 점령전: 쓰러졌다가 at 에서 다시 나온다 (체력·기력·던질 것은 가득, 필살기 게이지는 그대로)
+func revive(at: Vector3, yaw: float) -> void:
+	dead = false
+	collision_layer = 2
+	global_position = at
+	velocity = Vector3.ZERO
+	rotation.y = yaw
+	_push = Vector3.ZERO
+	_flying = false
+	_thrown_t = 0.0
+	_pull_t = 0.0
+	_combo_left = 0
+	_grab_wait = 0.0
+	_hold_fire = 0.0
+	_path.clear()
+	_repath_t = 0.0
+	rig.rise()
+	sm.go("idle")
+	_back_to_neutral()
+	skills.refresh()
+	vkit.reset_fall()
+	vkit.power_left = 0.0
+	hp = max_hp
+	hp_changed.emit(hp, max_hp)
+	stamina = max_stamina
+	stamina_changed.emit(stamina, max_stamina)
+	ammo = ammo_max
+	ammo_changed.emit(ammo, ammo_max)
+	active = true
 
 
 func _spawn_number(damage: int, heavy: bool) -> void:
@@ -2698,13 +2734,49 @@ func _seeking() -> bool:
 func _nav_goal() -> Vector3:
 	if arena and arena.is_doomed(global_position):
 		return arena.safe_spawn(self)
+	if _duty() == "go":
+		return team_brain.zone.guard_point(self)
 	if _seeking():
 		return _seek.global_position
 	return target.global_position
 
 
 func _needs_nav() -> bool:
+	var duty := _duty()
+	if duty != "":
+		return duty == "go"
 	return not _direct or _seeking() or (arena != null and arena.is_doomed(global_position))
+
+
+# --- 점령전 (scripts/net/conquest.gd) ---
+
+## 점령 자리에 대해 지금 할 일: "" 없음(싸운다), "go" 자리로 간다, "guard" 자리에서 기다린다
+func _duty() -> String:
+	return team_brain.zone.duty(self) if team_brain != null and team_brain.zone != null else ""
+
+
+## 자리로 가거나 지키는 중이면 true. 지키는 동안에도 던지는 무기는 멀리 있는 상대를 쏜다
+func _think_zone() -> bool:
+	var duty := _duty()
+	if duty == "":
+		return false
+	sm.go("approach" if duty == "go" else "circle")
+	_think_t = 0.2
+	if duty == "guard" and not target.dead and Weapons.get_weapon(weapon).ai.has("throw") and (ammo > 0 or ammo_max <= 0) \
+			and stamina > 30.0 and _dist > 3.2 and _dist < 24.0 and randf() < 0.3 and _clear_line_to_target():
+		_combo_left = 0
+		_start_attack("heavy")
+	return true
+
+
+## 지키는 자리로 돌아가고, 다 왔으면 좌우로 조금씩 움직인다
+func _guard_move() -> Vector3:
+	var to: Vector3 = team_brain.zone.guard_point(self) - global_position
+	to.y = 0
+	var mv := Vector3(-_dir.z, 0, _dir.x) * _strafe_dir * STRAFE_SPEED * 0.4
+	if to.length() > 0.9:
+		mv = to.normalized() * _speed() * 0.8
+	return mv + team_brain.separation(self)
 
 
 ## 상대 뒤쪽이 낭떠러지거나 높은 곳 끝인가

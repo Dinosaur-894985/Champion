@@ -296,3 +296,14 @@ func rewind_point() -> Dictionary:
 
 func clear_history() -> void:
 	_hist.clear()
+
+
+## 다시 나왔다 (점령전): 걸려 있던 효과와 되감기 기록을 지운다. 쿨타임은 그대로
+func refresh() -> void:
+	reset_toggles()
+	clear_history()
+	_haste_t = 0.0
+	marked_t = 0.0
+	slow_t = 0.0
+	slow_amt = 0.0
+	slow_kind = ""

@@ -27,7 +27,7 @@ signal match_found                  # 빠른 대전: 상대를 찾았다 (잠시
 
 signal team_changed                 # 2대2 대기방: 사람·자리·설정이 바뀌었다
 
-const PROTO := 3                    # 서로 다른 버전끼리는 이어지지 않게 (2: 위치에 보낸 시각을 붙인다, 3: 2대2 방)
+const PROTO := 5                    # 서로 다른 버전끼리는 이어지지 않게 (2: 위치에 보낸 시각을 붙인다, 3: 2대2 방, 5: 점령전)
 const DEFAULT_PORT := 24680
 const PING_EVERY := 1.0
 

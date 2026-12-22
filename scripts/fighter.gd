@@ -19,6 +19,7 @@ var skills: SkillKit
 ## 막기 방향 (AttackDir). 공격과 방향이 같아야 완벽히 막힌다.
 var guard_dir := AttackDir.SIDE
 var sm := StateMachine.new()    # 행동 상태
+var safe_t := 0.0                # 점령전: 다시 나온 직후 다치지 않는 남은 시간 (scripts/net/conquest.gd)
 var decoy: Decoy                # 내가 남긴 분신 (AI 가 노린다)
 var blocking: bool:
 	get: return sm.state == "block"
@@ -27,6 +28,11 @@ var blocking: bool:
 ## 같은 편인가 (자기 자신도 같은 편. 편이 없으면 아무도 같은 편이 아니다)
 func is_ally(other) -> bool:
 	return team != 0 and other is Fighter and (other as Fighter).team == team
+
+
+## 이 공격은 그냥 지나간다: 우리 편이 했거나, 다시 나온 직후다
+func passes(attacker) -> bool:
+	return is_ally(attacker) or safe_t > 0.0
 
 
 ## 공격이 이 몸에 닿았다. 결과: "hit", "blocked", "parried", "dodged", ... "pending"(온라인: 곧 알려 준다)

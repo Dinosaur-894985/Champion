@@ -11,7 +11,10 @@ const SHARED := 4.0            # 우리 편이 이미 맡은 상대는 이만큼
 
 const SEPARATION := 1.7        # 우리 편과 이보다 가까우면 비켜 선다
 
+const ZONE_PULL := 5.0         # 점령전: 자리에 들어와 있는 상대는 이만큼 가깝게 친다
+
 var all: Array = []            # 네 명 모두
+var zone: Conquest             # 점령전이면 규칙 (AI 가 자리로 가고 지킨다)
 var members: Array = []        # 이 컴퓨터가 움직이는 AI
 var _pick_t := 0.0
 
@@ -44,6 +47,8 @@ func pick_targets() -> void:
 			var s: float = d.global_position.distance_to(b.global_position)
 			if b == d.target:
 				s -= KEEP
+			if zone and zone.contains(b.global_position):
+				s -= ZONE_PULL
 			if _taken(d, b):
 				s += SHARED
 			if s < best_s:
