@@ -120,6 +120,11 @@ jobs:
           godot --headless --fixed-fps 60 -s res://tests/chain_bow_test.gd 2>&1 | grep -vE 'Parameter "m" is null|mesh_get_surface_count' | tee chainbow.log
           grep -q "CHAINBOW => OK" chainbow.log
 
+      - name: "자동 점검 (방패와 한손검, 대낫, 쌍부채)"
+        run: |
+          godot --headless --fixed-fps 60 -s res://tests/shield_scythe_fan_test.gd 2>&1 | grep -vE 'Parameter "m" is null|mesh_get_surface_count' | tee ssf.log
+          grep -q "SHIELDSCYTHEFAN => OK" ssf.log
+
       - name: "자동 점검 (무기별 필살기)"
         run: |
           godot --headless --fixed-fps 60 -s res://tests/ult_test.gd 2>&1 | grep -vE 'Parameter "m" is null|mesh_get_surface_count' | tee ult.log
@@ -187,6 +192,12 @@ jobs:
 
       - name: "자동 점검 (온라인 대결: 방 코드로 게임 두 개를 이어 한 경기)"
         run: sh tools/net_test.sh
+
+      - name: "자동 점검 (온라인 대결: 방패 던지기와 새 필살기)"
+        run: |
+          for W in shield scythe fan; do
+            VIA=enet WEAPON=$W sh tools/net_test.sh
+          done
 
       - name: "자동 점검 (2대2 방: 방 코드로 셋 + AI, 도중에 나가기 / 넷)"
         run: |
