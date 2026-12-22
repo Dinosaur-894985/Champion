@@ -37,6 +37,7 @@ var _skill_used := false
 var _seen_mark := false   # 손님: 방장이 붙인 표식이 내 캐릭터에 걸렸다
 var _seen_slow := false   # 방장: 손님이 쓴 시간 감속에 내 캐릭터가 느려졌다
 var _rw_used := false
+var _map := "b"
 var _seen_rewind := false # 방장: 손님 몸이 되감기는 모습(시계 문양, 잔상)이 내 화면에 보였다
 
 
@@ -54,6 +55,8 @@ func _initialize() -> void:
 			NetRoom.server_url = a.substr(7)
 		elif a.begins_with("codefile="):
 			_codefile = a.substr(9)
+		elif a.begins_with("map="):
+			_map = a.substr(4)
 	seed(7 if _role == "host" else 11)
 	Game.record_results = false
 	Game.rounds_override = 2    # 2선승: 라운드가 넘어가는지까지 본다
@@ -79,7 +82,7 @@ func _initialize() -> void:
 		# 빠른 대전: 둘 다 찾기만 누른다. 방장 쪽은 실버(1000), 손님 쪽은 골드(1150) — 등급이 달라
 		# 처음엔 못 만나다가 찾는 범위가 넓어지면(NetRoom.WIDEN_NEAR) 만난다. 낮은 등급 쪽이 방장이 된다.
 		net.status_changed.connect(func(t: String): print("NET %s status: %s (%.1fs)" % [_role, t, net.search_time()]))
-		net.quick_match(b, {"map": "b", "wins": 2}, 1000 if _role == "host" else 1150)
+		net.quick_match(b, {"map": _map, "wins": 2}, 1000 if _role == "host" else 1150)
 	elif _via == "room":
 		# 방 코드: 방장은 방을 열고 코드를 파일에 적는다. 손님은 그 파일을 기다렸다가 코드로 들어간다.
 		if _role == "host":
@@ -88,12 +91,12 @@ func _initialize() -> void:
 				if t == "친구를 기다리는 중":
 					var f := FileAccess.open(_codefile, FileAccess.WRITE)
 					f.store_string(net.room_code))
-			net.host_room(b, {"map": "b", "wins": 2})
+			net.host_room(b, {"map": _map, "wins": 2})
 		else:
 			net.status_changed.connect(func(t: String): print("NET guest status: %s" % t))
 		_my_build = b
 	elif _role == "host":
-		err = net.host_enet(b, {"map": "b", "wins": 2}, _port)
+		err = net.host_enet(b, {"map": _map, "wins": 2}, _port)
 	else:
 		err = net.join_enet(b, "127.0.0.1", _port)
 	if err != OK:
@@ -239,8 +242,8 @@ func _finish() -> void:
 		_fail.append("quick match result has no rank change")
 	elif _via == "quick" and _game:
 		print("NET %s rank %s" % [_role, _game.hud.result.rank])
-	if _layout_seen != "b":
-		_fail.append("layout %s, expected b (host setting)" % _layout_seen)
+	if _layout_seen != _map:
+		_fail.append("layout %s, expected %s (host setting)" % [_layout_seen, _map])
 	if not _weapon_ok:
 		_fail.append("remote build not received")
 	if _puppet_moved < 2.0:
