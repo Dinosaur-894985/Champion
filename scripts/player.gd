@@ -1368,6 +1368,12 @@ func _combo_move(prev: String) -> String:
 	return MoveSet.combo_start(_aim_dir, _aim_side)
 
 
+## 창을 벗어나면 버튼을 뗀 신호가 오지 않는다: 누르고 있던 공격을 잊는다
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT:
+		_press_t = -1.0
+
+
 func attack_released() -> void:
 	_press_t = -1.0
 	if sm.state == "charge":
