@@ -633,7 +633,7 @@ func _ready() -> void:
 	_root.add_child(_fps)
 	_net_label = Label.new()
 	_net_label.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
-	_net_label.position = Vector2(24, -52)
+	_net_label.position = Vector2(44, -30)   # 기력 막대 바로 아래 (겹치지 않게)
 	_net_label.add_theme_font_size_override("font_size", 15)
 	_net_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.8))
 	_net_label.add_theme_constant_override("outline_size", 4)
@@ -1872,7 +1872,8 @@ func set_enemy(b: CharacterBuild, nick := "") -> void:
 		sk.append(CharacterBuild.SKILLS[s].name)
 	# AI: 난이도 · 무기 · 스킬,  친구: 캐릭터 이름 · 무기 · 스킬
 	var head: String = b.name if nick != "" else Duelist.DIFFICULTY_NAMES.get(Game.ai_difficulty(), "")
-	_enemy_name.text = head + "   ·   " + Weapons.display_name(b.weapon) + ("   ·   " + ", ".join(sk) if not sk.is_empty() else "")
+	var weapon_name := Weapons.display_name(b.weapon)
+	_enemy_name.text = ("" if head == weapon_name else head + "   ·   ") + weapon_name + ("   ·   " + ", ".join(sk) if not sk.is_empty() else "")
 	_board.foe = _enemy_title
 	_board.queue_redraw()
 	_enemy_bar.set_value_now(b.max_hp(), b.max_hp())
@@ -1937,6 +1938,7 @@ func set_focus(d: Duelist) -> void:
 func set_team(foes: Array, mate: Duelist) -> void:
 	var strip := TeamStrip.new()
 	strip.members = foes
+	_board.me = "우리 팀"
 	strip.mate = mate
 	strip.me = _player
 	_squad_strip = strip
@@ -1953,11 +1955,14 @@ func set_spectating(who: String) -> void:
 	_dir_ind.visible = false
 	for s in _slots:
 		s.modulate.a = 0.25
-	var l := _chip_label("%s 보는 중  ·  우리 편이 이기면 라운드 승리" % who, 18)
+	_ult.visible = false
+	_gauge_label.visible = false
+	var l := _chip_label("", 18)
 	l.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
 	l.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	l.position = Vector2(0, -150)
 	_fight.add_child(l)
+	l.text = "%s 보는 중  ·  우리 편이 이기면 라운드 승리" % who   # 자리를 잡은 뒤에 넣어야 가운데서 양쪽으로 늘어난다
 
 
 ## 조준점 둘레 방향 표시가 따라갈 상대 (여럿이면 지금 공격 차례인 상대)

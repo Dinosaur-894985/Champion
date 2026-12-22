@@ -1,7 +1,7 @@
 class_name TeamBrain
-extends SquadDirector
+extends Node
 ## 2대2 AI 의 판단 (방장 컴퓨터에서만): 누구를 노릴지 정하고, 같은 편끼리 겹치지 않게 한다.
-## 1대2·1대3(SquadDirector)과 달리 공격 차례가 없다: 양쪽 머릿수가 같으니 저마다 마음껏 싸운다.
+## 1대2·1대3(SquadDirector)과 달리 공격을 서로 맞추지 않는다: 양쪽 머릿수가 같으니 저마다 마음껏 싸운다.
 ##  - 가까운 상대를 노리되, 우리 편이 이미 맡은 상대는 조금 멀게 친다 (둘이 한 사람만 몰아치지 않게)
 ##  - 지금 싸우는 상대를 웬만하면 바꾸지 않는다. 휘두르는 도중에는 절대 바꾸지 않는다
 
@@ -9,7 +9,10 @@ const PICK_EVERY := 0.5
 const KEEP := 3.0              # 지금 상대는 이만큼(m) 가깝게 친다
 const SHARED := 4.0            # 우리 편이 이미 맡은 상대는 이만큼 멀게 친다
 
-var all: Array = []
+const SEPARATION := 1.7        # 우리 편과 이보다 가까우면 비켜 선다
+
+var all: Array = []            # 네 명 모두
+var members: Array = []        # 이 컴퓨터가 움직이는 AI
 var _pick_t := 0.0
 
 
@@ -17,12 +20,8 @@ func setup_team(ais: Array, bodies: Array) -> void:
 	all = bodies
 	members = ais
 	for d in ais:
-		(d as Duelist).squad = self
+		(d as Duelist).team_brain = self
 	pick_targets()
-
-
-func may_attack(_d: Duelist) -> bool:
-	return true
 
 
 func _physics_process(delta: float) -> void:

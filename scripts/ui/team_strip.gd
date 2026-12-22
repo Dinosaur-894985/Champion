@@ -30,7 +30,7 @@ func _draw() -> void:
 			_draw_tag(d)
 	var threat := _threat()
 	if threat:
-		_arrow_to(threat)
+		_draw_arrow(threat)
 
 
 static func title_of(d: Duelist) -> String:

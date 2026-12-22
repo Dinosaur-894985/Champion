@@ -41,7 +41,11 @@ func _draw() -> void:
 		if not is_instance_valid(d):
 			continue
 		_draw_card(Rect2(Vector2(x0 + i * (CARD.x + GAP), TOP), CARD), d)
-	_draw_arrow()
+	if squad == null or camera == null or not is_instance_valid(camera):
+		return
+	var h := squad.holder
+	if h != null and is_instance_valid(h) and not h.dead and squad.alive().size() > 1:
+		_draw_arrow(h)
 
 
 func _draw_card(r: Rect2, d: Duelist) -> void:
@@ -71,16 +75,7 @@ func _draw_card(r: Rect2, d: Duelist) -> void:
 
 
 ## 공격 차례인 상대가 화면 밖이면 그쪽 가장자리에 화살표
-func _draw_arrow() -> void:
-	if squad == null or camera == null or not is_instance_valid(camera):
-		return
-	var d := squad.holder
-	if d == null or not is_instance_valid(d) or d.dead or squad.alive().size() <= 1:
-		return
-	_arrow_to(d)
-
-
-func _arrow_to(d: Duelist) -> void:
+func _draw_arrow(d: Duelist) -> void:
 	var p := d.global_position + Vector3.UP * 1.2
 	var vp := size
 	var behind := camera.is_position_behind(p)

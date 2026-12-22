@@ -86,8 +86,9 @@ func _run() -> void:
 		await process_frame
 	await _wait(12)
 	await _shot("5_fight_start")
+	g.hud._match_fx.clear()   # 그림이 느린 컴퓨터에서는 "싸워라!"가 오래 남는다 (실제 시간으로 사라지는 글자)
 	for k in 3:
-		await _wait(35)
+		await _wait(28)
 		_face(g)
 		await _shot("6_fight%d" % k)
 	g.player.receive_attack({"move": "charge", "damage": 999, "react": "stagger", "guard": "unblockable", "dir": "side"}, g.duelist)

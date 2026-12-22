@@ -118,6 +118,7 @@ var _regen_wait := 0.0
 var active := false
 var target: Fighter             # 지금 노리는 상대 (사람, 2대2 에서는 다른 AI 나 온라인 상대일 수도)
 
+var team_brain: TeamBrain       # 2대2 방장 컴퓨터의 AI: 누구를 노릴지 정해 주는 곳
 var last_hit_by: Node3D        # 마지막으로 나를 때린 쪽 (2대2: 누가 준 피해인지 셀 때)
 
 var state: String:
@@ -934,6 +935,8 @@ func _neutral_update(delta: float) -> void:
 		_move = side * _strafe_dir * STRAFE_SPEED * build.speed_mult() * skills.speed_mult() + _dir * keep
 	if squad:
 		_move += squad.separation(self)
+	elif team_brain:
+		_move += team_brain.separation(self)
 	_move = _edge_guard(_move)
 
 

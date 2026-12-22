@@ -533,6 +533,7 @@ func _setup_team() -> void:
 	for seat in TeamNet.SEATS:
 		if bodies[seat] is Duelist:
 			bodies[seat].target = bodies[3 - seat]
+	foes.reverse()   # 카드 왼쪽·오른쪽이 처음 서 있는 자리와 같게
 	duelists = foes
 	duelist = bodies[3 - team.my_seat]
 	player.opponent = duelist
