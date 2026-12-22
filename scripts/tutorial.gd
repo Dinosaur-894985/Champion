@@ -287,6 +287,12 @@ func _heavy_text() -> String:
 		return "{heavy_attack} 로 마력 구슬을 쏴요. 느리지만 상대를 따라가요.\n왼클릭을 길게 누르면 큰 구슬을 모아요. 마력은 저절로 다시 차요."
 	if player.weapon == "kusarigama":
 		return "{heavy_attack} 로 사슬을 던져 멀리 있는 상대를 끌어와요.\n공중에서(또는 위를 보고) {heavy_attack} 를 누르면 높은 곳에 사슬을 걸고 날아가요."
+	if player.weapon == "shield":
+		return "{heavy_attack} 로 방패를 앞세워 밀고 들어가요. 돌진하는 동안 앞에서 오는 보통 공격은 막아 줘요.\n왼클릭을 길게 누르면 방패를 던졌다가 돌려받아요. 허수아비에게 써 보세요."
+	if player.weapon == "scythe":
+		return "{heavy_attack} 로 멀리 있는 상대를 낫날에 걸어 끌어와요.\n뒤로 빠지는 상대를 걸면 더 아파요. 허수아비에게 써 보세요."
+	if player.weapon == "fan":
+		return "{heavy_attack} 로 돌풍을 일으켜 상대를 밀치고, 날아오는 것을 되돌려 보내요.\n공중에서 쓰면 한 번 솟구치고, 점프를 누르고 있으면 천천히 내려와요."
 	if Weapons.move(player.weapon, "heavy").has("projectile"):
 		return "{heavy_attack} 로 수리검을 던져요 (빛나는 떨어진 것에 다가가면 끌려와요).\n점프해서 공중에서도 던질 수 있어요."
 	return "{heavy_attack} 는 느리지만 묵직한 내려찍기예요.\n막고 있는 상대의 막기를 깨뜨려요. 허수아비에게 써 보세요."

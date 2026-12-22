@@ -1,9 +1,9 @@
 extends SceneTree
-## 무기 모델 한 줄 사진 (눈으로 확인용). 맵 빛·하늘 앞에 무기 11종을 나란히 세운다.
+## 무기 모델 한 줄 사진 (눈으로 확인용). 맵 빛·하늘 앞에 무기를 나란히 세운다.
 ## 실행: godot --resolution 1280x720 -s res://tests/weapon_lineup.gd -- shots=폴더 [q=high] [close=1]
 ## close=1 이면 무기마다 가까이 한 장씩 더 찍는다 (weapon_<이름>.png)
 const GAME := preload("res://scenes/main.tscn")
-const LIST := ["sword", "greatsword", "daggers", "spear", "staff", "hammer", "kusarigama", "bow", "pistol", "magic", "shuriken"]
+const LIST := ["sword", "greatsword", "daggers", "spear", "staff", "hammer", "kusarigama", "bow", "pistol", "magic", "shuriken", "shield", "scythe", "fan"]
 var _game: Node
 var _frame := 0
 var _dir := "/tmp"
@@ -74,7 +74,7 @@ func _process(_d: float) -> bool:
 		var h: Node3D = _stand.get_child(_i)
 		for k in _stand.get_child_count():
 			(_stand.get_child(k) as Node3D).visible = k == _i
-		var big: bool = LIST[_i] in ["spear", "staff", "greatsword", "hammer", "magic", "bow"]
+		var big: bool = LIST[_i] in ["spear", "staff", "greatsword", "hammer", "magic", "bow", "scythe"]
 		var aim := h.global_position + Vector3(0, 0.05, 0)
 		_cam.global_position = aim + Vector3(0.35, 0.25, 2.9 if big else 1.3)
 		_cam.look_at(aim)

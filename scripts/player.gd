@@ -432,7 +432,17 @@ func _build_sword() -> void:
 	elif weapon == "staff":
 		# 봉은 가운데를 쥔다: 위쪽 끝이 화면 가운데로, 아래쪽 끝은 화면 밖으로
 		sword.position = Vector3(-0.04, 0.02, 0.0)
-	elif weapon in ["daggers", "shuriken"]:
+	elif weapon == "shield":
+		# 왼손에 방패: 칼과 따로 움직인다 (_shield_hand)
+		_make_left_root()
+		var sh := Node3D.new()
+		_left_pivot.add_child(sh)
+		Weapons.build_model(sh, weapon, true, opts)
+		_left_pivot.transform = _shield_pose("rest")
+		_shield_node = sh
+		if skinned:
+			_fp_arms.set_target("l", sh)
+	elif weapon in ["daggers", "shuriken", "fan"]:
 		# 왼손에도 하나: 오른손 움직임을 거울처럼 따라한다
 		_make_left_root()
 		var lsword := Node3D.new()
@@ -447,16 +457,16 @@ func _build_sword() -> void:
 
 	if skinned and weapon != "bow":
 		_fp_arms.set_target("r", sword)
-		if weapon in ["spear", "greatsword", "hammer"]:
+		if weapon in ["spear", "greatsword", "hammer", "scythe"]:
 			# 창: 1인칭에선 왼손을 덜 앞으로 (너무 멀면 어깨가 화면으로 밀려 나와 잘린 팔 끝이 보인다)
 			# 대검·망치: 왼손이 오른손 바로 아래를 잡아 두 손이 다 화면에 보이게
 			var g2 := Node3D.new()
-			g2.position = Vector3(0, {"spear": 0.3, "greatsword": -0.1, "hammer": -0.2}[weapon], 0)
+			g2.position = Vector3(0, {"spear": 0.3, "greatsword": -0.1, "hammer": -0.2, "scythe": 0.3}[weapon], 0)
 			model.root.add_child(g2)
 			_fp_arms.set_target("l", g2)
 		elif model.grip2 != null:
 			_fp_arms.set_target("l", model.grip2)   # 두 손 무기: 왼손이 자루 아래를 잡는다
-		elif weapon not in ["kusarigama", "daggers", "shuriken"]:
+		elif weapon not in ["kusarigama", "daggers", "shuriken", "shield", "fan"]:
 			_fp_arms.set_target("l", null)
 
 	# 휘두를 때 남는 빛 자취 (검기): 날 끝과 손잡이 쪽 점이 지나간 길 (scripts/combat/swing_trail.gd)
@@ -560,6 +570,9 @@ func _update_hands(delta: float) -> void:
 	# 늦게 따라오는 쪽은 두 손이 같다. 달릴 때 손 흔들기는 두 손이 번갈아 (쌍단검, 맨몸)
 	_left_root.position = Vector3(-wr.x, wr.y, wr.z) + _sway_off + (_pump_off * -1.0 if alt else _pump_off)
 	_left_root.rotation = _weapon_root.rotation
+	if weapon == "shield":
+		_shield_hand(delta)
+		return
 	if weapon != "fists":
 		_left_pivot.transform = mirror
 		return
@@ -597,6 +610,49 @@ func _update_hands(delta: float) -> void:
 		_kick_leg.rotation_degrees = Vector3(lerpf(-35.0, 8.0, e), yaw, 0)
 
 
+var _shield_node: Node3D       # 1인칭 왼손 방패
+## 방패 자리 [회전(도), 위치] (왼손 기준점에서): 쉬기, 막기 셋, 당기기, 내밀기, 빈손
+const SHIELD_FP := {
+	"rest": [Vector3(6, 24, 14), Vector3(-0.1, -0.16, 0.0)],
+	"swing": [Vector3(4, 34, 20), Vector3(-0.16, -0.2, 0.06)],
+	"block": [Vector3(0, 4, 4), Vector3(0.18, -0.02, -0.1)],
+	"block_high": [Vector3(24, 0, 0), Vector3(0.2, 0.14, -0.08)],
+	"block_mid": [Vector3(-10, 0, 0), Vector3(0.2, -0.08, -0.12)],
+	"wind": [Vector3(4, 22, 10), Vector3(0.02, -0.06, 0.12)],
+	"bash": [Vector3(2, -4, 0), Vector3(0.22, 0.0, -0.36)],
+	"empty": [Vector3(-10, 10, 10), Vector3(-0.04, -0.1, -0.04)],
+}
+
+
+func _shield_pose(n: String) -> Transform3D:
+	var p: Array = SHIELD_FP[n]
+	return Transform3D(Basis.from_euler((p[0] as Vector3) * (PI / 180.0)), p[1])
+
+
+## 1인칭 방패: 막을 때 앞으로 들고, 돌진·던지기는 당겼다 내민다. 던져서 없는 동안은 빈손
+func _shield_hand(delta: float) -> void:
+	var away := shield_away()
+	if _shield_node.visible == away:
+		_shield_node.visible = not away
+		if not away:
+			_play("clash_shield", 1.3, -8.0)   # 착: 손에 돌아왔다
+			_feel_push(Vector3(3, 0, 0), Vector3(0, 0, 0.03))
+	var want := "rest"
+	var k := 14.0
+	if sm.state == "block":
+		want = MoveSet.block_pose(guard_dir)
+		k = 26.0
+	elif sm.state == "charge" or (sm.state in ["attack", "special"] and _cur_hand() == "l"):
+		var hitting := _attack_phase == "active" or (sm.state == "special" and _sp_phase == "active")
+		want = "bash" if hitting else "wind"
+		k = 34.0 if hitting else 16.0
+	elif sm.state == "attack":
+		want = "swing"
+	if away:
+		want = "bash" if want == "bash" else "empty"
+	_left_pivot.transform = _left_pivot.transform.interpolate_with(_shield_pose(want), clampf(delta * k, 0.0, 1.0))
+
+
 ## 1인칭 팔: 무기가 다 움직인 뒤 손잡이를 따라간다. 어깨도 무기 흔들림을 조금 따라간다
 func _update_arms(delta: float) -> void:
 	if _fp_arms == null:
@@ -625,7 +681,7 @@ func on_projectile_result(result: String, info: Dictionary, _body: Node3D) -> vo
 				add_gauge(float(info.damage) * Weapons.GAUGE.dealt)
 			_shake = maxf(_shake, 0.15)
 		"blocked", "parried":
-			combat_event.emit("%s이 막혔다" % Weapons.ammo_name(weapon), Color(0.85, 0.85, 0.85))
+			combat_event.emit("방패가 막혔다" if weapon == "shield" else "%s이 막혔다" % Weapons.ammo_name(weapon), Color(0.85, 0.85, 0.85))
 		"reflected":
 			combat_event.emit("반사됐다! 피해!", Color(1.0, 0.55, 0.4))
 		"decoy":
@@ -638,7 +694,9 @@ func _throw_shuriken(count: int, spread_deg: float, speed: float, homing: float,
 	var right := camera.global_transform.basis.x
 	var from := camera.global_position + fwd * 0.45 + right * 0.12 - camera.global_transform.basis.y * 0.08
 	var aim: Node3D = null
-	var shot := str(Weapons.get_weapon(weapon).get("shot", ""))
+	var shot := Weapons.shot(weapon, str(info.get("move", "")))
+	if shot == "shield":
+		from -= right * 0.4
 	# 마력 구슬은 조금 빗겨 쏴도 상대를 잡아 따라간다 (다른 던지기는 16도 안)
 	var cone := 30.0 if shot == "orb" else 16.0
 	var reach := 38.0 if shot == "orb" else 32.0
@@ -666,7 +724,9 @@ func _throw_shuriken(count: int, spread_deg: float, speed: float, homing: float,
 		if count > 1:
 			a = lerpf(-spread_deg * 0.5, spread_deg * 0.5, float(i) / float(count - 1))
 		var dir := fwd.rotated(Vector3.UP, deg_to_rad(-a))
-		Projectile.launch(get_parent(), from, dir, speed, info, self, aim if (count == 1 or absf(a) < 1.0 or homing > 3.0) else null, homing)
+		var flying := Projectile.launch(get_parent(), from, dir, speed, info, self, aim if (count == 1 or absf(a) < 1.0 or homing > 3.0) else null, homing)
+		if shot == "shield":
+			shield_fly = flying
 	if _held_star:
 		_held_star.visible = false
 		get_tree().create_timer(0.16).timeout.connect(func():
@@ -736,8 +796,10 @@ func _physics_process(delta: float) -> void:
 	if not on_floor and not on_wall_move:
 		velocity.y -= _gravity * delta
 		_coyote -= delta
+		_glide(delta)
 	else:
 		_coyote = COYOTE_TIME
+		_gust_hopped = false
 
 	_iframes = maxf(_iframes - delta, 0.0)
 	skills.tick(delta)
@@ -1422,8 +1484,22 @@ func _request_attack(kind: String) -> void:
 				_queued = kind
 
 
+var _gust_hopped := false      # 공중 돌풍으로 이미 한 번 솟았다 (땅에 닿으면 다시 된다)
+
+
+## 쌍부채: 공중에서 점프를 누르고 있으면 부채로 바람을 타고 천천히 내려온다
+func _glide(delta: float) -> void:
+	var limit := float(Weapons.get_weapon(weapon).get("glide", 0.0))
+	if limit > 0.0 and velocity.y < -limit and _can_act() and Input.is_action_pressed("jump") \
+			and sm.is_in(["free", "attack", "block", "charge", "dash"]):
+		velocity.y = move_toward(velocity.y, -limit, 45.0 * delta)
+
+
 func _start_attack(move_name: String) -> void:
 	var data: Dictionary = _mv(move_name)
+	if needs_shield(data):
+		combat_event.emit("방패가 아직 돌아오지 않았다!", Color(1.0, 0.7, 0.4))
+		return
 	if stamina < data.cost * 0.5:
 		return
 	if data.has("projectile") and ammo_max > 0 and ammo <= 0:
@@ -1462,6 +1538,9 @@ func _attack_enter(d: Dictionary) -> void:
 			"push_add": data.get("push_add", 0.0)}
 	if float(data.get("pull", 0.0)) > 0.0:
 		_hit_info.pull = float(data.pull)
+	if float(data.get("push", 0.0)) != 0.0:
+		_hit_info.push = float(data.push)
+		_hit_info.lift = float(data.get("lift", 2.0))
 	if _move == "charge":
 		_hit_info.damage = Weapons.charge_damage(weapon, _charge_level)
 		if not _charge_full:
@@ -1512,12 +1591,20 @@ func _attack_update(delta: float) -> void:
 			if _attack_timer > 0.0:
 				return
 			# 같은 클릭을 아직 누르고 있으면: 조금 더 기다렸다가 차지 베기로 바꾼다
-			if _press_owner == _move and _press_t >= 0.0:
+			if _press_owner == _move and _press_t >= 0.0 and not needs_shield(_mv("charge")):
 				if _press_t >= CHARGE_HOLD:
 					sm.go("charge")
 				return
 			_enter_active(data)
 		"active":
+			if data.has("rush") and _already_hit.is_empty():
+				var rush := -transform.basis.z * float(data.rush)
+				velocity.x = rush.x
+				velocity.z = rush.z
+			if data.get("gust", false):
+				var n := WeaponKit.deflect(self, camera.global_position, -camera.global_transform.basis.z, float(data.reach) + 1.0)
+				if n > 0:
+					combat_event.emit("바람에 되돌려 보냈다!", UltKit.C_TEMPEST)
 			if _move == "grab":
 				_check_grab(data)
 			elif not data.has("projectile"):
@@ -1572,6 +1659,17 @@ func _enter_active(data: Dictionary) -> void:
 		_throw_shuriken(n, float(pr.spread) * float(n) / float(maxi(int(pr.count), 1)), spd, float(pr.get("homing", 0.0)), info)
 	else:
 		_play(_wsnd("swing_heavy" if _move in ["heavy", "charge", "slash3", "plunge"] or str(data.get("limb", "")).begins_with("kick") else "swing"))
+	if data.get("gust", false):
+		var look := -camera.global_transform.basis.z
+		WeaponKit.gust_fx(get_parent(), camera.global_position + look * 0.7 + Vector3.DOWN * 0.25, look, float(data.reach), _move == "charge")
+		var hop := float(Weapons.get_weapon(weapon).get("gust_hop", 0.0))
+		if _move == "heavy" and hop > 0.0 and not is_on_floor() and not _gust_hopped:
+			_gust_hopped = true
+			velocity.y = maxf(velocity.y, hop)
+			SkillFx.ring(get_parent(), global_position + Vector3.UP * 0.05, UltKit.C_TEMPEST, 1.5, 0.35)
+	if data.has("hook_away"):
+		var ahead := -camera.global_transform.basis.z
+		WeaponKit.hook_fx(get_parent(), camera.global_position + Vector3.DOWN * 0.35, ahead, float(data.reach), float(data.active) * 1.4)
 	if data.get("chain", false):
 		_throw_chain(float(data.reach), data.active, float(data.recover) * _atk_mult() * 0.6)
 	var fwd := -transform.basis.z
@@ -1997,6 +2095,16 @@ func _resolve_attack(info: Dictionary, attacker: Node3D) -> String:
 	var ug := _ult_guard(info, attacker)
 	if ug != "":
 		return ug
+	if sm.state == "attack" and _attack_phase in ["windup", "active"] and _iframes <= 0.0 \
+			and WeaponKit.bash_blocks(_mv(_move), info, -global_transform.basis.z, to_attacker):
+		# 방패 돌진: 막으면서 그대로 밀고 들어간다
+		_play("clash_shield")
+		Fx.sparks(get_parent(), global_position + Vector3.UP * 1.2 - global_transform.basis.z * 0.7, to_attacker.normalized(), 20)
+		combat_event.emit("방패로 받아냈다!", Color(1.0, 0.85, 0.5))
+		_shake = maxf(_shake, 0.3)
+		_use_stamina(5.0)
+		add_gauge(Weapons.GAUGE.block)
+		return "blocked"
 	if _iframes > 0.0:
 		combat_event.emit("회피!", Color(0.6, 0.9, 1.0))
 		if _since_dash <= PERFECT_DODGE:
@@ -2031,7 +2139,7 @@ func _resolve_attack(info: Dictionary, attacker: Node3D) -> String:
 		return "blocked"
 	if blocking and in_front and info.guard != "unblockable" and not AttackDir.blocks(guard_dir, info.get("dir", "")):
 		# 막기 방향이 틀렸다: 반만 막는다 (피해 절반, 큰 공격이면 살짝 움찔)
-		_use_stamina(BLOCK_COST.get(info.react, 14.0) * float(info.get("pressure", 1.0)) * Weapons.stat(weapon, "block_cost"))
+		_use_stamina(BLOCK_COST.get(info.react, 14.0) * float(info.get("pressure", 1.0)) * block_cost_mult())
 		if info.guard == "break" or stamina <= 0.0:
 			_use_stamina(0.0)
 			combat_event.emit("가드 깨짐!", Color(1.0, 0.5, 0.3))
@@ -2063,7 +2171,7 @@ func _resolve_attack(info: Dictionary, attacker: Node3D) -> String:
 		if info.guard == "break":
 			stamina = 0.0
 		else:
-			_use_stamina(BLOCK_COST.get(info.react, 14.0) * float(info.get("pressure", 1.0)) * Weapons.stat(weapon, "block_cost"))
+			_use_stamina(BLOCK_COST.get(info.react, 14.0) * float(info.get("pressure", 1.0)) * block_cost_mult())
 			add_gauge(Weapons.GAUGE.block)
 		if stamina <= 0.0:
 			# 기력이 바닥나거나 막기를 깨는 공격이면 막기가 깨진다
@@ -2195,7 +2303,7 @@ func _hit_feel(body: Node3D, hit_dir: Vector3, big: bool) -> void:
 func _check_hits(data: Dictionary) -> void:
 	var fwd := -camera.global_transform.basis.z
 	# 판정 상자 길이 = 닿는 거리 (무기마다 다르다)
-	_hit_box.size = Vector3(1.9, 1.3, float(data.reach) + 0.1)
+	_hit_box.size = Vector3(float(data.get("wide", 1.9)), 1.3, float(data.reach) + 0.1)
 	var center: Vector3 = camera.global_position + fwd * float(data.reach) * 0.5
 	if not is_on_floor() or _move == "sweep":
 		# 공중에서 휘두르면 아래쪽까지, 다리 베기는 낮은 곳까지 닿는다
@@ -2216,6 +2324,8 @@ func _check_hits(data: Dictionary) -> void:
 		var info := _hit_info.duplicate()
 		info.damage = int(round(float(info.damage) * build.damage_mult() * vkit.damage_mult())) + randi_range(-2, 2)
 		info.power = vkit.powered()
+		if WeaponKit.hook_bonus(data, body as Node3D, hit_dir, info):
+			combat_event.emit("물러나는 상대를 낚아챘다!", UltKit.C_REAP)
 		var result = body.take_hit(info, hit_dir, self)
 		if str(result) not in ["blocked", "parried", "dodged", "none", "decoy", "reflected", "pending"]:
 			_hit_feel(body as Node3D, hit_dir, info.react == "stagger")
@@ -2226,6 +2336,9 @@ func _check_hits(data: Dictionary) -> void:
 ## 휘두른 공격이 닿은 결과에 따라 내 쪽 반응 (튕겨 나옴, 게이지, 맞는 순간 멈춤).
 ## 막혀서 휘두르기가 끊기면 true. 온라인 대결에서는 상대 컴퓨터가 보낸 결과로도 부른다 (scripts/net).
 func _hit_result(result: String, info: Dictionary, hit_dir: Vector3, contact: Vector3) -> bool:
+	if result in ["blocked", "parried"] and MoveSet.MOVES.has(str(info.get("move", ""))) and _mv(str(info.move)).get("gust", false):
+		combat_event.emit("막힘", Color(0.85, 0.85, 0.85))
+		return false   # 바람은 막혀도 부채가 튕기지 않는다
 	match result:
 		"blocked":
 			# 상대가 막았다: 칼이 튕겨 나오고 잠깐 굳는다 (부딪히는 소리는 막은 쪽이 낸다)
@@ -2307,6 +2420,8 @@ func _update_trails() -> void:
 		# 무기는 두 손이 함께 움직인다 (쌍단검/수리검은 왼손도 같이 자취를 남긴다)
 		right = swinging and not kicking
 		left = right
+		if weapon == "shield" and hand == "l":
+			right = false   # 방패로 치는 동작: 칼 자취는 남기지 않는다
 	_trail.emitting = right
 	_trail.boost = sp
 	if _trail_l != null:
@@ -2856,7 +2971,7 @@ func _fp_weapon_nodes() -> Array:
 		n = n.get_parent()
 	if n is Node3D:
 		out.append(n)
-	if weapon in ["daggers", "shuriken"] and _left_pivot != null and _left_pivot.get_child_count() > 0:
+	if weapon in ["daggers", "shuriken", "fan", "shield"] and _left_pivot != null and _left_pivot.get_child_count() > 0:
 		out.append(_left_pivot.get_child(0))
 	return out
 
@@ -2891,9 +3006,9 @@ func _screen_tick(delta: float) -> void:
 
 
 ## 1인칭 손동작: 왼손을 앞으로 내밀었다가 돌아온다 (시간 감속, 표식, 반사 방벽, 분신).
-## 왼손이 빈 무기와 두 손 무기만 (왼손에 무기를 든 쌍단검·사슬낫·활·맨몸은 손을 놓을 수 없다)
+## 왼손이 빈 무기와 두 손 무기만 (왼손에 무기를 든 쌍단검·사슬낫·활·맨몸·방패·부채는 손을 놓을 수 없다)
 func _fp_cast(t: float) -> void:
-	if _fp_arms == null or weapon in ["daggers", "shuriken", "kusarigama", "bow", "fists"]:
+	if _fp_arms == null or weapon in ["daggers", "shuriken", "kusarigama", "bow", "fists", "shield", "fan"]:
 		return
 	if _cast_t <= 0.0:
 		_cast_home = _fp_arms._targets.l
@@ -3490,7 +3605,7 @@ func _vertical_attack(kind: String) -> bool:
 	var off_wall := sm.state == "wallrun" or (_since_walljump < float(MoveSet.RUN.wall_slash_time) and sm.state == "free")
 	# 던지는 무기(수리검): Q 는 공중에서도 늘 던진다 (아래에 있는 상대도 노릴 수 있게).
 	# 낙하 찍기는 아래를 보고 왼클릭할 때만 나간다
-	var thrower := _mv("heavy").has("projectile")
+	var thrower: bool = _mv("heavy").has("projectile") or _mv("heavy").get("gust", false)   # 쌍부채의 돌풍도 공중에서 늘 나간다
 	if kind == "heavy" and Weapons.get_weapon(weapon).has("hook") and sm.is_in(["free", "dash", "wallrun", "climb"]):
 		# 사슬낫: 공중에서 Q 는 조준한 곳에 사슬을 걸고 날아간다 (닿는 곳이 없으면 그냥 사슬 끌어오기)
 		if try_chain_hook():
@@ -3939,7 +4054,7 @@ func _special_update(delta: float) -> void:
 					_special_multi()
 				"yank":
 					_yank_update(delta)
-				"vow", "colossus", "dance", "javelin", "spinwall", "orbit", "meteor", "vortex", "snipe", "leap", "gundance":
+				"vow", "colossus", "dance", "javelin", "spinwall", "orbit", "meteor", "vortex", "snipe", "leap", "gundance", "bulwark", "reap", "tempest":
 					_ult_update(delta, fwd)
 				"shadow":
 					# 두 번째 찌르기
@@ -4011,7 +4126,7 @@ func _special_active(fwd: Vector3) -> void:
 			_yank_start()
 		"bolt":
 			_cast_bolt(fwd)
-		"vow", "colossus", "dance", "javelin", "spinwall", "orbit", "meteor", "vortex", "snipe", "leap", "gundance":
+		"vow", "colossus", "dance", "javelin", "spinwall", "orbit", "meteor", "vortex", "snipe", "leap", "gundance", "bulwark", "reap", "tempest":
 			_ult_begin(fwd)
 
 
@@ -4030,7 +4145,8 @@ func _cast_bolt(fwd: Vector3) -> void:
 # ---------------- 무기별 필살기 (2026-12 개편) ----------------
 # vow 맹세의 반격(한손검) · colossus 거인의 칼(대검) · dance 그림자 연무(쌍단검) · javelin 비상 투창(창)
 # spinwall 회전 방벽(봉) · orbit 칼날 궤도(수리검) · meteor 백열 연권(맨몸) · vortex 사슬 소용돌이(사슬낫)
-# snipe 별빛 저격(활) · leap 천둥 낙하(망치) · gundance 총잡이의 춤(권총). 공용 효과는 UltKit.
+# snipe 별빛 저격(활) · leap 천둥 낙하(망치) · gundance 총잡이의 춤(권총)
+# bulwark 성벽 돌격(방패와 한손검) · reap 영혼 수확(대낫) · tempest 폭풍의 눈(쌍부채): WeaponKit. 공용 효과는 UltKit.
 
 const HOLD_ULTS := ["colossus", "snipe"]   # 누르고 있는 동안 모으는 필살기
 
@@ -4042,6 +4158,7 @@ var _ult_drive := false          # 필살기가 몸 움직임을 직접 정한�
 var _ult_orbit: UltKit.Orbit
 var _ult_blade: MeshInstance3D   # 거인의 칼 빛 칼날
 var _ult_disc: MeshInstance3D    # 회전 방벽 원판
+var _ult_wall: Node3D            # 성벽 돌격 빛 방패
 
 
 func _ult_info(dmg: float, extra := {}) -> Dictionary:
@@ -4235,6 +4352,24 @@ func _ult_begin(fwd: Vector3) -> void:
 		"gundance":
 			_ult.i = -1
 			_ult_drive = true
+		"bulwark":
+			_ult.tick = 0.0
+			_ult_drive = true
+			_ult_wall = WeaponKit.make_bulwark(self, 1.2, 0.55)
+			_ult_wall.position = Vector3(0, 1.15, -1.25)
+			camera.fov += 6.0
+		"reap":
+			WeaponKit.reap_fx(get_parent(), global_position, fwd, float(_sp.radius))
+			var pull := _ult_info(float(_sp.sweep_damage), {"guard": "unblockable", "react": "flinch", "push": 0.0, "lift": 0.0, "pull": float(_sp.gather)})
+			for b in UltKit.in_radius(self, global_position, float(_sp.radius), fwd, 0.15, 2.0, true):
+				UltKit.strike(self, b, pull)
+			_roll = deg_to_rad(10.0)
+			_shake = 0.4
+		"tempest":
+			WeaponKit.gust_fx(get_parent(), camera.global_position + fwd * 0.7, fwd, 5.0)
+			var carry := _ult_info(float(_sp.tick_damage), {"guard": "normal", "react": "flinch", "push": float(_sp.speed) * 0.5, "lift": 4.0, "knockdown": false})
+			WeaponKit.tempest(self, fwd, carry, _ult_info(float(_sp.damage)), _sp)
+			_kick.x += deg_to_rad(-3.0)
 
 
 func _ult_update(delta: float, fwd: Vector3) -> void:
@@ -4381,6 +4516,61 @@ func _ult_update(delta: float, fwd: Vector3) -> void:
 			if not _ult.shot and k >= 0.55:
 				_ult.shot = true
 				_gundance_shots()
+		"bulwark":
+			_bulwark_update(delta, fwd)
+		"reap":
+			var gone := float(_sp.active) - _attack_timer
+			var over: Dictionary = _mv("overhead").fp
+			if not _ult.get("raised", false) and gone >= float(_sp.cut_at) - 0.22:
+				_ult.raised = true
+				_kill_weapon_tween()
+				_weapon_tween = create_tween()
+				_tween_pose(_weapon_tween, over.windup, 0.18, Tween.TRANS_CUBIC, Tween.EASE_OUT)
+			if not _ult.get("cut", false) and gone >= float(_sp.cut_at):
+				_ult.cut = true
+				_kill_weapon_tween()
+				_weapon_tween = create_tween()
+				_tween_pose(_weapon_tween, over.strike, 0.1, Tween.TRANS_EXPO, Tween.EASE_OUT)
+				WeaponKit.reap_cut_fx(get_parent(), global_position + fwd * 1.8, fwd)
+				for b in UltKit.in_radius(self, global_position, float(_sp.cut_radius), fwd, 0.0):
+					UltKit.strike(self, b, _ult_info(WeaponKit.reap_damage(_sp, b)))
+				_play(_wsnd("swing_heavy"), 0.85)
+				_play("slam", 1.1, -3.0)
+				_kick.x += deg_to_rad(-6.0)
+				_shake = 0.8
+
+
+## 방패와 한손검: 빛의 방패를 앞세우고 달리며 앞의 상대를 밀고 간다. 벽까지 밀면 더 아프다
+func _bulwark_update(delta: float, fwd: Vector3) -> void:
+	velocity.x = fwd.x * float(_sp.rush_speed)
+	velocity.z = fwd.z * float(_sp.rush_speed)
+	var caught := UltKit.in_band(self, global_position, fwd, 2.2, float(_sp.width) * 0.5)
+	_ult.tick = float(_ult.tick) - delta
+	if float(_ult.tick) <= 0.0 and not caught.is_empty():
+		_ult.tick = float(_sp.tick)
+		var info := _ult_info(float(_sp.tick_damage), {"guard": "unblockable", "react": "flinch", "push": float(_sp.rush_speed) * 1.2, "lift": 0.8, "knockdown": false})
+		for b in caught:
+			UltKit.strike(self, b, info)
+		_play("clash_shield", 0.9, -4.0)
+	var chest := global_position + Vector3.UP * 1.1
+	var wall := not UltKit.wall_hit(self, chest, chest + fwd * (2.6 if not caught.is_empty() else 1.0)).is_empty()
+	if wall:
+		_attack_timer = 0.0
+	if _attack_timer > 0.0:
+		return
+	_ult_drive = false
+	velocity.x *= 0.2
+	velocity.z *= 0.2
+	var slam := wall and not caught.is_empty()
+	var dmg := float(_sp.damage) + (float(_sp.wall_damage) if slam else 0.0)
+	for b in UltKit.in_radius(self, global_position, float(_sp.reach), fwd, 0.2):
+		UltKit.strike(self, b, _ult_info(dmg, {"knockdown": slam}))
+	WeaponKit.bulwark_end_fx(get_parent(), global_position + fwd * 1.6, fwd, slam)
+	_play("slam", 1.0 if slam else 1.2)
+	_shake = 1.0 if slam else 0.6
+	_kick.x += deg_to_rad(-4.0)
+	if slam:
+		combat_event.emit("벽에 밀어붙였다!", UltKit.C_BULWARK)
 
 
 ## 한손검: 받아친 상대 등 뒤로 넘어가 X 자로 벤다
@@ -4540,6 +4730,13 @@ func _ult_guard(info: Dictionary, attacker: Node3D) -> String:
 				return "parried"
 			if _ult.has("counter"):
 				return "dodged"
+		"bulwark":
+			var from_dir := attacker.global_position - global_position
+			from_dir.y = 0
+			if _ult_fwd().dot(from_dir.normalized()) > 0.1:
+				Fx.sparks(get_parent(), global_position + Vector3.UP * 1.2 + _ult_fwd() * 1.2, from_dir.normalized(), 16, UltKit.C_BULWARK)
+				_play("clash_shield", 0.9)
+				return "blocked"
 		"spinwall":
 			var to := attacker.global_position - global_position
 			to.y = 0
@@ -4558,6 +4755,9 @@ func _ult_cleanup() -> void:
 	if is_instance_valid(_ult_blade):
 		_ult_blade.queue_free()
 	_ult_blade = null
+	if is_instance_valid(_ult_wall):
+		_ult_wall.queue_free()
+	_ult_wall = null
 	if is_instance_valid(_ult_disc):
 		_ult_disc.queue_free()
 	_ult_disc = null
@@ -4853,7 +5053,9 @@ func _ammo_tick(delta: float) -> void:
 
 ## 쏠 때 소리: 총알 '탕', 마력 구슬 '슈웅', 그 밖엔 던지는 소리
 func _shot_sound() -> String:
-	match str(Weapons.get_weapon(weapon).get("shot", "")):
+	match Weapons.shot(weapon, _move):
+		"shield":
+			return "swing_shield_heavy"
 		"bullet":
 			return "gun_shot"
 		"orb":

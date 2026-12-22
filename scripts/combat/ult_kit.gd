@@ -28,9 +28,12 @@ const C_GUN := Color(1.0, 0.85, 0.4)
 
 
 const C_BOLT := Color(0.72, 0.6, 1.0)
+const C_BULWARK := Color(1.0, 0.84, 0.5)
+const C_REAP := Color(0.68, 0.32, 1.0)
+const C_TEMPEST := Color(0.45, 1.0, 0.82)
 const ULT_COLORS := {"vow": C_VOW, "colossus": C_GIANT, "dance": C_SHADOW, "javelin": C_SPEAR, "spinwall": C_STAFF,
 		"orbit": C_BLADE, "meteor": C_FIST, "vortex": C_CHAIN, "snipe": C_SNIPE, "leap": C_LEAP, "gundance": C_GUN,
-		"bolt": C_BOLT}
+		"bolt": C_BOLT, "bulwark": C_BULWARK, "reap": C_REAP, "tempest": C_TEMPEST}
 
 
 static func color_of(effect: String) -> Color:

@@ -109,6 +109,28 @@ const FEEL := {
 		"hit": {"shake": 0.35, "kick": -0.8, "fov": -1.5, "rot": 6.0, "pos": 0.03, "fx": "arcane"},
 		"shot": {"kick": -0.4, "yaw": 0.0, "rot": Vector3(-6, 0, 0), "pos": Vector3(0, 0.0, -0.06), "shake": 0.1, "fov": -2.5, "roll": 0.0, "flash": true},
 	},
+	# 방패와 한손검: 짧고 단단하게. 방패로 칠 때는 온몸으로 쿵
+	"shield": {
+		"load": 0.85, "creep": 0.05, "tremble": 0.0, "whip": 3.0,
+		"hang": 0.02, "follow": 0.2, "back": "back", "spring": [22.0, 0.55],
+		"cam": {"lean": 1.4, "roll": 0.9, "pitch": 1.0, "fov": 1.1},
+		"hit": {"shake": 0.45, "kick": -1.2, "fov": -2.0, "rot": 5.0, "pos": 0.035, "fx": "slash"},
+		"shot": {"kick": 1.0, "yaw": 0.6, "rot": Vector3(0, 0, 0), "pos": Vector3(0, 0, 0.02), "shake": 0.12, "fov": 1.5, "roll": -2.0},
+	},
+	# 대낫: 온몸으로 크게 감았다가 넓게 휩쓴다. 끝이 무거워 늦게 따라온다
+	"scythe": {
+		"load": 0.6, "creep": 0.1, "tremble": 0.1, "whip": -5.0,
+		"hang": 0.04, "follow": 0.34, "back": "sine", "spring": [11.0, 0.4],
+		"cam": {"lean": 3.0, "roll": 1.8, "pitch": 1.2, "fov": 1.0},
+		"hit": {"shake": 0.45, "kick": -1.2, "fov": -2.0, "rot": 9.0, "pos": 0.04, "fx": "hook"},
+	},
+	# 부채: 손목으로 살랑 젖혔다가 휙. 춤추듯 부드럽게 돌아온다
+	"fan": {
+		"load": 0.7, "creep": 0.08, "tremble": 0.0, "whip": 9.0,
+		"hang": 0.0, "follow": 0.3, "back": "sine", "spring": [18.0, 0.35],
+		"cam": {"lean": 1.4, "roll": 1.0, "pitch": 0.8, "fov": 0.8},
+		"hit": {"shake": 0.22, "kick": -0.4, "fov": -0.8, "rot": 5.0, "pos": 0.02, "fx": "flurry"},
+	},
 }
 
 ## 3인칭 몸 (상대·결과 화면): 같은 성격을 몸 전체로. 시간·판정은 그대로, 다가가는 빠르기와 모양만 바꾼다
@@ -133,6 +155,9 @@ const BODY := {
 	"bow": {"wind": 1.0, "raise": 0.0, "tremble": 0.0, "snap": 1.0, "over": 0.5, "stomp": 0.6, "settle": 2.5, "back": 1.0},
 	"pistol": {"wind": 1.0, "raise": 0.0, "tremble": 0.0, "snap": 1.2, "over": 0.3, "stomp": 0.5, "settle": 3.5, "back": 1.2},
 	"magic": {"wind": 1.0, "raise": 0.2, "tremble": 0.12, "snap": 0.9, "over": 0.6, "stomp": 0.8, "settle": 1.8, "back": 0.8},
+	"shield": {"wind": 1.1, "raise": 0.1, "tremble": 0.0, "snap": 1.1, "over": 0.7, "stomp": 1.4, "settle": 2.5, "back": 1.0},
+	"scythe": {"wind": 1.0, "raise": 0.3, "tremble": 0.1, "snap": 0.95, "over": 1.0, "stomp": 1.4, "settle": 1.8, "back": 0.8},
+	"fan": {"wind": 1.4, "raise": 0.15, "tremble": 0.0, "snap": 1.4, "over": 1.4, "stomp": 0.6, "settle": 3.0, "back": 1.3},
 }
 
 

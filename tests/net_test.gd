@@ -10,6 +10,9 @@ extends SceneTree
 ##  5) 끊김: 경기가 끝난 뒤 들어온 쪽이 나가면 방장이 알아채고 처음 화면으로 가나
 ##  6) 스킬: 방장이 붙인 표식이 손님 캐릭터에 걸리고, 손님이 쓴 시간 감속이 방장 캐릭터를 느리게 하나
 ##
+##  7) weapon=무기: 둘 다 그 무기를 들고 기본·강공격·길게 누르기·필살기를 돌아가며 쓴다.
+##     상대 화면의 내 몸도 그 동작을 하나, 방패는 던지면 손에서 사라졌다가 돌아오나 (방패와 한손검·대낫·쌍부채 확인용)
+##
 ## 실행: godot --headless -s res://tests/net_test.gd -- role=host port=24690   (그리고 role=guest)
 ## 끝에 "NET host => OK ..." 처럼 한 줄과 RESULT 한 줄 (match_wins) 이 나온다.
 
@@ -38,6 +41,12 @@ var _seen_mark := false   # 손님: 방장이 붙인 표식이 내 캐릭터에 
 var _seen_slow := false   # 방장: 손님이 쓴 시간 감속에 내 캐릭터가 느려졌다
 var _rw_used := false
 var _map := "b"
+var _weapon := ""          # weapon=무기: 새 무기의 고유 동작을 온라인에서 본다
+var _step := 0
+var _hold_t := 0
+var _seen_moves := {}     # 상대 몸이 내 화면에서 한 동작
+var _seen_away := false   # 상대 방패가 날아가 손에 없는 것을 봤다
+var _seen_back := false
 var _seen_rewind := false # 방장: 손님 몸이 되감기는 모습(시계 문양, 잔상)이 내 화면에 보였다
 
 
@@ -57,6 +66,8 @@ func _initialize() -> void:
 			_codefile = a.substr(9)
 		elif a.begins_with("map="):
 			_map = a.substr(4)
+		elif a.begins_with("weapon="):
+			_weapon = a.substr(7)
 	seed(7 if _role == "host" else 11)
 	Game.record_results = false
 	Game.rounds_override = 2    # 2선승: 라운드가 넘어가는지까지 본다
@@ -65,6 +76,8 @@ func _initialize() -> void:
 	b.skills = ["mark", "wall"] if _role == "host" else ["time_slow", "rewind"]
 	if _role == "guest":
 		b.stats.vit = 6   # 스킬 두 개(6점)를 쓰려면 점수를 덜어 낸다 (30점 규칙)
+	if _weapon != "":
+		b.weapon = _weapon
 	Game.test_player_build = b
 	var net := Net.link()
 	net.connected.connect(func():
@@ -73,7 +86,7 @@ func _initialize() -> void:
 			print("NET %s quick role=%s ranked=%s remote_rating=%d" % [_role, net.role, net.ranked, net.remote_rating])
 			if net.role != _role or not net.ranked or net.remote_rating != (1150 if _role == "host" else 1000):
 				_fail.append("quick match roles/ratings wrong")
-		_weapon_ok = net.remote_build.weapon == ("greatsword" if _role == "host" else "sword")
+		_weapon_ok = net.remote_build.weapon == (_weapon if _weapon != "" else ("greatsword" if _role == "host" else "sword"))
 		if _via == "enet":
 			net.begin_match())   # 방 코드로 이어지면 Net 이 알아서 시작한다
 	net.disconnected.connect(func(r: String): _lost_reason = r)
@@ -182,6 +195,15 @@ func _bot() -> void:
 		_shot("r%d_enemy_block" % Game.match_round)
 	if dist < 3.0 and puppet.state == "idle":
 		_shot("r%d_enemy_near" % Game.match_round)
+	if _weapon != "":
+		if puppet.state == "strike":
+			_seen_moves[puppet._attack] = true
+		if puppet.shield_away():
+			_seen_away = true
+		elif _seen_away:
+			_seen_back = true
+	if attacker and _weapon != "" and _weapon_bot(player, dist):
+		return
 	if attacker:
 		Input.action_press("move_forward") if dist > 2.0 else Input.action_release("move_forward")
 		if dist < 2.6 and player.sm.state == "free" and _frame % 20 == 0:
@@ -202,6 +224,30 @@ func _bot() -> void:
 			_blocks_left -= 1
 		Input.action_release("block")
 
+
+
+## weapon= 점검: 공격하는 쪽이 고유 동작을 차례로 쓴다. 지금 이 함수가 조종하는 중이면 true
+func _weapon_bot(player: Player, dist: float) -> bool:
+	if _hold_t > 0:
+		_hold_t -= 1
+		if _hold_t == 0:
+			player.attack_released()
+		return true
+	if dist > 2.6 or player.sm.state != "free" or _frame % 20 != 0:
+		return false
+	_step += 1
+	match _step % 4:
+		1:
+			player._request_attack("heavy")
+		2:
+			player.attack_pressed("side")
+			_hold_t = 70
+		3:
+			player.gauge = Weapons.GAUGE_MAX
+			player.try_special()
+		_:
+			return false
+	return true
 
 
 ## 경기가 끝난 뒤: 손님이 먼저 나가고, 방장은 끊김을 알아채는지 본다
@@ -268,6 +314,13 @@ func _finish() -> void:
 		_fail.append("rewind from guest not shown")
 	if _role == "guest" and not _rw_used:
 		_fail.append("guest never rewound")
+	if _weapon != "":
+		print("NET %s saw %s shield away=%s back=%s" % [_role, _seen_moves.keys(), _seen_away, _seen_back])
+		for m in ["heavy", "charge", "special"]:
+			if not _seen_moves.has(m):
+				_fail.append("never saw remote %s" % m)
+		if _weapon == "shield" and not (_seen_away and _seen_back):
+			_fail.append("remote shield throw not shown")
 	if _role == "host" and _lost_reason == "":
 		_fail.append("disconnect not noticed")
 	print("NET %s judged=%s ping=%.0fms lost='%s'" % [_role, _results, net.ping_ms, _lost_reason])

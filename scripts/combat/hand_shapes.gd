@@ -45,6 +45,9 @@ const WEAPON := {
 	"pistol": ["trigger", "relaxed"],
 	"magic": ["wrap", "spell"],
 	"fists": ["fist", "fist"],
+	"shield": ["wrap", "wrap"],
+	"scythe": ["wrap", "wrap"],
+	"fan": ["wrap", "wrap"],
 }
 
 

@@ -14,13 +14,16 @@ extends RefCounted
 ##   pressure            : 이 무기에 막힌 상대가 잃는 기력 배율 (클수록 막기를 잘 무너뜨림)
 ##   parry               : 튕겨내기 타이밍 여유 배율
 ##   armor               : true 면 공격을 준비하는 동안 가벼운 공격(움찔)에 끊기지 않는다 (맞교환)
+##   (동작 표에 더 쓰는 칸) wide 판정 상자 폭, gust 바람(막아도 튕기지 않음, 날아오는 것을 되돌림), bash 방패로 막으며 치기,
+##                         rush 휘두르는 동안 달려드는 빠르기, pull 맞으면 끌어오기, hook_away 물러나는 상대에게 피해 배율
 ##   moves               : 동작마다 따로 바꾸는 값. {"동작": {"키": 값}} 은 그 값으로 덮어쓰고,
 ##                         "키_mult" 는 곱한다. 예: {"thrust": {"reach_add": 0.6, "damage_mult": 1.3}}
 ##   special             : 필살기 (게이지가 다 차면 V)
 ##   ai                  : AI 가 이 무기를 들었을 때의 버릇
 ##                         range 좋아하는 거리 배율, heavy/grab/thrust 그 행동을 고를 가능성 배율
 
-const ORDER := ["sword", "greatsword", "hammer", "daggers", "spear", "staff", "shuriken", "fists", "kusarigama", "bow", "pistol", "magic"]
+const ORDER := ["sword", "greatsword", "hammer", "daggers", "spear", "staff", "shuriken", "fists", "kusarigama", "bow", "pistol", "magic",
+		"shield", "scythe", "fan"]
 
 ## 필살기 게이지: 이만큼 모이면 쓸 수 있다
 const GAUGE_MAX := 100.0
@@ -533,6 +536,144 @@ const WEAPONS := {
 		},
 		"ai": {"range": 1.8, "heavy": 0.5, "grab": 0.4, "thrust": 1.0, "overhead": 1.0, "throw": 1.4, "kite": 0.8},
 	},
+	"shield": {
+		"name": "방패와 한손검", "desc": "가장 튼튼하게 막는 무기. {heavy_attack} 로 방패를 앞세워 막으면서 밀고 들어가고, 왼클릭을 길게 누르면 방패를 던졌다가 돌려받는다. 방패가 없는 동안은 막기가 약하다",
+		"time": 1.02, "damage": 0.82, "cost": 1.0, "reach": -0.1, "lunge": 1.0,
+		"speed": 0.97, "block_cost": 0.62, "pressure": 1.0, "parry": 1.0, "armor": false,
+		# 방패를 던져 손에 없는 동안 막을 때 드는 기력 배율
+		"bare_block_cost": 1.5,
+		"moves": {
+			# 강공격 키 = 방패 돌진: 준비할 때부터 앞에서 오는 보통 공격과 날아오는 것을 막으며 밀고 들어간다
+			"heavy": {"name": "방패 돌진", "hand": "l", "bash": true, "rush": 10.5, "dir": "mid",
+					"windup": 0.26, "active": 0.3, "recover": 0.48, "ai_windup": 0.62, "ai_recover": 0.8,
+					"damage": 13, "cost": 22.0, "reach": 2.0, "lunge": 6.0, "react": "stagger", "guard": "break",
+					"warn": "heavy", "next": "", "push_add": 8.0,
+					"fp": {"windup": [Vector3(20, -18, 22), Vector3(0.1, -0.1, 0.12)],
+							"strike": [Vector3(28, -24, 30), Vector3(0.14, -0.14, 0.16)]},
+					"body": {"windup": [Vector3(25, -45, 0), Vector3(-40, 0, 0), 0.55, 0.05, 1.1],
+							"strike": [Vector3(15, -60, 0), Vector3(-30, 0, 0), -0.6, 0.42, 0.9]}},
+			# 길게 누르기 = 방패 던지기: 맞거나 벽에 닿으면 손으로 되돌아온다
+			"charge": {"name": "방패 던지기", "hand": "l", "dir": "mid", "windup": 0.7, "active": 0.12, "recover": 0.36,
+					"ai_windup": 0.7, "ai_recover": 0.55, "damage": 12, "damage_max": 24, "ai_damage": 15, "cost": 18.0,
+					"reach": 16.0, "lunge": 0.0, "react": "flinch", "react_full": "stagger", "guard": "normal",
+					"projectile": {"count": 1, "spread": 0.0, "speed": 21.0, "speed_max": 29.0, "homing": 1.6}, "shot": "shield",
+					"fp": {"windup": [Vector3(24, -14, 20), Vector3(0.08, -0.06, 0.08)],
+							"strike": [Vector3(30, -22, 30), Vector3(0.16, -0.12, 0.14)]},
+					"body": {"windup": [Vector3(30, -40, 0), Vector3(-40, 0, 0), 0.75, 0.0, 1.1],
+							"strike": [Vector3(20, -50, 0), Vector3(-30, 0, 0), -0.6, 0.3, 0.9]}},
+			"grab": {"damage_mult": 0.9},
+		},
+		"special": {
+			"name": "성벽 돌격", "desc": "거대한 빛의 방패를 앞세우고 달려 나간다. 앞에서 오는 공격은 모두 막고, 부딪힌 상대를 밀고 간다. 벽까지 밀어붙이면 더 아프다",
+			"effect": "bulwark", "dir": "mid", "rush_speed": 9.5, "tick": 0.22, "tick_damage": 2, "wall_damage": 8, "width": 2.5,
+			"windup": 0.15, "active": 1.25, "recover": 0.4, "ai_windup": 0.55, "ai_recover": 0.75, "hand": "l",
+			"damage": 17, "cost": 0.0, "reach": 3.2, "lunge": 0.0, "push": 9.0, "lift": 4.5,
+			"react": "stagger", "guard": "break", "next": "", "warn": "special",
+			"fp": {"windup": [Vector3(20, -18, 22), Vector3(0.1, -0.1, 0.12)],
+					"strike": [Vector3(28, -24, 30), Vector3(0.14, -0.14, 0.16)]},
+			"body": {"windup": [Vector3(25, -45, 0), Vector3(-40, 0, 0), 0.5, 0.1, 1.1],
+					"strike": [Vector3(15, -60, 0), Vector3(-30, 0, 0), -0.55, 0.45, 0.9]},
+		},
+		"fp_poses": {
+			# 막기는 왼손 방패가 한다: 칼은 옆으로 비켜 든다
+			"block": [Vector3(22, -14, 20), Vector3(0.1, -0.06, 0.06)],
+			"block_high": [Vector3(18, -14, 24), Vector3(0.1, -0.08, 0.08)],
+			"block_mid": [Vector3(26, -14, 16), Vector3(0.1, -0.04, 0.05)],
+		},
+		"body_poses": {
+			"block": [Vector3(30, -40, 0), Vector3(-45, 0, 0), 0.3, 0.12, 1.1],
+			"block_high": [Vector3(35, -35, 0), Vector3(-45, 0, 0), 0.25, 0.02, 1.15],
+			"block_mid": [Vector3(28, -42, 0), Vector3(-45, 0, 0), 0.3, 0.2, 1.1],
+		},
+		"ai": {"range": 0.95, "heavy": 1.15, "grab": 0.9, "thrust": 1.2, "overhead": 0.9, "block": 1.2, "shield_throw": 0.8,
+				"hard_damage": 0.9, "hard_taken": 1.2, "hard_late_read": 0.6},
+	},
+	"scythe": {
+		"name": "대낫", "desc": "두 손으로 크게 휘두르는 낫. 한 번에 넓은 앞쪽을 모두 베고, {heavy_attack} 로 멀리 있는 상대를 걸어 끌어온다. 뒤로 빠지는 상대를 걸면 더 아프다",
+		"time": 1.17, "damage": 1.08, "cost": 1.15, "reach": 0.55, "lunge": 0.85,
+		"speed": 0.96, "block_cost": 0.95, "pressure": 1.1, "parry": 0.85, "armor": false,
+		"moves": {
+			# wide = 판정 상자의 폭(m). 넓게 베어 옆으로 피하는 상대와 여러 명을 한꺼번에 벤다
+			"slash1": {"wide": 3.4}, "slash2": {"wide": 3.4},
+			"slash3": {"name": "초승달 베기", "wide": 4.0},
+			"spin": {"name": "거두어 베기", "finisher": "거두어 베기", "wide": 4.6, "reach_add": 0.2},
+			"sweep": {"wide": 3.6}, "counter": {"wide": 3.4},
+			"thrust": {"name": "낫등 밀치기", "damage_mult": 0.85, "reach_add": -0.2, "push_add": 1.5},
+			# 강공격 키 = 낚아채기: 날 안쪽에 걸어 당겨 온다. 물러나던 상대(hook_away)는 더 아프고 휘청인다
+			"heavy": {"name": "낚아채기", "dir": "side", "windup": 0.36, "active": 0.18, "recover": 0.46, "ai_windup": 0.68, "ai_recover": 0.7,
+					"damage": 14, "cost": 18.0, "reach": 4.8, "wide": 2.6, "lunge": 0.0, "react": "flinch", "guard": "normal",
+					"warn": "heavy", "next": "", "pull": 1.7, "hook_away": 1.35,
+					"fp": {"windup": [Vector3(20, -70, -30), Vector3(-0.14, 0.12, -0.08)],
+							"mid": [Vector3(-40, 0, 0), Vector3(0.04, -0.04, -0.44)],
+							"strike": [Vector3(-10, 80, 40), Vector3(0.26, -0.1, 0.02)]},
+					"body": {"windup": [Vector3(110, -85, 0), Vector3(0, 90, 0), -0.7, -0.08],
+							"strike": [Vector3(72, 70, 0), Vector3(0, 90, 0), 0.75, 0.32]}},
+			"grab": {"damage_mult": 0.8, "reach_add": -0.5},
+		},
+		"special": {
+			"name": "영혼 수확", "desc": "커다란 빛의 낫이 앞쪽 7m 를 휩쓸어 모두 끌어모은 뒤 한꺼번에 거둔다. 체력이 많이 깎인 상대일수록 더 아프다. 휩쓰는 순간 뛰거나 대시로 피하라",
+			"effect": "reap", "dir": "side", "radius": 7.0, "sweep_damage": 5, "gather": 1.5, "cut_at": 0.5, "cut_radius": 3.4, "damage_max": 32,
+			"windup": 0.28, "active": 0.72, "recover": 0.5, "ai_windup": 0.65, "ai_recover": 0.8, "move_mult": 0.3,
+			"damage": 17, "cost": 0.0, "reach": 7.0, "lunge": 0.0, "push": 6.0, "lift": 3.5,
+			"react": "stagger", "guard": "break", "next": "", "warn": "special",
+			"fp": {"windup": [Vector3(15, -95, -45), Vector3(-0.2, 0.14, -0.04)],
+					"strike": [Vector3(-20, 105, 60), Vector3(0.36, -0.06, -0.1)]},
+			"body": {"windup": [Vector3(120, -100, 0), Vector3(0, 90, 0), -1.0, -0.05],
+					"strike": [Vector3(80, 90, 0), Vector3(0, 90, 0), 1.2, 0.25]},
+		},
+		"fp_poses": {
+			# 자루를 눈앞에 가로로 들어 막는다
+			"block": [Vector3(8, 4, 52), Vector3(-0.12, 0.2, -0.04)],
+			"block_high": [Vector3(12, 0, 72), Vector3(-0.1, 0.36, -0.06)],
+			"block_mid": [Vector3(14, 4, 30), Vector3(-0.14, 0.1, -0.04)],
+		},
+		"ai": {"range": 1.2, "heavy": 0.8, "grab": 0.5, "thrust": 0.5, "overhead": 0.9, "chain": 1.0},
+	},
+	"fan": {
+		"name": "쌍부채", "desc": "양손에 든 칼날 부채. {heavy_attack} 는 돌풍: 상대를 멀리 밀치고 날아오는 것을 던진 쪽으로 되돌려 보낸다. 공중에서 쓰면 한 번 솟구치고, 점프를 누르고 있으면 천천히 내려온다",
+		"time": 0.8, "damage": 0.84, "cost": 0.72, "reach": -0.3, "lunge": 1.15,
+		"speed": 1.07, "block_cost": 1.2, "pressure": 0.8, "parry": 1.15, "armor": false,
+		# 공중에서 점프를 누르고 있을 때 가장 빠르게 떨어지는 빠르기, 공중 돌풍으로 솟는 힘
+		"glide": 2.6, "gust_hop": 7.6,
+		"moves": {
+			"spin": {"name": "부채춤", "finisher": "부채춤", "wide": 3.2},
+			"air_slash": {"damage_mult": 1.35, "reach_add": 0.3},
+			"plunge": {"damage_mult": 1.15},
+			# 강공격 키 = 돌풍: 피해는 작지만 멀리 밀친다. 막아도 튕겨 나오지 않는다
+			"heavy": {"name": "돌풍", "gust": true, "dir": "mid", "windup": 0.2, "active": 0.24, "recover": 0.34, "ai_windup": 0.45, "ai_recover": 0.55,
+					"damage": 9, "cost": 16.0, "reach": 6.5, "wide": 4.2, "lunge": 0.0, "react": "flinch", "guard": "normal",
+					"warn": "heavy", "next": "", "push": 11.0, "lift": 4.0,
+					"fp": {"windup": [Vector3(35, -30, -25), Vector3(0.04, 0.12, 0.14)],
+							"strike": [Vector3(-55, 22, 25), Vector3(-0.08, -0.06, -0.34)]},
+					"body": {"windup": [Vector3(140, -30, 0), Vector3(0, 30, 0), 0.0, -0.18],
+							"strike": [Vector3(75, 15, 0), Vector3(0, 30, 0), 0.0, 0.35]}},
+			# 길게 누르기 = 회오리: 가까운 상대를 높이 띄운다 (띄운 뒤 뛰어올라 공중 베기로 잇는다)
+			"charge": {"name": "회오리 치기", "gust": true, "dir": "mid", "windup": 0.7, "lunge": 3.0, "reach": 4.2, "wide": 3.4,
+					"damage": 12, "damage_max": 22, "cost": 20.0, "push": 3.0, "lift": 9.0,
+					"fp": {"windup": [Vector3(-60, 25, 20), Vector3(0.12, -0.24, 0.04)],
+							"strike": [Vector3(55, -20, -15), Vector3(-0.1, 0.22, -0.26)]},
+					"body": {"windup": [Vector3(20, -30, 0), Vector3(0, 0, 0), 0.3, 0.3],
+							"strike": [Vector3(160, 15, 0), Vector3(0, 0, 0), -0.2, -0.12]}},
+		},
+		"special": {
+			"name": "폭풍의 눈", "desc": "앞으로 천천히 나아가는 회오리를 보낸다. 닿은 상대를 휩쓸어 띄우고, 날아오는 것을 되돌려 보내다가 끝에 크게 터진다. 옆으로 크게 피하라",
+			"effect": "tempest", "dir": "mid", "speed": 7.0, "life": 2.4, "radius": 2.3, "tick": 0.4, "tick_damage": 3,
+			"windup": 0.18, "active": 0.3, "recover": 0.35, "ai_windup": 0.5, "ai_recover": 0.55,
+			"damage": 14, "cost": 0.0, "reach": 14.0, "lunge": 0.0, "push": 8.0, "lift": 6.5,
+			"react": "stagger", "guard": "break", "next": "", "warn": "special",
+			"fp": {"windup": [Vector3(40, -40, -30), Vector3(0.06, 0.16, 0.16)],
+					"strike": [Vector3(-60, 25, 30), Vector3(-0.1, -0.08, -0.38)]},
+			"body": {"windup": [Vector3(150, -40, 0), Vector3(0, 30, 0), 0.0, -0.22],
+					"strike": [Vector3(78, 10, 0), Vector3(0, 30, 0), 0.0, 0.4]},
+		},
+		"fp_poses": {
+			# 두 부채를 앞에 펼쳐 겹친다
+			"block": [Vector3(24, 4, 26), Vector3(-0.1, 0.06, -0.06)],
+			"block_high": [Vector3(34, 4, 34), Vector3(-0.1, 0.22, -0.06)],
+			"block_mid": [Vector3(20, 4, 14), Vector3(-0.12, -0.02, -0.08)],
+		},
+		"ai": {"range": 0.9, "heavy": 0.9, "grab": 1.0, "thrust": 0.9, "overhead": 0.9, "gust": 0.8},
+	},
 }
 
 ## 무기 + 동작 → 실제로 쓸 값. 한 번 만든 것은 기억해 둔다.
@@ -549,6 +690,12 @@ static func ammo_max(weapon: String) -> int:
 
 
 ## 던지는 것의 이름 (화면 글)
+## 이 동작이 날려 보내는 것 ("" 수리검, arrow, bullet, orb, shield). 동작에 없으면 무기 것
+static func shot(weapon: String, move_name := "") -> String:
+	var m := move(weapon, move_name) if MoveSet.MOVES.has(move_name) else {}
+	return str(m.get("shot", get_weapon(weapon).get("shot", "")))
+
+
 static func ammo_name(weapon: String) -> String:
 	return str(get_weapon(weapon).get("ammo_name", "수리검"))
 
@@ -686,14 +833,15 @@ static func ai(weapon: String, key: String) -> float:
 ## 맞는 순간 멈춤(히트스톱) 길이 배율. 무거운 무기일수록 오래 멈춘다 (기본 0.045초, 큰 타격 0.075초)
 const HITSTOP := {"sword": 1.0, "greatsword": 1.55, "daggers": 0.7, "spear": 1.0, "staff": 1.15,
 		"shuriken": 0.6, "fists": 0.85, "kusarigama": 0.95, "bow": 0.7,
-		"hammer": 1.7, "pistol": 0.6, "magic": 0.8}
+		"hammer": 1.7, "pistol": 0.6, "magic": 0.8,
+		"shield": 1.1, "scythe": 1.35, "fan": 0.7}
 
 static func hitstop_time(weapon: String, big: bool) -> float:
 	return (0.075 if big else 0.045) * float(HITSTOP.get(weapon, 1.0))
 
 
 ## 무기마다 두 손으로 쥐는 자리 (손잡이 기준 +Y 거리). 없으면 한 손 무기.
-const GRIP2 := {"greatsword": -0.12, "spear": 0.72, "staff": 0.42, "hammer": -0.32}
+const GRIP2 := {"greatsword": -0.12, "spear": 0.72, "staff": 0.42, "hammer": -0.32, "scythe": 0.42}
 
 static func build_model(parent: Node3D, weapon: String, left_hand := false, opts := {}) -> Dictionary:
 	weapon = valid(weapon)
@@ -723,6 +871,7 @@ static func build_model(parent: Node3D, weapon: String, left_hand := false, opts
 	var blade_len := 0.7
 	var glow_mat := steel
 	var bow_parts := {}
+	var part := weapon   # 모델 파일 이름 (방패는 왼손 것이 따로 있다)
 	var extra := {}   # 무기마다 따로 만드는 재질 (블렌더 모델의 같은 이름 재질에 쓴다)
 	match weapon:
 		"sword":
@@ -1024,7 +1173,43 @@ static func build_model(parent: Node3D, weapon: String, left_hand := false, opts
 			wrap.emission_energy_multiplier = 0.0
 			tip_y = 0.0
 			blade_len = 0.1
-	_use_model(root, weapon, {"steel": steel, "edge": edge, "fuller": fuller, "brass": brass, "leather": leather, "dark": dark,
+		"shield":
+			# 오른손: 넓고 짧은 돌격검 / 왼손: 육각 방패 (손잡이 막대를 쥐면 앞면(-Z)이 주먹 앞을 본다)
+			if left_hand:
+				part = "shield_l"
+				LowPoly.part(root, LowPoly.cyl(0.016, 0.016, 0.16, 6), leather)
+				LowPoly.part(root, LowPoly.cyl(0.3, 0.3, 0.03, 6), ivory, Vector3(0, -0.02, -0.08), Vector3(90, 0, 0))
+				LowPoly.part(root, LowPoly.cyl(0.08, 0.08, 0.05, 6), gem, Vector3(0, -0.02, -0.1), Vector3(90, 0, 0))
+				brass.emission_enabled = true
+				brass.emission = accent_c
+				brass.emission_energy_multiplier = 0.0
+				glow_mat = brass
+				tip_y = 0.3
+				blade_len = 0.6
+			else:
+				LowPoly.part(root, LowPoly.cyl(0.02, 0.022, 0.16, 6), leather)
+				LowPoly.part(root, LowPoly.box(Vector3(0.18, 0.03, 0.04)), brass, Vector3(0, 0.08, 0))
+				_blade(root, 0.07, 0.62, 0.016, 0.14, 0.12, steel, edge, fuller)
+				tip_y = 0.78
+				blade_len = 0.66
+		"scythe":
+			# 긴 자루 끝에서 옆(-X)으로 뻗은 큰 초승달 날
+			LowPoly.part(root, LowPoly.cyl(0.021, 0.024, 1.85, 8), wood, Vector3(0, 0.28, 0))
+			LowPoly.part(root, LowPoly.box(Vector3(0.1, 0.12, 0.05)), brass, Vector3(0, 1.155, 0))
+			LowPoly.part(root, LowPoly.box(Vector3(0.4, 0.1, 0.016)), steel, Vector3(-0.22, 1.18, 0))
+			LowPoly.part(root, LowPoly.box(Vector3(0.36, 0.08, 0.012)), steel, Vector3(-0.56, 1.03, 0), Vector3(0, 0, 45))
+			tip_y = 1.1
+			blade_len = 0.8
+		"fan":
+			# 활짝 편 쇠살 부채
+			LowPoly.part(root, LowPoly.cyl(0.018, 0.018, 0.14, 6), leather)
+			for i in 7:
+				var fa := deg_to_rad(-60.0 + 20.0 * i)
+				LowPoly.part(root, LowPoly.box(Vector3(0.09, 0.32, 0.012)), ivory if i % 2 == 0 else accent,
+						Vector3(sin(fa) * 0.22, 0.07 + cos(fa) * 0.22, 0), Vector3(0, 0, -rad_to_deg(fa)))
+			tip_y = 0.5
+			blade_len = 0.38
+	_use_model(root, part, {"steel": steel, "edge": edge, "fuller": fuller, "brass": brass, "leather": leather, "dark": dark,
 			"wood": wood, "wood_dark": wood_dark, "ivory": ivory, "accent": accent, "gem": gem, "crystal": extra.get("crystal", gem),
 			"limb": extra.get("limb", wood), "horn": extra.get("horn", dark)})
 	var grip2: Node3D = null
@@ -1038,7 +1223,7 @@ static func build_model(parent: Node3D, weapon: String, left_hand := false, opts
 		_grip_hand(root, 0.0, opts.glove, opts.get("sleeve", leather))
 		if grip2 != null:
 			_grip_hand(root, float(GRIP2[weapon]) + (0.0 if weapon == "greatsword" else 0.0), opts.glove, null)
-	if left_hand:
+	if left_hand and part == weapon:
 		root.scale = Vector3(-1, 1, 1)
 	var tip := Node3D.new()
 	tip.position = Vector3(0, tip_y, 0) if weapon != "fists" else Vector3(0, 0, -0.1)
@@ -1046,6 +1231,8 @@ static func build_model(parent: Node3D, weapon: String, left_hand := false, opts
 		tip.position = Vector3(-0.3, 0.17, 0)   # 낫 날 끝
 	elif weapon == "pistol":
 		tip.position = Vector3(0, 0.075, -0.24)   # 총구
+	elif weapon == "scythe":
+		tip.position = Vector3(-0.72, 0.86, 0)   # 낫 날 끝
 	root.add_child(tip)
 	var out := {"root": root, "tip": tip, "mat": glow_mat, "len": blade_len, "grip2": grip2}
 	if not bow_parts.is_empty():
