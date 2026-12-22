@@ -7,6 +7,7 @@ extends Node3D
 ##   벽과 바닥          : 꽂혀서 잠깐 남았다 사라진다
 ## 막히면 튕겨 나가 떨어진다. 맞기 직전에 막으면(튕겨내기) 던진 사람에게 되돌아간다. 피하면 그대로 지나간다.
 ## 멀리 날아갈수록 약해진다 (Weapons.falloff_mult). 떨어진 수리검은 던진 사람이 가까이 지나가면 주워 간다.
+## 내가 던진 수리검은 잘 보이고 줍기 쉽다: 바닥에 떠서 빛나고(벽 너머로도 표시), 다가가면 끌려온다.
 
 const GRAVITY := 3.0           # 아주 조금 떨어진다 (멀리 던지면 살짝 낮게)
 const LIFE := 2.2
@@ -14,6 +15,13 @@ const STUCK_LIFE := 1.6
 const SPIN := 34.0             # 초당 회전 (라디안)
 const PICK_LIFE := 10.0        # 주울 수 있는 수리검이 바닥에 남아 있는 시간
 const PICK_RADIUS := 1.7       # 이만큼 가까이 지나가면 줍는다
+const MY_PICK_LIFE := 20.0     # 내 수리검은 더 오래 남는다
+const MAGNET_RADIUS := 3.6     # 내 수리검은 이 안에 들면 끌려온다 (사이에 벽이 없을 때)
+const MAGNET_HEIGHT := 3.0
+const MAGNET_SPEED := 9.0      # 끌려오기 시작할 때 빠르기 (점점 빨라진다)
+const SETTLE_TIME := 0.3       # 꽂힌 뒤 이만큼 있다가 떠오른다 (벽이면 바닥으로 떨어진다)
+const HOVER := 0.4             # 바닥에서 떠 있는 높이
+const BEACON_COLOR := Color(0.78, 0.16, 1.0)   # 맵에 잘 안 쓰는 보라: 금빛·청록·흰 배경 어디서나 띈다
 const REFLECT_SPEED := 0.9     # 튕겨 돌려보낼 때 빠르기 배율
 const AIM_RADIUS := 0.42       # 노린 상대 몸 둘레 이만큼 안을 지나가면 맞는다 (얇은 몸에 너무 깐깐하지 않게)
 
@@ -137,6 +145,8 @@ func _physics_process(delta: float) -> void:
 	if _stuck:
 		if _life <= 0.0:
 			queue_free()
+		elif _beacon != null:
+			_wait_pick(delta)
 		elif info.get("ammo", false) and not info.get("no_pick", false) and is_instance_valid(thrower) and thrower.has_method("pick_up_star"):
 			var d := thrower.global_position + Vector3.UP * 0.9 - global_position
 			if Vector2(d.x, d.z).length() < PICK_RADIUS and absf(d.y) < 2.2 and thrower.pick_up_star():
@@ -297,7 +307,7 @@ func _bounce(dir: Vector3) -> void:
 	_bounced = true
 	target = null
 	velocity = (-dir * 3.0 + Vector3.UP * 3.5 + Vector3(randf_range(-1, 1), 0, randf_range(-1, 1)) * 1.5)
-	_life = 1.2
+	_life = 3.0 if _is_my_star() else 1.2   # 내 수리검은 높은 곳에서 튕겨도 바닥까지 떨어지게
 
 
 ## 튕겨내기: 막은 사람의 수리검이 되어 던진 사람에게 되돌아간다 (조금 약하게, 주울 수는 없다)
@@ -336,3 +346,155 @@ func _stick(normal: Vector3) -> void:
 	Audio.play("arrow_stick" if _arrow else "shuriken_stick", global_position, -4.0)
 	Fx.sparks(get_parent(), global_position, normal, 5, Color(1.0, 0.85, 0.5))
 	global_position += normal * 0.02
+	if _is_my_star():
+		_life = MY_PICK_LIFE
+		_rest = global_position
+		_wall_normal = normal if normal.y < 0.6 else Vector3.ZERO
+		_build_beacon()
+
+
+# ---------------- 내가 던진 수리검 줍기 ----------------
+
+var _beacon: Node3D            # 떨어진 자리를 알려 주는 빛기둥과 표시
+var _rest := Vector3.ZERO      # 떠서 기다리는 자리
+var _wall_normal := Vector3.ZERO   # 벽에 꽂혔으면 그 벽의 방향 (곧 바닥으로 떨어진다)
+var _wait_t := 0.0
+var _move_v := 0.0
+var _lifted := false
+var _magnet_v := 0.0           # 0 보다 크면 끌려오는 중
+
+
+## 내가(이 컴퓨터의 플레이어) 던져서 다시 주울 수 있는 수리검인가
+func _is_my_star() -> bool:
+	return _shot == "" and thrower is Player and info.get("ammo", false) and not info.get("no_pick", false)
+
+
+func _build_beacon() -> void:
+	_beacon = Node3D.new()
+	_beacon.visible = false
+	add_child(_beacon)
+	# 위로 갈수록 옅어지는 빛기둥
+	var beam := MeshInstance3D.new()
+	var cyl := CylinderMesh.new()
+	cyl.top_radius = 0.05
+	cyl.bottom_radius = 0.08
+	cyl.height = 1.4
+	cyl.radial_segments = 8
+	cyl.rings = 1
+	cyl.cap_top = false
+	cyl.cap_bottom = false
+	beam.mesh = cyl
+	beam.position.y = cyl.height * 0.5 + 0.15
+	beam.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	beam.material_override = _beam_material()
+	_beacon.add_child(beam)
+	# 멀리서도, 벽 너머로도 보이는 작은 표시
+	var mark := Label3D.new()
+	mark.text = "◆"
+	mark.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	mark.no_depth_test = true
+	mark.fixed_size = true
+	mark.font_size = 64
+	mark.outline_size = 14
+	mark.pixel_size = 0.0006
+	mark.modulate = BEACON_COLOR
+	mark.outline_modulate = Color(1, 1, 1)
+	mark.position.y = 1.75
+	_beacon.add_child(mark)
+
+
+static var _beam_mat: StandardMaterial3D
+
+static func _beam_material() -> StandardMaterial3D:
+	if _beam_mat == null:
+		var g := Gradient.new()
+		g.set_color(0, Color(1, 1, 1, 0.0))
+		g.set_color(1, Color(1, 1, 1, 0.75))
+		var t := GradientTexture2D.new()
+		t.gradient = g
+		t.width = 4
+		t.height = 32
+		t.fill_from = Vector2(0, 0)
+		t.fill_to = Vector2(0, 0.5)   # 원기둥 옆면은 무늬의 위쪽 절반을 쓴다
+		_beam_mat = StandardMaterial3D.new()
+		_beam_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		_beam_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		_beam_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+		_beam_mat.albedo_color = BEACON_COLOR
+		_beam_mat.albedo_texture = t
+	return _beam_mat
+
+
+## 꽂힘 → (벽이면 바닥으로 떨어짐) → 떠서 빛남 → 다가가면 끌려감
+func _wait_pick(delta: float) -> void:
+	_wait_t += delta
+	if _wait_t < SETTLE_TIME:
+		return
+	if not is_instance_valid(thrower):
+		queue_free()
+		return
+	if not _lifted:
+		_lift_star()
+	var me := thrower as Player
+	var need := me.ammo < me.ammo_max and not me.dead
+	if _magnet_v > 0.0:
+		_fly_to(me, need, delta)
+		return
+	if global_position.distance_to(_rest) > 0.01:
+		_move_v += 18.0 * delta
+		global_position = global_position.move_toward(_rest, _move_v * delta)
+	else:
+		_move_v = 0.0
+	# 늘 넓은 면이 나를 보게 하고 천천히 돈다 (얇은 날이 옆으로 서면 안 보인다)
+	var eye := me.camera.global_position
+	if global_position.distance_to(eye) > 0.3 and absf((eye - global_position).normalized().y) < 0.98:
+		look_at(eye, Vector3.UP)
+		_beacon.global_basis = Basis.IDENTITY
+	_model.rotate_z(2.5 * delta)
+	# 가득 차 있으면 주울 필요가 없으니 표시를 끈다. 사라지기 직전엔 깜빡인다
+	_beacon.visible = need and (_life > 3.0 or fmod(_life, 0.4) > 0.16)
+	if need and _in_reach(me):
+		_magnet_v = MAGNET_SPEED
+		_beacon.visible = false
+
+
+## 바로 세워 크게 띄운다 (넓은 면이 앞 = -Z). 벽이나 천장에 꽂혔으면 바닥 위로 옮긴다
+func _lift_star() -> void:
+	_lifted = true
+	if _wall_normal == Vector3.ZERO:
+		_rest += Vector3.UP * HOVER
+	else:
+		var out := global_position + _wall_normal * 0.3
+		var q := PhysicsRayQueryParameters3D.create(out, out + Vector3.DOWN * 40.0, 1)
+		var hit := get_world_3d().direct_space_state.intersect_ray(q)
+		_rest = out   # 아래가 낭떠러지면 벽 앞에 떠 있는다
+		if not hit.is_empty():
+			_rest = hit.position + Vector3.UP * HOVER
+	global_basis = Basis.IDENTITY
+	_model.transform = Transform3D(Basis.from_euler(Vector3(PI / 2.0, 0, 0)).scaled(Vector3.ONE * 4.5), Vector3.ZERO)
+	var m := _model.material_override as StandardMaterial3D
+	m.albedo_color = BEACON_COLOR
+	m.metallic = 0.0
+	m.emission = BEACON_COLOR
+	m.emission_energy_multiplier = 0.35
+
+
+func _in_reach(me: Player) -> bool:
+	var to := me.global_position + Vector3.UP * 0.9
+	var d := to - global_position
+	var flat := Vector2(d.x, d.z).length()
+	if flat < PICK_RADIUS and absf(d.y) < 2.2:
+		return true
+	return flat < MAGNET_RADIUS and absf(d.y) < MAGNET_HEIGHT and _clear(global_position, to)
+
+
+func _fly_to(me: Player, need: bool, delta: float) -> void:
+	if not need:
+		_magnet_v = 0.0   # 오는 사이 가득 찼다: 쉬던 자리로 돌아가 기다린다
+		return
+	_magnet_v += 40.0 * delta
+	var to := me.global_position + Vector3.UP * 0.9
+	global_position = global_position.move_toward(to, _magnet_v * delta)
+	_model.rotate_z(SPIN * delta)
+	if global_position.distance_to(to) < 0.5 and me.pick_up_star():
+		queue_free()
