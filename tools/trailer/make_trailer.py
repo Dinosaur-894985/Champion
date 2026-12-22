@@ -56,8 +56,10 @@ CUTS_V2 = [
     ("d_pistol", 62, 60, None),
     ("d_magic", 62, 62, None),
     ("d_shuriken", 158, 64, None),
+    ("team2", 25, 60, "c_2v2"),     # 2대2 대기방 (tests/team_video.gd, PR #121 브랜치에서 찍음)
+    ("team2", 240, 90, None),       # 2대2 경기
     ("co_3", 45, 90, "c_coop"),
-    ("co_2", 30, 60, None),
+    ("co_2", 45, 60, None),
     ("d_finish", 140, 118, None),
 ]
 TITLE = 75     # 처음 로고 (프레임)
