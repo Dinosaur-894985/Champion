@@ -139,7 +139,7 @@ func _ready() -> void:
 		var kind := "자동" if not d.active else "쿨타임 %d초" % int(d.cooldown)
 		b.text = "%s   %d점 · %s" % [d.name, d.cost, kind]
 		b.pressed.connect(_on_skill.bind(s))
-		b.mouse_entered.connect(func(): _desc.text = "%s: %s" % [d.name, d.desc])
+		b.mouse_entered.connect(func(): _desc.text = _skill_text(s))
 		grid.add_child(b)
 		_skill_buttons[s] = b
 	var gc := CenterContainer.new()
@@ -148,7 +148,9 @@ func _ready() -> void:
 	_desc = _label("스킬 위에 마우스를 올리면 설명이 나와요.", 16)
 	_desc.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_desc.modulate = C_TEXT_DIM
-	_desc.custom_minimum_size = Vector2(0, 24)
+	# 설명이 긴 스킬(갈고리 등)도 칸을 넓히지 않고 줄을 바꾼다. 높이는 가장 긴 설명에 맞춰 두어 화면 크기가 흔들리지 않는다
+	_desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_desc.custom_minimum_size = Vector2(0, _skill_desc_height(box.custom_minimum_size.x, 16))
 	box.add_child(_desc)
 
 	_preview = _label("", 17)
@@ -579,11 +581,12 @@ var _split: Control
 func _fit() -> void:
 	if _split == null:
 		return
-	# 무기 설명 칸 높이: 실제 폭에서 가장 긴 설명이 들어갈 만큼 (폭이 바뀔 때만 다시 잰다)
+	# 무기·스킬 설명 칸 높이: 실제 폭에서 가장 긴 설명이 들어갈 만큼 (폭이 바뀔 때만 다시 잰다)
 	var dw := _weapon_desc.size.x
 	if dw > 1.0 and not is_equal_approx(dw, _desc_w):
 		_desc_w = dw
 		_weapon_desc.custom_minimum_size.y = _weapon_desc_height(dw, 16)
+		_desc.custom_minimum_size.y = _skill_desc_height(dw, 16)
 	var need := _split.get_combined_minimum_size()
 	var room := size - Vector2(32, 24)
 	var k := minf(1.0, minf(room.x / maxf(need.x, 1.0), room.y / maxf(need.y, 1.0)))
@@ -615,12 +618,29 @@ func _weapon_text(w: String) -> String:
 
 ## 무기 설명 중 가장 긴 것이 width 폭에서 줄을 바꿨을 때의 높이
 func _weapon_desc_height(width: float, size_px: int) -> float:
-	var font := _weapon_desc.get_theme_font("font")
-	var h := 44.0
-	for w in Weapons.ORDER:
-		var sz := font.get_multiline_string_size(_weapon_text(w), HORIZONTAL_ALIGNMENT_CENTER, width, size_px, -1,
+	return maxf(44.0, _tallest(_weapon_desc, Weapons.ORDER.map(_weapon_text), width, size_px))
+
+
+func _skill_text(s: String) -> String:
+	var d: Dictionary = CharacterBuild.SKILLS[s]
+	return "%s: %s" % [d.name, d.desc]
+
+
+## 스킬 설명 중 가장 긴 것이 width 폭에서 줄을 바꿨을 때의 높이
+func _skill_desc_height(width: float, size_px: int) -> float:
+	return maxf(24.0, _tallest(_desc, CharacterBuild.SKILL_ORDER.map(_skill_text), width, size_px))
+
+
+## texts 가운데 width 폭에서 줄을 바꿨을 때 가장 높은 것의 높이
+func _tallest(label: Label, texts: Array, width: float, size_px: int) -> float:
+	var font := label.get_theme_font("font")
+	var line := font.get_height(size_px)
+	var gap := float(label.get_theme_constant("line_spacing"))   # 글자 재기에는 줄 사이 틈이 빠져 있다
+	var h := 0.0
+	for t in texts:
+		var sz := font.get_multiline_string_size(t, HORIZONTAL_ALIGNMENT_CENTER, width, size_px, -1,
 				TextServer.BREAK_MANDATORY | TextServer.BREAK_WORD_BOUND | TextServer.BREAK_ADAPTIVE)
-		h = maxf(h, sz.y + 4.0)
+		h = maxf(h, sz.y + gap * roundf(sz.y / line) + 4.0)
 	return ceilf(h)
 
 

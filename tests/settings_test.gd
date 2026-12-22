@@ -268,8 +268,54 @@ func _process(_delta: float) -> bool:
 			_check("상대 닉네임 보임", hud._board.foe == "친구닉" and hud._enemy_title == "친구닉" and hud._enemy_name.text.begins_with("탱커"))
 			hud.set_enemy(b)
 			_check("AI 는 캐릭터 이름", hud._board.foe == "탱커")
+			# 처음 화면에서 알트탭: 메뉴가 바뀌지 않는다
+			_alt_tab(true)
+			_check("처음 화면에서 알트탭해도 그대로", hud._menu_kind == "start" and not hud._overlay.visible and paused)
+			_alt_tab(false)
+			hud.open_build_editor(_game.player.build)
+		44:
+			_check_editor_size(hud)
+			_alt_tab(true)
+			_alt_tab(false)
+			_check("캐릭터 만들기에서 알트탭해도 그대로", hud._menu_kind == "build" and not hud._overlay.visible and paused)
+			hud._editor.finished.emit(false)
+		46:
+			# 경기 중 알트탭: 일시정지 메뉴 없이 멈췄다가 돌아오면 바로 이어진다
+			hud.hide_menu()
+			_alt_tab(true)
+			_check("경기 중 알트탭: 메뉴 없이 멈춤", hud._menu_kind == "" and not hud._overlay.visible and paused)
+			_alt_tab(false)
+			_check("돌아오면 바로 이어짐", hud._menu_kind == "" and not paused and not hud._away)
+			# Esc 로 연 일시정지는 알트탭으로 풀리지 않는다
+			hud.show_menu("pause")
+			_alt_tab(true)
+			_alt_tab(false)
+			_check("일시정지 메뉴는 그대로", hud._menu_kind == "pause" and hud._overlay.visible and paused)
 			_finish()
 	return false
+
+
+func _alt_tab(out: bool) -> void:
+	root.propagate_notification(Node.NOTIFICATION_APPLICATION_FOCUS_OUT if out else Node.NOTIFICATION_APPLICATION_FOCUS_IN)
+
+
+## 어떤 스킬에 마우스를 올리든, 어떤 무기를 고르든 캐릭터 만들기 화면의 크기가 그대로인지
+func _check_editor_size(hud) -> void:
+	var ed = hud._editor
+	ed._fit()
+	var base: Vector2 = ed._split.get_combined_minimum_size()
+	var moved := []
+	for s in CharacterBuild.SKILL_ORDER:
+		ed._skill_buttons[s].mouse_entered.emit()
+		if s == "grapple":
+			_shot("s6_editor_grapple")
+		if ed._split.get_combined_minimum_size() != base:
+			moved.append(s)
+	for w in Weapons.ORDER:
+		ed._on_weapon(w)
+		if ed._split.get_combined_minimum_size() != base:
+			moved.append(w)
+	_check("설명이 바뀌어도 화면 크기 그대로", moved.is_empty(), "%s %s" % [base, moved])
 
 
 ## 메뉴에 이 선택을 보내는 버튼이 있는지 (누르면 menu_choice 로 choice 가 나오는지 확인)
