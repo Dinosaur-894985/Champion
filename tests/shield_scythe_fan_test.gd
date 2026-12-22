@@ -181,7 +181,7 @@ func _throw(p: Player, ai: Duelist) -> void:
 	if _f == 260:
 		var t := int(_v.get("back", 999)) - int(_v.get("away", 0))
 		_check("throw", _lost(ai) >= 15 and t > 10 and t < 150 and _v.get("hidden", false) and _v.get("no_bash", false)
-				and float(_v.get("bare", 0.0)) > 1.0 and p.block_cost_mult() < 0.6 and p._shield_node.visible,
+				and float(_v.get("bare", 0.0)) > 1.0 and p.block_cost_mult() < 0.75 and p._shield_node.visible,
 				"ai_lost=%d back_after=%d hidden=%s bare_cost=%.2f" % [_lost(ai), t, _v.get("hidden", false), float(_v.get("bare", 0.0))])
 		_next()
 
