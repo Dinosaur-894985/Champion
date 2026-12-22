@@ -105,7 +105,8 @@ var stats := {}   # 점검용 기록: 받은 공격 결과, 한 행동 횟수
 ## 벽을 못 타면 계단과 경사로로만 올라간다.
 var traits := {"wall_climb": true}
 var arena: Arena                # 길찾기 (없으면 곧장 다가간다)
-var squad: SquadDirector = null # 1대2·1대3: 공격 차례를 나눠 주는 곳 (없으면 혼자 싸운다)
+var squad: SquadDirector = null # 1대2·1대3: 협공을 맞춰 주는 곳 (없으면 혼자 싸운다)
+var _press_t := 0.0             # 협공: 동료가 틈을 만들어 몰아치는 중 (남은 시간)
 ## 이 AI 의 캐릭터 (능력치, 특수 스킬). 플레이어와 같은 규칙. 씬에 넣기 전에 정한다.
 var build: CharacterBuild
 var skills: SkillKit
@@ -297,6 +298,7 @@ func _physics_process(delta: float) -> void:
 	if active and not dead:
 		add_gauge(Weapons.GAUGE.regen * delta)
 	_alert = maxf(_alert - delta, 0.0)
+	_press_t = maxf(_press_t - delta, 0.0)
 	_hold_fire = maxf(_hold_fire - delta, 0.0)
 	_move_cd -= delta
 	if state == "idle":
@@ -480,13 +482,6 @@ func _think() -> void:
 	if spar and not _spar_engaged():
 		_spar_think()
 		return
-	if squad and not squad.may_attack(self):
-		# 여럿이 싸울 때 내 차례가 아니면: 떨어져서 자리를 잡고 기다린다 (_neutral_update)
-		_combo_left = 0
-		_grab_wait = 0.0
-		sm.go("circle")
-		_think_t = randf_range(0.25, 0.45)
-		return
 	if _fooled():
 		# 분신을 진짜로 안다: 다가가서 벤다
 		if _dist < float(_mv("slash1").reach) + 0.1:
@@ -566,6 +561,8 @@ func _think() -> void:
 	if _chase_ranged():
 		return
 	var r := randf()
+	if squad and squad.together() and (_press_t > 0.0 or not squad.is_faced(self)):
+		r *= 0.5   # 협공: 몰아치는 중이거나 상대가 동료를 보고 있으면 망설이지 않는다
 	# 거리가 좀 벌어졌으면 가끔 차지 베기로 돌진
 	if _dist > 2.6 and _dist < 4.6 and randf() < charge_chance * (1.0 if r < aggression else 0.3):
 		_start_attack("charge")
@@ -721,7 +718,7 @@ func on_target_attack(kind: String) -> void:
 		if (_can_react() or state == "block") and skills.can_use("reflect"):
 			_use_reflect()
 		return
-	if global_position.distance_to(target.global_position) > 3.6:
+	if global_position.distance_to(target.global_position) > 3.6 or _cover_mate():
 		return
 	# 힘을 모으던 중에 상대가 먼저 휘두르면: 모으기를 끊고 옆으로 빠진다 (차지 끊고 대시)
 	if state == "windup" and _attack == "charge" and kind != "grab" and randf() < 0.55:
@@ -910,9 +907,6 @@ func _neutral_update(delta: float) -> void:
 	if spar and not _spar_engaged():
 		_move = _spar_move()
 		return
-	if squad and not squad.may_attack(self) and not tutor:
-		_squad_wait_move()
-		return
 	if _needs_nav():
 		_move = _nav_move(delta)
 		return
@@ -931,6 +925,9 @@ func _neutral_update(delta: float) -> void:
 			_grab_wait = 0.0
 			_start_attack("grab")
 		return
+	if squad and squad.together() and (state == "circle" or _dist > 3.4 * _style("range")):
+		_move = _edge_guard(_squad_move())
+		return
 	if state == "approach":
 		# 멀면 달려간다 (도망치는 상대를 걸어서는 못 따라잡는다)
 		var spd := _speed() if _dist < 5.5 else maxf(_speed(), RUN_SPEED * build.speed_mult() * skills.run_mult())
@@ -945,35 +942,62 @@ func _neutral_update(delta: float) -> void:
 	_move = _edge_guard(_move)
 
 
-## 여럿이 싸울 때 차례를 기다리는 움직임: 정해진 자리로 가서, 도착하면 살짝 좌우로 흔들며 노려본다
-func _squad_wait_move() -> void:
-	_path.clear()
-	var to := squad.wait_point(self) - global_position
-	to.y = 0
+## 협공 움직임: 상대를 둘러싸는 내 자리로 돌아 들어간다. 도착하면 살짝 좌우로 흔들며 노려본다
+func _squad_move() -> Vector3:
+	var keep := 2.6 * _style("range")
+	if stamina < 22.0:
+		keep = maxf(keep, 4.5)   # 숨 고르는 중엔 동료에게 맡기고 멀찍이
+	var to := squad.slot_move(self, keep)
 	var l := to.length()
-	if l > 0.6:
-		# 자리가 멀거나, 차례를 막 마치고 내 코앞에 있으면 재빨리 물러난다 (다음 AI 와 엉키지 않게)
-		var spd := _speed() if l < 2.5 and _dist > 3.5 else maxf(_speed(), RUN_SPEED * 0.8 * build.speed_mult())
-		_move = to / l * minf(spd, l * 2.5)
+	var mv := Vector3.ZERO
+	if l > 0.5:
+		# 멀거나 옆뒤 자리까지 많이 돌아야 하면 달린다 (상대가 돌아서기 전에 에워싼다)
+		var spd := _speed() if _dist < 5.5 and l < 1.3 else maxf(_speed(), RUN_SPEED * build.speed_mult() * skills.run_mult())
+		mv = to / l * minf(spd, l * 3.0)
 	else:
-		var side := Vector3(-_dir.z, 0, _dir.x)
-		_move = side * _strafe_dir * STRAFE_SPEED * 0.35 * build.speed_mult()
-	_move += squad.separation(self)
-	_move = _edge_guard(_move)
+		mv = Vector3(-_dir.z, 0, _dir.x) * _strafe_dir * STRAFE_SPEED * 0.4 * build.speed_mult()
+	return mv + squad.separation(self)
+
+
+## 동료가 틈을 만들었다: 잠깐 몰아친다
+func press() -> void:
+	_press_t = 1.2
+	if state in ["approach", "circle"]:
+		_think_t = minf(_think_t, randf_range(0.0, 0.12))
+
+
+## 협공: 상대가 나 말고 동료를 노리고 휘두른다. 막지 않고 빈틈을 친다. 그렇게 했으면 true
+func _cover_mate() -> bool:
+	if squad == null or not squad.together() or squad.is_faced(self):
+		return false
+	if randf() < squad.cover_chance():
+		stats["cover"] = stats.get("cover", 0) + 1
+		press()
+	return true
+
+
+## 준비 동작 길이 (칼이 닿기까지) 어림
+func _windup_guess(kind: String) -> float:
+	return maxf(float(_mv(kind).ai_windup) * _atk_mult(), MIN_WINDUP)
 
 
 func _start_attack(kind: String) -> void:
 	if spar and not _spar_engaged():
 		_back_to_neutral()   # 대련 상대는 (반격을 켜지 않으면) 때리지 않는다
 		return
-	if squad and not squad.may_attack(self) and not tutor:
-		_back_to_neutral()   # 여럿이 싸울 때 차례가 아니면 반격·연속기도 참는다 (막기·피하기는 한다)
-		return
 	if _mv(kind).has("projectile") and ammo_max > 0 and ammo <= 0:
 		kind = "slash1"   # 수리검이 떨어졌다: 손에 쥔 칼날로 벤다
 	if stamina < float(_mv(kind).cost) * 0.5:
 		_back_to_neutral()
 		return
+	if squad:
+		# 협공: 동료의 칼과 같은 순간에 닿지 않게 엇박자로 들어간다. 지금 안 되면 자리를 잡고 곧 다시 노린다
+		var w := _windup_guess(kind)
+		if not squad.may_start(self, kind, w):
+			_combo_left = 0
+			_back_to_neutral()
+			return
+		squad.started(self, kind, w)
 	_attack = kind
 	if kind == "slash1":
 		_chain_landed = 0
@@ -1357,6 +1381,8 @@ func _stagger_update(_delta: float) -> void:
 
 
 func _stagger(t: float, big: bool = true) -> void:
+	if squad:
+		squad.call_press(self)   # 내가 휘청이면 동료가 대신 몰아쳐 구해 준다
 	sm.go("stagger", {"time": t * build.stun_mult() * _stun_scale, "big": big})
 
 
@@ -1536,6 +1562,8 @@ func _try_hit(data: Dictionary) -> void:
 		add_gauge(info.damage * Weapons.GAUGE.dealt)
 	mind.my_attack_result(info.dir, result)
 	stats["res_" + result] = stats.get("res_" + result, 0) + 1
+	if squad and result in ["hit", "guard_broken"]:
+		squad.call_press(self)   # 틈이 생겼다: 동료가 바로 이어 들어온다
 	match result:
 		"parried":
 			# 맨몸 격투(호신술)에 튕겨나면 더 오래 굳는다
@@ -3058,6 +3086,8 @@ func add_gauge(amount: float) -> void:
 
 
 func _try_special() -> bool:
+	if squad and not squad.may_ult():
+		return false
 	if gauge < Weapons.GAUGE_MAX or target.sm.state == "iron" or randf() > _special_chance:
 		return false
 	var sp := _mv("special")
@@ -3773,7 +3803,7 @@ func _throw_projectiles(data: Dictionary, count: int, spread_deg: float, speed: 
 		if count > 1:
 			a = lerpf(-spread_deg * 0.5, spread_deg * 0.5, float(i) / float(count - 1))
 		var dir := base_dir.rotated(Vector3.UP, deg_to_rad(a))
-		info.damage = int(round(dmg * build.damage_mult() * vkit.damage_mult())) + randi_range(-1, 1)
+		info.damage = int(round(dmg * build.damage_mult() * vkit.damage_mult() * (squad.damage_scale() if squad else 1.0))) + randi_range(-1, 1)
 		Projectile.launch(get_parent(), from, dir, speed, info, self, target, homing)
 
 

@@ -1,11 +1,12 @@
 extends SceneTree
 ## AI 여럿과 싸우기 (1대2 · 1대3) 점검:
 ##  1) 준비: 상대가 사람 수만큼 나오고, 서로 떨어져 서고, 한 명 체력이 줄어 있고, 화면에 카드가 생긴다
-##  2) 싸움: 자동 조종으로 싸우는 동안 '공격 차례'가 번갈아 넘어가고, 두 명 이상이 한꺼번에 휘두르지 않고,
-##     AI 끼리 겹쳐 서지 않는다. 기다리는 AI 는 떨어져 서 있다.
+##  2) 싸움(협공): 자동 조종으로 싸우는 동안 모두가 공격하고, 공격 동작이 서로 겹치고(함께 덤빔),
+##     옆뒤로 둘러싸고, 그래도 칼이 닿는 순간은 엇갈리고, AI 끼리 겹쳐 서지 않는다.
 ##  3) 마무리: 한 명 쓰러뜨리면 "N명 남음" + 내 체력 회복, 모두 쓰러뜨리면 라운드 승리 → 결과 화면, 전적(1대3) 저장
-##  4) 1대1 은 예전 그대로 (차례 나누기 없음)
+##  4) 1대1 은 예전 그대로 (협공 없음)
 ## 실행: godot --headless --fixed-fps 60 -s res://tests/squad_test.gd   (-- n=2 로 1대2, shots=폴더 로 사진)
+## 난이도 재기: -- fight=1 n=1|2|3 secs=150 seed=N diff=... (싸움만 하고 결과 한 줄. 여러 판을 돌려 이긴 수를 본다)
 
 const GAME := preload("res://scenes/main.tscn")
 
@@ -20,9 +21,16 @@ var _max_attackers := 0
 var _multi_frames := 0
 var _overlap_frames := 0
 var _fight_frames := 0
-var _wait_far := 0
-var _wait_samples := 0
-var _holders := {}
+var _group_frames := 0       # 둘 이상 살아 있던 프레임
+var _around := 0
+var _around_samples := 0
+var _starts := {}            # AI -> 휘두르기 시작한 횟수
+var _was := {}
+var _last_strike := [null, -99]
+var _strikes := 0
+var _clash := 0              # 서로 다른 AI 의 칼이 거의 같은 순간에 나온 횟수
+var _fight_only := false     # fight=1
+var _foe: Duelist
 var _hp_before := 0
 var _max_s := 75
 var _t0 := -1
@@ -47,7 +55,9 @@ func _initialize() -> void:
 		elif a.begins_with("react="):
 			_react = int(a.substr(6))
 		elif a.begins_with("n="):
-			_n = clampi(int(a.substr(2)), 2, 3)
+			_n = clampi(int(a.substr(2)), 1, 3)
+		elif a == "fight=1":
+			_fight_only = true
 	if FileAccess.file_exists(Progress.PATH):
 		_backup = FileAccess.get_file_as_string(Progress.PATH)
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(Progress.PATH))
@@ -81,7 +91,7 @@ func _next() -> void:
 	if _game:
 		_game.queue_free()
 		_game = null
-	if _part > 3:
+	if _part > (1 if _fight_only else 3):
 		_finish()
 		return
 	Engine.time_scale = 1.0
@@ -108,7 +118,7 @@ func _process(_delta: float) -> bool:
 
 
 func _live() -> Array:
-	return _game.squad.alive() if _game.squad else []
+	return _game.squad.alive() if _game.squad else [_game.duelist].filter(func(d): return not d.dead)
 
 
 func _fight_part() -> void:
@@ -121,6 +131,8 @@ func _fight_part() -> void:
 	if _f == (61 if _dir != "" else 4):
 		g.hud.hide_menu()
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+		if _fight_only:
+			return
 		var ds: Array = g.duelists
 		var min_gap := 99.0
 		for i in ds.size():
@@ -145,11 +157,11 @@ func _fight_part() -> void:
 	if g.round_over:
 		_report_fight()
 		return
-	if not g.squad.running:
+	if not (g.squad.running if g.squad else g.duelist.active):
 		return
 	# 자동 조종: 지금 공격해 오는 AI 를 보고, 휘두르기 직전에 막고, 빈틈에 벤다
 	var live := _live()
-	var foe: Duelist = g.squad.holder if g.squad.holder else (live[0] if not live.is_empty() else null)
+	var foe := _pick_foe(live, p)
 	if foe == null or p.dead or _f > 60 * _max_s:
 		_report_fight()
 		return
@@ -174,19 +186,28 @@ func _fight_part() -> void:
 		Input.action_release("move_forward")
 	if dist < 2.6 and foe.state in ["recover", "stagger", "circle", "idle", "approach"] and p.sm.state == "free" and _f % 14 == 0:
 		p._request_attack("light")
-	# 공정함: 가까이서 동시에 휘두르는 AI 수, AI 끼리 겹침, 기다리는 AI 의 거리
+	if p.special_ready() and dist < 3.0 and p.sm.state == "free" and foe.state in ["stagger", "recover", "circle", "approach"]:
+		Input.action_release("block")
+		p.try_special()
+	# 협공: 가까이서 함께 공격하는 AI 수, 칼이 나온 순간의 간격, 둘러싼 각도
 	var attackers := 0
 	for d in live:
 		if d.state in ["windup", "strike"] and (d as Node3D).global_position.distance_to(p.global_position) < 4.5:
 			attackers += 1
-		if g.squad.holder:
-			_holders[d.get_instance_id()] = _holders.get(d.get_instance_id(), 0) + (1 if d == g.squad.holder else 0)
-		# 방금 차례를 마치고 물러나는 중인 AI 는 아직 '기다리는' 게 아니다
-		var leaving: bool = d == g.squad._last and g.squad._rest_t > 0.0
-		if d != g.squad.holder and g.squad.holder != null and not leaving and _f % 10 == 0:
-			_wait_samples += 1
-			if (d as Node3D).global_position.distance_to(p.global_position) > 2.5:   # 칼이 닿지 않는 거리
-				_wait_far += 1
+		if d.state == "windup" and _was.get(d) != "windup":
+			_starts[d] = _starts.get(d, 0) + 1
+		if d.state == "strike" and _was.get(d) != "strike":
+			_strikes += 1
+			if _last_strike[0] != d and _f - int(_last_strike[1]) < 6:
+				_clash += 1
+			_last_strike = [d, _f]
+		_was[d] = d.state
+	if live.size() > 1:
+		_group_frames += 1
+	if live.size() > 1 and _f % 10 == 0:
+		_around_samples += 1
+		if _spread(live, p) > 70.0:
+			_around += 1
 	_max_attackers = maxi(_max_attackers, attackers)
 	if attackers >= 2:
 		_multi_frames += 1
@@ -196,10 +217,39 @@ func _fight_part() -> void:
 				_overlap_frames += 1
 	if _f == 900:
 		_shot("s2_fight")
-	if g.squad.holder and _f > 900:
-		var cam := p.camera
-		if cam.is_position_behind(g.squad.holder.global_position):
+	if g.squad and g.squad.threat and _f > 300:
+		if attackers >= 2:
+			_shot_once("s3_together")
+		if p.camera.is_position_behind(g.squad.threat.global_position):
 			_shot_once("s3_arrow_behind")
+
+
+## 누구를 상대할까 (사람 흉내): 곧 칼이 닿을 AI 가 가까이 있으면 그쪽, 아니면 보던 상대를 계속, 없으면 가까운 상대
+func _pick_foe(live: Array, p: Player) -> Duelist:
+	var best: Duelist = null
+	var best_s := INF
+	for d in live:
+		var s: float = (d as Node3D).global_position.distance_to(p.global_position)
+		if d.state == "windup" and s < 3.6:
+			s = -5.0 + d._windup_len - d._state_t
+		if d == _foe:
+			s -= 0.8
+		if s < best_s:
+			best_s = s
+			best = d
+	_foe = best
+	return best
+
+
+## 나를 가운데 두고 AI 들이 벌어진 각도 (가장 크게 벌어진 둘 사이, 도)
+func _spread(live: Array, p: Player) -> float:
+	var most := 0.0
+	for a in live:
+		for b in live:
+			var va: Vector3 = a.global_position - p.global_position
+			var vb: Vector3 = b.global_position - p.global_position
+			most = maxf(most, rad_to_deg(Vector2(va.x, va.z).angle_to(Vector2(vb.x, vb.z))))
+	return most
 
 
 var _taken := {}
@@ -215,16 +265,19 @@ func _report_fight() -> void:
 	for a in ["block", "move_forward"]:
 		Input.action_release(a)
 	var g := _game
-	var who := 0
-	for k in _holders:
-		if int(_holders[k]) > 30:
-			who += 1
-	var multi_pct := 100.0 * _multi_frames / maxf(_fight_frames, 1.0)
-	_check("차례가 번갈아 넘어감", (g.squad.swaps >= 3 and who >= 2) or _fight_frames < 60 * 20, "넘김 %d번, 차례 가진 AI %d명" % [g.squad.swaps, who])
-	_check("한꺼번에 휘두르지 않음", multi_pct < 2.0, "최대 %d명, 겹친 시간 %.1f%%" % [_max_attackers, multi_pct])
+	var who := _starts.size()
+	var multi_pct := 100.0 * _multi_frames / maxf(_group_frames, 1.0)
+	var out := "졌음" if g.player.dead else ("이김" if g.round_over else "시간 끝")
+	print("SQUAD 싸움 결과: %s, 남은 상대 %d명, 내 체력 %d, %.0f초, 함께 공격 %.0f%%, 도와주기 %d번" % [out, _live().size(), g.player.hp,
+			_fight_frames / 60.0, multi_pct, g.duelists.reduce(func(n, d): return n + int(d.stats.get("cover", 0)), 0)])
+	if _fight_only:
+		_next()
+		return
+	_check("모두 공격에 나섬", who == _n, "%d명 %s" % [who, str(_starts.values())])
+	_check("함께 덤빔 (공격이 겹친 시간)", multi_pct >= 2.0 and _max_attackers >= 2, "최대 %d명, %.1f%%" % [_max_attackers, multi_pct])
+	_check("옆뒤로 둘러쌈", _around >= _around_samples * (0.4 if _n > 2 else 0.15), "%d / %d" % [_around, _around_samples])
+	_check("칼이 닿는 순간은 엇갈림", _clash <= maxi(2, _strikes / 8), "겹침 %d / 공격 %d번" % [_clash, _strikes])
 	_check("AI 끼리 겹쳐 서지 않음", _overlap_frames < _fight_frames * 0.03, "%d / %d 프레임" % [_overlap_frames, _fight_frames])
-	_check("기다리는 AI 는 떨어져 있음", _wait_samples > 0 and _wait_far >= _wait_samples * 0.8, "%d / %d" % [_wait_far, _wait_samples])
-	print("SQUAD 싸움 결과: %s" % ("졌음" if g.player.dead else ("이김" if g.round_over else "시간 끝")) + ", 남은 상대 %d명, 내 체력 %d, %.0f초" % [_live().size(), g.player.hp, _fight_frames / 60.0])
 	_next()
 
 
@@ -250,7 +303,7 @@ func _finish_part() -> void:
 		_check("한 명 쓰러짐 → 남은 수", _live().size() == _n - 1 and not g.round_over, "%d명 남음" % _live().size())
 		_check("쓰러뜨리면 체력 회복", p.hp == mini(p.max_hp, _hp_before + roundi(p.max_hp * SquadDirector.HEAL_ON_DOWN)), "%d → %d" % [_hp_before, p.hp])
 		_check("쓰러진 상대에서 조준 옮김", p.opponent != g.duelists[0] and not (p.opponent as Duelist).dead)
-		_check("차례는 살아 있는 상대만", g.squad.holder == null or not g.squad.holder.dead)
+		_check("위협 표시는 살아 있는 상대만", g.squad.threat == null or not g.squad.threat.dead)
 	if t == 50:
 		for d in _live():
 			d._apply_damage(9999, Vector3.FORWARD, true)

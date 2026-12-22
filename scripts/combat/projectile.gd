@@ -88,6 +88,11 @@ func _ready() -> void:
 	_ray.hit_from_inside = false
 	if thrower is CollisionObject3D:
 		_ray.exclude = [(thrower as CollisionObject3D).get_rid()]
+	if thrower is Duelist and (thrower as Duelist).squad:
+		# 협공하는 AI 끼리는 서로의 화살·수리검에 맞지 않는다 (되튕겨 나온 것은 _reflect 에서 다시 정한다)
+		for mate in (thrower as Duelist).squad.alive():
+			if mate != thrower:
+				_ray.exclude = _ray.exclude + [(mate as Duelist).get_rid()]
 	_face()
 	_make_tail.call_deferred()
 

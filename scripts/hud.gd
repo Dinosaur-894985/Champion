@@ -1009,7 +1009,7 @@ func _add_squad_row() -> void:
 		items.append([Game.SQUAD_NAMES[n], "squad_%d" % n, str(n)])
 	_choice_row("인원", items, str(Game.squad_count()), 128)
 	if Game.squad_count() > 1:
-		_add_note("한 번에 한 명씩 번갈아 덤벼요 (머리 위 붉은 표시) · 한 명 쓰러뜨릴 때마다 체력 회복")
+		_add_note("둘러싸고 함께 덤벼요 (붉은 화살표 = 화면 밖에서 오는 공격) · 한 명 쓰러뜨릴 때마다 체력 회복")
 
 
 ## 친구와 대결: 코드 넣는 칸 + 들어가기
@@ -1817,7 +1817,7 @@ func set_focus(d: Duelist) -> void:
 		_board.queue_redraw()
 
 
-## 조준점 둘레 방향 표시가 따라갈 상대 (여럿이면 지금 공격 차례인 상대)
+## 조준점 둘레 방향 표시가 따라갈 상대 (여럿이면 가장 먼저 닿을 공격을 하는 상대)
 func set_dir_source(d: Duelist) -> void:
 	_dir_ind.opponent = d
 
