@@ -65,6 +65,20 @@ const SHOTS := {
 	"u_magic": {"map": "c", "me": "magic", "skills": ["reflect", "time_slow"], "style": "pilgrim", "color": 6, "opp": "봉술가", "cam": "fp", "frames": 250, "ult": true},
 	"u_squad": {"map": "c", "me": "greatsword", "skills": ["iron_guard", "sprint"], "style": "heavy", "color": 0, "opp": "암살자", "squad": 3, "cam": "fp", "frames": 260, "ult": true},
 	"editor2": {"map": "a", "me": "sword", "skills": ["wall", "blink"], "style": "guard", "color": 0, "cam": "editor", "frames": 300, "seq2": true},
+	# 2026-12-22 소개영상 다시: 스킬을 섞고 막고 피하는 역동적 싸움 (어려움 AI, 필살기 두 번)
+	"d_sword": {"map": "a", "me": "sword", "skills": ["blink", "rewind"], "style": "guard", "color": 0, "opp": "광전사", "cam": "fp", "frames": 260, "ult": true, "dyn": true, "diff": "hard"},
+	"d_greatsword": {"map": "d", "me": "greatsword", "skills": ["grapple", "iron_guard"], "style": "mech", "color": 1, "opp": "검객", "cam": "fp", "frames": 260, "ult": true, "dyn": true, "diff": "hard"},
+	"d_daggers": {"map": "b", "me": "daggers", "skills": ["haste", "decoy"], "style": "gale", "color": 2, "opp": "사냥꾼", "cam": "fp", "frames": 260, "ult": true, "dyn": true, "diff": "hard"},
+	"d_spear": {"map": "c", "me": "spear", "skills": ["grapple", "time_slow"], "style": "lancer", "color": 5, "opp": "사슬꾼", "cam": "fp", "frames": 260, "ult": true, "dyn": true, "diff": "hard"},
+	"d_hammer": {"map": "d", "me": "hammer", "skills": ["sprint", "iron_guard"], "style": "mech", "color": 3, "opp": "암살자", "cam": "fp", "frames": 260, "ult": true, "dyn": true, "diff": "hard"},
+	"d_kusa": {"map": "a", "me": "kusarigama", "skills": ["blink", "time_slow"], "style": "shadow", "color": 4, "opp": "궁수", "cam": "fp", "frames": 260, "ult": true, "dyn": true, "diff": "hard"},
+	"d_fists": {"map": "c", "me": "fists", "skills": ["haste", "rewind"], "style": "brawler", "color": 7, "opp": "검객", "cam": "fp", "frames": 260, "ult": true, "dyn": true, "diff": "hard"},
+	"d_staff": {"map": "b", "me": "staff", "skills": ["reflect", "sprint"], "style": "monk", "color": 6, "opp": "총잡이", "cam": "fp", "frames": 260, "ult": true, "dyn": true, "diff": "hard"},
+	"d_bow": {"map": "b", "me": "bow", "skills": ["mark", "blink"], "style": "lancer", "color": 5, "opp": "망치꾼", "cam": "fp", "frames": 260, "ult": true, "dyn": true, "diff": "hard"},
+	"d_pistol": {"map": "c", "me": "pistol", "skills": ["blink", "decoy"], "style": "gale", "color": 3, "opp": "격투가", "cam": "fp", "frames": 260, "ult": true, "dyn": true, "diff": "hard"},
+	"d_magic": {"map": "a", "me": "magic", "skills": ["reflect", "time_slow"], "style": "pilgrim", "color": 6, "opp": "봉술가", "cam": "fp", "frames": 260, "ult": true, "dyn": true, "diff": "hard"},
+	"d_shuriken": {"map": "d", "me": "shuriken", "skills": ["blink", "reflect"], "style": "shadow", "color": 2, "opp": "광전사", "cam": "fp", "frames": 260, "ult": true, "dyn": true, "diff": "hard"},
+	"d_finish": {"map": "b", "me": "sword", "skills": ["blink", "haste"], "style": "guard", "color": 0, "opp": "검객", "cam": "fp", "frames": 260, "finish": true},
 	"editor": {"map": "a", "me": "sword", "skills": ["wall", "blink"], "style": "guard", "color": 0, "cam": "editor", "frames": 210},
 	"finish": {"map": "a", "me": "spear", "skills": ["wall", "double_jump"], "style": "lancer", "color": 0, "opp": "수리검사",
 		"cam": "fp", "frames": 250, "finish": true},
@@ -100,7 +114,7 @@ func _initialize() -> void:
 	Game.map_choice = _cfg.map
 	Game.mix_override = 1
 	Game.rounds_override = 1
-	Game.difficulty = "normal"
+	Game.difficulty = str(_cfg.get("diff", "normal"))
 	var me := CharacterBuild.new()
 	me.name = "바운드"
 	me.weapon = _cfg.me
@@ -128,6 +142,11 @@ func _process(_delta: float) -> bool:
 		Engine.time_scale = 12.0
 	if _f == 12:
 		Engine.time_scale = 1.0
+	# 숫자 세기를 건너뛰면 '싸워라!' 글자가 남는다 → 처음 잠깐 숨긴다
+	# 녹화는 실제 시간보다 느려서 '싸워라!' 글자가 계속 남는다 → 조금 보여준 뒤 지운다
+	if _f == 40 and _game.hud.get("_match_fx") != null:
+		_game.hud._match_fx.clear()
+		_game.hud._match_fx.queue_redraw()
 	if _f >= _cfg.frames:
 		quit()
 		return false
@@ -146,8 +165,13 @@ func _process(_delta: float) -> bool:
 	var p: Player = _game.player
 	if _f == 2:
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
-		p.max_hp = 100000
-		p.hp = 100000
+		if not _cfg.get("dyn", false):
+			p.max_hp = 100000
+			p.hp = 100000
+	# 역동 장면: 체력 칸이 실제처럼 깎이되 쓰러지지는 않게 (45% 아래로 가면 80% 로)
+	if _cfg.get("dyn", false) and p.hp < p.max_hp * 0.45:
+		p.hp = int(p.max_hp * 0.8)
+		p.hp_changed.emit(p.hp, p.max_hp)
 	if _f < 12:
 		_face(p, 1.0)
 		return false
@@ -278,7 +302,33 @@ func _pilot(p: Player, ai: Duelist) -> void:
 		Input.action_press("move_left")
 	else:
 		Input.action_release("move_left")
+	if _cfg.get("dyn", false):
+		_dyn_skills(p, ai, dist)
 	var threat: bool = ai.state == "windup" and (ai._windup_len - ai._state_t) < 0.16 and dist < 3.4
+	if threat and _cfg.get("dyn", false):
+		# 상대가 휘두를 때마다 막기·옆으로 피하기·뛰어오르기 중 하나 (한 번 정하면 그 공격 동안 유지)
+		if _react_pick == "":
+			var r := _rng.randf()
+			_react_pick = "block" if r < 0.5 else ("dodge" if r < 0.85 else "jump")
+		match _react_pick:
+			"dodge":
+				p.try_dash(Vector2(-1.0 if _rng.randf() < 0.5 else 1.0, 0.0))
+				_counter_at = _f + 8
+				return
+			"jump":
+				Input.action_press("jump")
+				_jump_release = _f + 3
+				_counter_at = _f + 10
+				return
+	if ai.state != "windup":
+		_react_pick = ""
+	if _jump_release > 0 and _f >= _jump_release:
+		_jump_release = -1
+		Input.action_release("jump")
+	if _counter_at > 0 and _f >= _counter_at and dist < 3.2:
+		_counter_at = -1
+		p.attack_pressed(["left", "right", "up"][_rng.randi_range(0, 2)], 0.0)
+		_hold = 2
 	if threat:
 		p.set_guard(ai.attack_dir() if ai.attack_dir() != "" else "side")
 		Input.action_press("block")
@@ -297,6 +347,43 @@ func _pilot(p: Player, ai: Duelist) -> void:
 		_hold = 10 if p.weapon == "bow" else 2
 
 
+var _react_pick := ""
+var _counter_at := -1
+var _jump_release := -1
+var _skill_last := -999
+
+
+## 스킬을 때맞춰 쓴다: 이동 스킬은 멀 때 파고들기, 지키는 스킬은 상대가 휘두를 때
+func _dyn_skills(p: Player, ai: Duelist, dist: float) -> void:
+	if _f - _skill_last < 40 or not p.sm.state in ["free", "attack", "block"]:
+		return
+	for sk in p.build.skills:
+		if not CharacterBuild.SKILLS[sk].active or not p.skills.can_use(sk):
+			continue
+		var go := false
+		match sk:
+			"blink", "grapple", "haste", "sprint":
+				go = dist > 5.0
+			"mark":
+				go = dist < 10.0
+			"reflect", "iron_guard", "time_slow", "decoy", "rewind":
+				go = ai.state == "windup" and dist < 4.0
+		if go and p.use_skill(sk):
+			_skill_last = _f
+			print("SKILL %s frame=%d" % [sk, _f])
+			return
+
+
+func _blocked(p: Player, dir: Vector3) -> bool:
+	dir.y = 0.0
+	if dir.length() < 0.01:
+		return false
+	var from := p.global_position + Vector3.UP * 0.9
+	var q := PhysicsRayQueryParameters3D.create(from, from + dir.normalized() * 2.5)
+	q.exclude = [p.get_rid()]
+	return not p.get_world_3d().direct_space_state.intersect_ray(q).is_empty()
+
+
 ## 원거리 무기: 거리를 벌리고, 옆으로 돌며 쏘고, 붙으면 뒤로 빠진다
 var _kite_side := 1
 
@@ -304,13 +391,20 @@ var _kite_side := 1
 func _kite(p: Player, ai: Duelist, dist: float) -> void:
 	for a in ["move_forward", "move_back", "move_left", "move_right"]:
 		Input.action_release(a)
+	if _cfg.get("dyn", false):
+		_dyn_skills(p, ai, maxf(0.0, 10.0 - dist))   # 원거리는 가까울 때 빠지는 스킬로
 	if _f % 50 == 0:
 		_kite_side = -_kite_side
 	var side := "move_right" if _kite_side > 0 else "move_left"
 	if dist > 13.0:
 		Input.action_press("move_forward")
 	elif dist < 8.0:
-		Input.action_press("move_back")
+		# 뒤가 막혔으면(벽·기둥) 물러나지 말고 옆으로 돈다
+		if not _blocked(p, p.global_transform.basis.z):
+			Input.action_press("move_back")
+		elif _blocked(p, p.global_transform.basis.x * float(_kite_side)):
+			_kite_side = -_kite_side
+			side = "move_right" if _kite_side > 0 else "move_left"
 		Input.action_press(side)
 		# 바짝 붙으면 뒤로 비스듬히 피한다 (blink 가 있으면 순간이동)
 		if dist < 4.0 and _f % 18 == 0:
