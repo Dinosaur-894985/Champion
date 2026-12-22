@@ -1,10 +1,10 @@
 extends SceneTree
-## 두 손 무기(대검·창·봉·망치): 모든 공격 준비·휘두르기 자세에서 왼손이 자루를 잡고 있는지 센다.
+## 두 손 무기(대검·창·봉·망치·대낫): 모든 공격 준비·휘두르기 자세에서 왼손이 자루를 잡고 있는지 센다.
 ## 실행: godot --headless --fixed-fps 60 -s res://tests/two_hand_grip_test.gd [-- only=spear]
 ## "TWOHAND => OK" : 자세 끝(잡힌 뒤)에서 왼손을 놓는 자세가 MAX_FREE 개 이하
 
 const DT := 1.0 / 60.0
-const WEAPONS := ["greatsword", "spear", "staff", "hammer"]
+const WEAPONS := ["greatsword", "spear", "staff", "hammer", "scythe"]
 const MAX_FREE := 0
 
 var _rigs := {}

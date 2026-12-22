@@ -58,9 +58,13 @@ static func launch(world: Node, from: Vector3, dir: Vector3, speed: float, hit_i
 	return p
 
 
+const SHIELD_RANGE := 17.0      # 던진 방패가 나가는 거리 (더 가면 돌아온다)
+const SHIELD_BACK := 24.0       # 돌아올 때 빠르기 (점점 빨라진다)
+var _returning := false        # 방패: 던진 사람 손으로 돌아가는 중
+var _back_t := 0.0
 var _arrow := false            # 활의 화살 (돌지 않고 나는 쪽을 향한다)
 var _arrow_node: Node3D
-var _shot := ""                # "arrow" 화살, "bullet" 총알, "orb" 마력 구슬, "" 수리검
+var _shot := ""                # "arrow" 화살, "bullet" 총알, "orb" 마력 구슬, "shield" 방패, "" 수리검
 var _straight := false         # 돌지 않고 나는 쪽을 향한다 (화살·총알·구슬)
 
 
@@ -91,6 +95,16 @@ func _ready() -> void:
 	_model.material_override = m
 	_model.scale = Vector3.ONE * 1.35
 	_model.visible = not _straight
+	if _shot == "shield":
+		# 방패: 앞면을 위로 비스듬히 눕혀 원반처럼 돌며 난다
+		_model.mesh = null
+		_model.material_override = null
+		_model.scale = Vector3.ONE
+		var hold := Node3D.new()
+		hold.rotation_degrees = Vector3(55, 0, 0)
+		_model.add_child(hold)
+		Weapons.build_model(hold, "shield", true, {"accent": info.get("accent", Color(0.08, 0.55, 0.56))})
+	add_to_group("projectiles")
 	add_child(_model)
 	_ray.collision_mask = 1 | 2 | 4 | Decoy.LAYER
 	_ray.hit_from_inside = false
@@ -122,6 +136,10 @@ func _make_tail() -> void:
 		style = "arrow_tail"
 	elif _shot == "bullet":
 		style = "bullet_tail"
+	elif _shot == "shield":
+		style = "shield_tail"
+		a.position = Vector3(0.22, 0, 0)
+		b.position = Vector3(-0.22, 0, 0)
 	elif _shot == "orb":
 		style = "orb_tail"
 		a.position.y = 0.07
@@ -152,13 +170,20 @@ func _physics_process(delta: float) -> void:
 			if Vector2(d.x, d.z).length() < PICK_RADIUS and absf(d.y) < 2.2 and thrower.pick_up_star():
 				queue_free()
 		return
+	if _returning:
+		_fly_back(delta)
+		return
+	if _shot == "shield" and (_life <= 0.0 or origin.distance_to(global_position) > SHIELD_RANGE):
+		_come_back()
+		return
 	if _life <= 0.0:
 		queue_free()
 		return
 	if _bounced:
 		velocity.y -= 18.0 * delta
 	else:
-		velocity.y -= GRAVITY * delta
+		if _shot != "shield":
+			velocity.y -= GRAVITY * delta
 		if homing > 0.0 and is_instance_valid(target) and target.get("dead") != true:
 			var want := (_aim_point(target) - global_position)
 			if want.dot(velocity) > 0.0:   # 이미 지나쳤으면 따라가지 않는다
@@ -221,6 +246,45 @@ func _clear(a: Vector3, b: Vector3) -> bool:
 	return get_world_3d().direct_space_state.intersect_ray(q).is_empty()
 
 
+## 돌풍에 날려 되돌아간다 (WeaponKit.deflect). 되돌렸으면 true
+func blow_back(by: Node3D) -> bool:
+	if _stuck or _bounced or _returning or not is_instance_valid(thrower) or thrower == by or bool(thrower.get("dead")):
+		return false
+	if by is Fighter and (by as Fighter).is_ally(thrower):
+		return false
+	Fx.sparks(get_parent(), global_position, -velocity.normalized(), 14, UltKit.C_TEMPEST)
+	Audio.play("parry", global_position, -5.0, 1.3)
+	if _shot == "shield":
+		_come_back()
+		return true
+	_reflect(by, 1.0)
+	info.reflected = true
+	return true
+
+
+## 방패: 어디에 닿았든 던진 사람 손으로 돌아간다
+func _come_back() -> void:
+	_returning = true
+	target = null
+	_back_t = 0.0
+	if is_in_group("projectiles"):
+		remove_from_group("projectiles")
+
+
+func _fly_back(delta: float) -> void:
+	_back_t += delta
+	if not is_instance_valid(thrower) or thrower.get("dead") == true:
+		queue_free()
+		return
+	var to := thrower.global_position + Vector3.UP * 1.1
+	global_position = global_position.move_toward(to, (SHIELD_BACK + 30.0 * _back_t) * delta)
+	_model.rotate_object_local(Vector3.UP, SPIN * delta)
+	if global_position.distance_to(to) < 0.7 or _back_t > 2.0:
+		if thrower.has_method("catch_shield"):
+			thrower.catch_shield()
+		queue_free()
+
+
 func _strike(body: Node3D, dir: Vector3) -> void:
 	var flat := Vector3(dir.x, 0, dir.z)
 	flat = flat.normalized() if flat.length() > 0.01 else Vector3.FORWARD
@@ -236,6 +300,15 @@ func _strike(body: Node3D, dir: Vector3) -> void:
 		result = str(body.take_hit(hit_info, flat, thrower))
 	if is_instance_valid(thrower) and thrower.has_method("on_projectile_result"):
 		thrower.on_projectile_result(result, info, body)
+	if _shot == "shield" and (result not in ["dodged", "none"] or body.get("net_puppet") == true):
+		# 방패는 맞든 막히든 튕겨 돌아온다 (온라인 상대 몸은 상대 컴퓨터가 판정한다)
+		if UltKit.landed(result):
+			Fx.impact(get_parent(), global_position, dir + Vector3.UP * 0.2, Color(0.75, 0.1, 0.08), 10)
+			Audio.play("hit_shield", global_position)
+			Fx.hitstop(get_parent(), Weapons.hitstop_time("shield", str(info.get("guard", "")) == "break"))
+		Fx.sparks(get_parent(), global_position, -dir, 16, Color(1.0, 0.85, 0.5))
+		_come_back()
+		return
 	match result:
 		"dodged", "none":
 			# 피했다: 그대로 지나간다 (다시 맞지 않게 그 상대는 빼고)
@@ -331,6 +404,11 @@ func _reflect(by: Node3D, mult := 0.7) -> void:
 
 
 func _stick(normal: Vector3) -> void:
+	if _shot == "shield":
+		Audio.play("clash_shield", global_position, -5.0)
+		Fx.sparks(get_parent(), global_position, normal, 10, Color(1.0, 0.85, 0.5))
+		_come_back()
+		return
 	_stuck = true
 	if is_instance_valid(_tail):
 		_tail.emitting = false

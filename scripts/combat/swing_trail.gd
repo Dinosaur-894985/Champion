@@ -39,6 +39,14 @@ const STYLES := {
 	"pistol": {"life": 0.09, "base": 0.9, "head": Color(1.0, 0.92, 0.65), "tail": Color(0.9, 0.55, 0.2), "alpha": 0.8},
 	# 마법 지팡이: 수정 끝이 그리는 빛의 호
 	"magic": {"life": 0.24, "base": 0.35, "head": Color(0.85, 0.95, 1.0), "tail": Color(0.45, 0.35, 1.0), "alpha": 0.85},
+	# 방패와 한손검: 짧고 곧은 자취. 하얀빛에서 청동빛으로
+	"shield": {"life": 0.17, "base": 0.6, "head": Color(1.0, 0.97, 0.85), "tail": Color(0.95, 0.6, 0.25), "alpha": 0.88},
+	# 대낫: 날 끝이 그리는 아주 넓은 초승달. 옅은 연보라에서 짙은 보라로
+	"scythe": {"life": 0.27, "base": 0.5, "head": Color(0.92, 0.85, 1.0), "tail": Color(0.5, 0.15, 0.85), "alpha": 0.9},
+	# 부채: 살랑이는 바람결 (두 손 모두)
+	"fan": {"life": 0.2, "base": 0.55, "head": Color(0.9, 1.0, 0.96), "tail": Color(0.25, 0.85, 0.7), "alpha": 0.75},
+	# 날아가는 방패 뒤의 넓은 꼬리
+	"shield_tail": {"life": 0.2, "base": 1.0, "head": Color(1.0, 0.95, 0.75), "tail": Color(0.95, 0.55, 0.2), "alpha": 0.7},
 	# 날아가는 총알 뒤의 가는 빛줄기
 	"bullet_tail": {"life": 0.07, "base": 1.0, "head": Color(1.0, 0.95, 0.75), "tail": Color(1.0, 0.6, 0.2), "alpha": 0.8},
 	# 마력 구슬 뒤의 굵은 꼬리

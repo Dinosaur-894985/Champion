@@ -456,7 +456,9 @@ func _update_trails() -> void:
 		swinging = true
 	var kicking := swinging and limb.begins_with("kick")
 	var arms := swinging and not kicking
-	_trail.emitting = arms and (weapon != "fists" or hand != "l")
+	_trail.emitting = arms and (weapon not in ["fists", "shield"] or hand != "l")
+	if weapon == "shield":
+		rig.set_left_shown(not shield_away())
 	_trail.boost = _attack == "special"
 	if _trail_l != null:
 		_trail_l.emitting = arms and (weapon != "fists" or hand != "r")
@@ -536,8 +538,19 @@ func _think() -> void:
 	if kite > 0.0 and _dist < 4.2 and stamina > 45.0 and is_on_floor() and randf() < 0.3 * kite:
 		_dash_dir(-1.0, 0.45)
 		return
-	# 사슬낫: 중간 거리면 사슬을 던져 끌어온다
-	if wai.has("chain") and _dist > 3.2 and _dist < float(_mv("heavy").reach) - 0.4 and absf(_dy) < 1.5 \
+	# 방패: 떨어져 있으면 방패를 던진다
+	if wai.has("shield_throw") and not shield_away() and _dist > 3.8 and _dist < 13.0 and absf(_dy) < 2.0 \
+			and randf() < 0.3 * float(wai.shield_throw) and _clear_line_to_target():
+		_combo_left = 0
+		_start_attack("charge")
+		return
+	# 쌍부채: 붙어서 몰아치는 상대나 공중에 뜬 상대는 돌풍으로 밀어낸다
+	if wai.has("gust") and _dist < 4.0 and randf() < (0.3 if target.attack_threat() or not target.is_on_floor() else 0.07) * float(wai.gust):
+		_combo_left = 0
+		_start_attack("heavy")
+		return
+	# 사슬낫·대낫: 중간 거리면 걸어서 끌어온다
+	if wai.has("chain") and _dist > (2.6 if weapon == "scythe" else 3.2) and _dist < float(_mv("heavy").reach) - 0.4 and absf(_dy) < 1.5 \
 			and randf() < 0.3 * float(wai.chain) and _clear_line_to_target():
 		_combo_left = 0
 		_start_attack("heavy")
@@ -808,6 +821,8 @@ func _answer_ult() -> bool:
 			_ult_dodge_later(wu + act * 0.75)
 		"javelin", "bolt", "meteor":
 			_ult_dodge_later(wu)
+		"bulwark", "reap", "tempest":
+			_ult_dodge_later(wu, 0.0)   # 곧게 오거나 크게 휩쓴다: 때맞춰 옆으로
 		"dance":
 			return false   # 순간이동 베기는 피할 수 없다: 예전처럼 막거나 버틴다
 		_:
@@ -982,6 +997,8 @@ func _start_attack(kind: String) -> void:
 		return
 	if _mv(kind).has("projectile") and ammo_max > 0 and ammo <= 0:
 		kind = "slash1"   # 수리검이 떨어졌다: 손에 쥔 칼날로 벤다
+	if needs_shield(_mv(kind)):
+		kind = "slash1"   # 방패가 아직 날아가 있다
 	if stamina < float(_mv(kind).cost) * 0.5:
 		_back_to_neutral()
 		return
@@ -1232,6 +1249,11 @@ func _strike_enter(_d: Dictionary) -> void:
 	rig.set_pose(data.body.strike, 30.0, str(data.get("hand", "")))
 	if _is_ult(data):
 		_ult_strike(data)
+	if data.get("gust", false):
+		WeaponKit.gust_fx(get_parent(), global_position + Vector3.UP * 1.25 - global_transform.basis.z * 0.7, -global_transform.basis.z,
+				float(data.reach), _attack == "charge")
+	if data.has("hook_away"):
+		WeaponKit.hook_fx(get_parent(), global_position + Vector3.UP * 1.1, -global_transform.basis.z, float(data.reach), float(data.active) * 1.4)
 	_kick_pose(data, 1.0)
 	if not rig.bow_model.is_empty():
 		Weapons.set_bow_draw(rig.bow_model, 0.0)
@@ -1259,6 +1281,10 @@ func _strike_update(_delta: float) -> void:
 	var data: Dictionary = _mv(_attack)
 	_turn_speed = 0.5
 	_move = -global_transform.basis.z * float(data.lunge) if _dist > 1.3 else Vector3.ZERO
+	if data.has("rush") and not _hit_done and _dist > 1.2:
+		_move = -global_transform.basis.z * float(data.rush)
+	if data.get("gust", false) and _ult_live():
+		stats["deflect"] = stats.get("deflect", 0) + WeaponKit.deflect(self, global_position + Vector3.UP * 1.3, -global_transform.basis.z, float(data.reach) + 1.0)
 	if _attack in ["run_thrust", "sweep"] and _dist > 1.3:
 		_move = -global_transform.basis.z * (RUN_SPEED if _attack == "run_thrust" else SLIDE_SPEED) * 0.7
 	if _attack == "special" and data.effect in ["rush", "takedown"] and not _hit_done:
@@ -1532,7 +1558,7 @@ func _try_hit(data: Dictionary) -> void:
 		return
 	var facing := -global_transform.basis.z
 	facing.y = 0
-	if facing.normalized().dot(_dir) < (HIT_ANGLE if data.get("effect", "") != "whirl" else -1.0) and not data.has("sweep_dot"):
+	if facing.normalized().dot(_dir) < (0.25 if data.has("wide") else HIT_ANGLE if data.get("effect", "") != "whirl" else -1.0) and not data.has("sweep_dot"):
 		return
 	if data.get("ground_only", false) and not target.is_on_floor():
 		return   # 땅을 타고 퍼지는 충격파: 뛰어오르면 피한다
@@ -1547,6 +1573,7 @@ func _try_hit(data: Dictionary) -> void:
 	}
 	if float(data.get("pull", 0.0)) > 0.0:
 		info.pull = float(data.pull)
+	WeaponKit.hook_bonus(data, target, _dir, info)
 	var slam := Weapons.slam_bonus(weapon, _attack, _chain_landed)
 	if not slam.is_empty():
 		info.damage = int(round(float(info.damage) * float(slam.damage_mult)))
@@ -1562,6 +1589,9 @@ func _try_hit(data: Dictionary) -> void:
 func _attack_answer(result: String, info: Dictionary) -> void:
 	if result == "pending":
 		return
+	if result in ["blocked", "parried"] and _mv(_attack).get("gust", false):
+		mind.my_attack_result(info.dir, result)
+		return   # 바람은 막혀도 부채가 튕기지 않는다
 	if result in ["hit", "wrong_guard"] and _attack in ["slash1", "slash2"] and Weapons.fixed_combo(weapon):
 		_chain_landed += 1
 	if result in ["hit", "guard_broken", "wrong_guard"] and _attack != "special":
@@ -1768,6 +1798,14 @@ func _take_hit(info: Dictionary, dir: Vector3) -> String:
 	var ug := _ult_guard_ai(info, dir)
 	if ug != "":
 		return ug
+	if state in ["windup", "strike"] and _iframes <= 0.0 and (state == "strike" or _state_t > _windup_len * 0.35) \
+			and WeaponKit.bash_blocks(_mv(_attack), info, -global_transform.basis.z, -dir):
+		# 방패 돌진: 막으면서 그대로 밀고 들어온다
+		_play("clash_shield")
+		Fx.sparks(get_parent(), global_position + Vector3.UP * 1.2 - global_transform.basis.z * 0.7, -dir, 20)
+		combat_event.emit("상대가 방패로 밀고 들어온다!", Color(1.0, 0.85, 0.5))
+		spend_stamina(5.0)
+		return "blocked"
 	# 표식이 붙었거나 질주 모드를 켠 채면 더 아프다
 	var damage: int = int(round(float(info.damage) * _taken_scale * skills.damage_taken_mult() * (float(CharacterBuild.SKILLS.mark.bonus) if skills.is_marked() else 1.0)))
 	var big: bool = info.react == "stagger"
@@ -1802,7 +1840,7 @@ func _take_hit(info: Dictionary, dir: Vector3) -> String:
 			and not AttackDir.blocks(guard_dir, info.get("dir", "")):
 		# 막는 방향이 틀렸다: 반만 막는다 (피해 절반, 큰 공격이면 살짝 움찔)
 		stats["wrong_guard"] = stats.get("wrong_guard", 0) + 1
-		spend_stamina(float(BLOCK_COST.get(info.react, 12.0)) * float(info.get("pressure", 1.0)) * Weapons.stat(weapon, "block_cost"))
+		spend_stamina(float(BLOCK_COST.get(info.react, 12.0)) * float(info.get("pressure", 1.0)) * block_cost_mult())
 		if info.guard == "break" or stamina <= 0.0:
 			_play("guard_break")
 			combat_event.emit("가드 깨기!", Color(1.0, 0.75, 0.3))
@@ -1842,7 +1880,7 @@ func _take_hit(info: Dictionary, dir: Vector3) -> String:
 			return "hit"
 		_play(_wsnd("clash"))
 		_push = dir * (4.0 if big else 2.0)
-		spend_stamina(float(BLOCK_COST.get(info.react, 12.0)) * float(info.get("pressure", 1.0)) * Weapons.stat(weapon, "block_cost"))
+		spend_stamina(float(BLOCK_COST.get(info.react, 12.0)) * float(info.get("pressure", 1.0)) * block_cost_mult())
 		add_gauge(Weapons.GAUGE.block)
 		if stamina <= 0.0:
 			# 기력이 바닥나 막기가 깨졌다
@@ -3183,6 +3221,12 @@ func _try_special() -> bool:
 			ok = _dist > 2.0 and _dist < float(sp.leap_range) - 1.0
 		"gundance":
 			ok = _dist > 2.0 and _dist < 20.0 and _clear_line_to_target()
+		"bulwark":
+			ok = _dist > 1.2 and _dist < float(sp.rush_speed) * float(sp.active) - 2.0 and _clear_line_to_target()
+		"reap":
+			ok = _dist < float(sp.radius) - 1.2 and target.is_on_floor() and _clear_line_to_target()
+		"tempest":
+			ok = _dist > 1.8 and _dist < 12.0 and _clear_line_to_target()
 	if not ok or absf(_dy) > 1.2:
 		return false
 	gauge = 0.0
@@ -3246,7 +3290,8 @@ func _special_strike(data: Dictionary) -> void:
 # ---------------- 무기별 필살기 (2026-12 개편, 플레이어와 같은 것) ----------------
 # 공용 효과·판정은 UltKit. 온라인 상대 몸(NetDuelist)은 _ult_live() 가 false: 보이기만 하고 맞히거나 몸을 옮기지 않는다.
 
-const ULT_EFFECTS := ["vow", "colossus", "dance", "javelin", "spinwall", "orbit", "meteor", "vortex", "snipe", "leap", "gundance"]
+const ULT_EFFECTS := ["vow", "colossus", "dance", "javelin", "spinwall", "orbit", "meteor", "vortex", "snipe", "leap", "gundance",
+		"bulwark", "reap", "tempest"]
 
 var _ult := {}
 var _ult_drive := false          # 필살기가 몸 움직임을 직접 정한다
@@ -3254,6 +3299,7 @@ var _ult_hold := false           # 휘두르기가 정해진 시간으로 끝나
 var _ult_orbit: UltKit.Orbit
 var _ult_blade: MeshInstance3D
 var _ult_disc: MeshInstance3D
+var _ult_wall: Node3D            # 성벽 돌격 빛 방패
 var _ult_laser: UltKit.Laser
 
 
@@ -3411,6 +3457,20 @@ func _ult_strike(data: Dictionary) -> void:
 		"gundance":
 			_ult.i = -1
 			_ult_drive = live
+		"bulwark":
+			_ult.tick = 0.0
+			_ult_wall = WeaponKit.make_bulwark(self)
+			_ult_wall.position = Vector3(0, 1.15, -1.1)
+		"reap":
+			WeaponKit.reap_fx(get_parent(), global_position, fwd, float(data.radius))
+			if live:
+				var pull := _ult_ai_info(data, float(data.sweep_damage), {"guard": "unblockable", "react": "flinch", "push": 0.0, "lift": 0.0, "pull": float(data.gather)})
+				for b in UltKit.in_radius(self, global_position, float(data.radius), fwd, 0.15, 2.0, true):
+					UltKit.strike(self, b, pull)
+		"tempest":
+			WeaponKit.gust_fx(get_parent(), global_position + Vector3.UP * 1.3 + fwd * 0.6, fwd, 5.0)
+			var carry := _ult_ai_info(data, float(data.tick_damage), {"guard": "normal", "react": "flinch", "push": float(data.speed) * 0.5, "lift": 4.0, "knockdown": false})
+			WeaponKit.tempest(self, fwd, carry, _ult_ai_info(data, float(data.damage)), data, live)
 
 
 func _ult_strike_update(data: Dictionary, delta: float) -> void:
@@ -3511,6 +3571,10 @@ func _ult_strike_update(data: Dictionary, delta: float) -> void:
 				SkillFx.ring(get_parent(), global_position + fwd * 1.5 + Vector3.UP * 0.1, UltKit.C_STAFF, 2.0, 0.3)
 		"meteor":
 			_meteor_ai(data, delta, fwd)
+		"bulwark":
+			_bulwark_ai(data, delta, fwd)
+		"reap":
+			_reap_ai(data, fwd)
 		"vortex":
 			if live and target:
 				_move = _dir * 4.2 if _dist > 1.8 else Vector3.ZERO
@@ -3558,6 +3622,57 @@ func _ult_strike_update(data: Dictionary, delta: float) -> void:
 						UltKit.tracer(get_parent(), muzzle, target.global_position + Vector3.UP * (1.0 + 0.3 * s))
 						if live:
 							UltKit.strike(self, target, _ult_ai_info(data, float(data.damage), {"guard": "break"} if i >= int(data.rolls) - 1 else {}))
+
+
+func _bulwark_ai(data: Dictionary, delta: float, fwd: Vector3) -> void:
+	if _ult.get("ended", false):
+		return
+	var live := _ult_live()
+	_turn_speed = 1.6
+	var caught := UltKit.in_band(self, global_position, fwd, 2.2, float(data.width) * 0.5)
+	if live:
+		_move = fwd * float(data.rush_speed)
+		_ult.tick = float(_ult.tick) - delta
+		if float(_ult.tick) <= 0.0 and not caught.is_empty():
+			_ult.tick = float(data.tick)
+			var info := _ult_ai_info(data, float(data.tick_damage), {"guard": "unblockable", "react": "flinch", "push": float(data.rush_speed) * 1.2, "lift": 0.8, "knockdown": false})
+			for b in caught:
+				UltKit.strike(self, b, info)
+			_play("clash_shield", -4.0)
+	var chest := global_position + Vector3.UP * 1.1
+	var wall := not UltKit.wall_hit(self, chest, chest + fwd * (2.6 if not caught.is_empty() else 1.0)).is_empty()
+	if not wall and _state_t < float(data.active) - delta * 0.5:
+		return
+	_ult.ended = true
+	_move = Vector3.ZERO
+	var slam := wall and not caught.is_empty()
+	if live:
+		var dmg := float(data.damage) + (float(data.wall_damage) if slam else 0.0)
+		for b in UltKit.in_radius(self, global_position, float(data.reach), fwd, 0.2):
+			UltKit.strike(self, b, _ult_ai_info(data, dmg, {"knockdown": slam}))
+	WeaponKit.bulwark_end_fx(get_parent(), global_position + fwd * 1.6, fwd, slam)
+	_play("slam")
+	if live:
+		_state_t = maxf(_state_t, float(data.active))
+
+
+## 대낫: 끌어모은 뒤 머리 위로 치켜들었다가 거둔다
+func _reap_ai(data: Dictionary, fwd: Vector3) -> void:
+	_turn_speed = 5.0
+	var over: Dictionary = _mv("overhead").body
+	if not _ult.get("raised", false) and _state_t >= float(data.cut_at) - 0.22:
+		_ult.raised = true
+		rig.set_pose(over.windup, 20.0)
+	if _ult.get("cut", false) or _state_t < float(data.cut_at):
+		return
+	_ult.cut = true
+	rig.set_pose(over.strike, 40.0)
+	WeaponKit.reap_cut_fx(get_parent(), global_position + fwd * 1.8, fwd)
+	if _ult_live():
+		for b in UltKit.in_radius(self, global_position, float(data.cut_radius), fwd, 0.0):
+			UltKit.strike(self, b, _ult_ai_info(data, WeaponKit.reap_damage(data, b)))
+	_play(_wsnd("swing_heavy"))
+	_play("slam", -3.0)
 
 
 ## 한손검: 받아친 뒤 상대 등 뒤로 넘어가 X 자로 벤다
@@ -3643,6 +3758,11 @@ func _ult_guard_ai(info: Dictionary, dir: Vector3) -> String:
 				return "parried"
 			if _ult.has("counter"):
 				return "dodged"
+		"bulwark":
+			if (-global_transform.basis.z).dot(-dir) > 0.1:
+				_play("clash_shield")
+				Fx.sparks(get_parent(), global_position + Vector3.UP * 1.2 - global_transform.basis.z * 1.1, -dir, 16, UltKit.C_BULWARK)
+				return "blocked"
 		"spinwall":
 			if (-global_transform.basis.z).dot(-dir) > 0.0:
 				_play(_wsnd("clash"))
@@ -3688,6 +3808,8 @@ func _ult_tick() -> void:
 			_ult_blade.queue_free()
 		if is_instance_valid(_ult_disc):
 			_ult_disc.queue_free()
+		if is_instance_valid(_ult_wall):
+			_ult_wall.queue_free()
 		if is_instance_valid(_ult_laser):
 			_ult_laser.queue_free()
 	elif state == "strike" and is_instance_valid(_ult_laser):
@@ -3758,6 +3880,13 @@ func on_incoming_object(obj: Node3D) -> void:
 	if not (_can_react() or state == "block"):
 		return
 	var r := randf()
+	if obj is Projectile and _mv("heavy").get("gust", false) and r < 0.6 and stamina > 25.0:
+		# 쌍부채: 재빨리 부채질해 되돌려 보낸다
+		_face = Vector3.ZERO
+		_combo_left = 0
+		_start_attack("heavy")
+		_windup_len = 0.16
+		return
 	if obj is Projectile and skills.can_use("reflect") and r < 0.75:
 		# 날아오는 것을 반사 방벽으로 되돌려 보낸다
 		_face = Vector3.ZERO
@@ -3832,7 +3961,7 @@ func _throw_projectiles(data: Dictionary, count: int, spread_deg: float, speed: 
 	if uses_ammo:
 		info.ammo = true
 		info.falloff_w = weapon
-	var shot := str(Weapons.get_weapon(weapon).get("shot", ""))
+	var shot := Weapons.shot(weapon, _attack)
 	if shot != "":
 		info.shot = shot
 		info.accent = build.accent()
@@ -3852,7 +3981,9 @@ func _throw_projectiles(data: Dictionary, count: int, spread_deg: float, speed: 
 			a = lerpf(-spread_deg * 0.5, spread_deg * 0.5, float(i) / float(count - 1))
 		var dir := base_dir.rotated(Vector3.UP, deg_to_rad(a))
 		info.damage = int(round(dmg * build.damage_mult() * vkit.damage_mult() * (squad.damage_scale() if squad else 1.0))) + randi_range(-1, 1)
-		Projectile.launch(get_parent(), from, dir, speed, info, self, target, homing)
+		var flying := Projectile.launch(get_parent(), from, dir, speed, info, self, target, homing)
+		if shot == "shield":
+			shield_fly = flying
 
 
 ## 수리검이 어디에 닿았는지 (Projectile 이 알려 준다)
@@ -3903,7 +4034,9 @@ func _shot_level() -> float:
 
 ## 쏠 때 소리
 func _shot_sound() -> String:
-	match str(Weapons.get_weapon(weapon).get("shot", "")):
+	match Weapons.shot(weapon, _attack):
+		"shield":
+			return "swing_shield_heavy"
 		"bullet":
 			return "gun_shot"
 		"orb":
