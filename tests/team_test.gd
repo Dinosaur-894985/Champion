@@ -39,6 +39,7 @@ var _from := [null, null, null, null]
 var _spectated := false
 var _shots := ""
 var _shot_names := {}
+var _early := false
 var _fall := false              # 첫 라운드에 일찍 쓰러진다 (우리 편 구경 화면을 보려고)
 
 
@@ -194,6 +195,9 @@ func _match(now: int) -> bool:
 			if _from[i] == null:
 				_from[i] = b.global_position
 			_moved_dist[i] = maxf(_moved_dist[i], b.global_position.distance_to(_from[i]))
+	if tm.started and not _game.fighting and _game.player.controls_enabled and not _early:
+		_early = true
+		_fail.append("controls on during the countdown")
 	if _game._spec_cam:
 		_spectated = true
 		_shot("spectate", 2.0)

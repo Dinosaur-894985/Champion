@@ -109,7 +109,7 @@ func _physics_process(_delta: float) -> void:
 
 func _process(_delta: float) -> void:
 	# 온라인에서는 메뉴를 열어도 게임이 멈추지 않는다. 대신 메뉴가 열려 있는 동안은 조종을 막는다.
-	if started and not game.round_over and is_instance_valid(player) and not player.dead:
+	if game.fighting and not game.round_over and is_instance_valid(player) and not player.dead:
 		player.controls_enabled = game.hud.menu_kind() == ""
 
 

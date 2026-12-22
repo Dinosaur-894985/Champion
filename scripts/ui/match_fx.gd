@@ -78,9 +78,16 @@ func _busy() -> bool:
 	return not _warm.is_empty() or not _vs.is_empty() or not _num.is_empty() or t - _fight < 0.9 or t - _fin < 0.8 or _lines > 0.001 or _lines_target > 0.0
 
 
+var _drawn := false
+
+
 func _process(delta: float) -> void:
 	if not _busy():
+		if _drawn:
+			_drawn = false
+			queue_redraw()   # 화면이 잠깐 멈칫한 사이에 끝났어도 마지막 그림이 남지 않게 한 번 지운다
 		return
+	_drawn = true
 	var real := delta / maxf(Engine.time_scale, 0.01)
 	_lines = move_toward(_lines, _lines_target, real * (5.0 if _lines_target > _lines else 1.6))
 	var t := _now()

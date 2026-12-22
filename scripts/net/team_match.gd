@@ -158,7 +158,7 @@ func _physics_process(_delta: float) -> void:
 
 
 func _process(_delta: float) -> void:
-	if started and not game.round_over and is_instance_valid(player) and not player.dead:
+	if game.fighting and not game.round_over and is_instance_valid(player) and not player.dead:
 		player.controls_enabled = game.hud.menu_kind() == ""
 
 

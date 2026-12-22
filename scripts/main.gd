@@ -65,6 +65,7 @@ var hud: CanvasLayer
 var hits := 0
 var knockdowns := 0
 var round_over := false
+var fighting := false           # "싸워라!"가 나왔다 (온라인: 숫자 세는 동안엔 못 움직이게)
 ## 이번 판 기록 (결과 화면에 보여 준다)
 var stats := {"dealt": 0, "taken": 0, "hits": 0, "perfect": 0, "dodged": 0, "combo": 0, "specials": 0}
 var round_time := 0.0
@@ -890,6 +891,7 @@ func _countdown() -> void:
 		await get_tree().create_timer(0.7, false).timeout
 	hud.fight()
 	Audio.ui("fight")
+	fighting = true
 	player.controls_enabled = true
 	for d in (duelists if not duelists.is_empty() else [duelist]):
 		d.active = true
