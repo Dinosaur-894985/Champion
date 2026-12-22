@@ -1,6 +1,6 @@
 extends SceneTree
 ## 배치(A/B/C) 사진: 높은 곳에서 내려다본 모습 + 결투하는 눈높이 + 가까이.
-## 실행: godot --resolution 960x540 -s res://tests/layout_shots.gd -- shots=폴더 map=b [mix=번호] [q=high]
+## 실행: godot --resolution 960x540 -s res://tests/layout_shots.gd -- shots=폴더 map=b [mix=번호] [q=high] [at=초]
 ## 사진 이름: map_<맵>_<번호>.png
 const GAME := preload("res://scenes/main.tscn")
 ## [이름, 카메라 위치, 바라볼 곳] (하늘 경기장 기준, 정원은 돌린다)
@@ -26,12 +26,12 @@ const SPOTS := {
 		["2_eye", Vector3(0, 1.7, 8), Vector3(0, 2.0, -20)], ["3_close", Vector3(1.5, 2.0, 2), Vector3(-5, 2.4, -3.4)],
 		["4_cabin", Vector3(-1.5, 2.0, -12.5), Vector3(4.6, 2.0, -22)], ["5_tank", Vector3(1, 2.2, -18), Vector3(-5, 3, -24)],
 		["6_side", Vector3(-6, 2.0, 6), Vector3(-13, 0, -8)], ["7_front", Vector3(-24, 6, -58), Vector3(0, -1, -34)],
-		["8_far", Vector3(-46, 10, 26), Vector3(0, -4, -6)], ["9_gap", Vector3(-3, 3.0, -8.5), Vector3(3, -2, -13)]],
+		["7b_mouth", Vector3(-3, 6.5, 24), Vector3(0, 2, -60)], ["8_far", Vector3(-46, 10, 26), Vector3(0, -4, -6)], ["9_gap", Vector3(-3, 3.0, -8.5), Vector3(3, -2, -13)]],
 	"f": [["0_warm", Vector3(0, 21, 27), Vector3(0, 0, -2)], ["1_over", Vector3(0, 21, 27), Vector3(0, 0, -2)],
 		["2_eye", Vector3(0, 1.7, 9), Vector3(0, 5.0, -10)], ["3_gears", Vector3(-4, 2.4, 10), Vector3(-13, 3.0, 4)],
 		["4_wheel", Vector3(3, 3.2, -4), Vector3(9.6, 5.0, -14.6)], ["5_hand", Vector3(-3, 8.2, 11), Vector3(3, 6.0, -4)],
 		["6_edge", Vector3(22, 5, 25), Vector3(-6, 6, -10)], ["7_case", Vector3(-13, 2.2, 16), Vector3(-20, 3, 11)],
-		["8_up", Vector3(4, 1.7, 14), Vector3(-4, 22, -8)], ["9_out", Vector3(34, 14, 40), Vector3(0, 0, 0)]],
+		["8_up", Vector3(7, 1.7, 7), Vector3(-4, 14, -12)], ["9_out", Vector3(34, 14, 40), Vector3(0, 0, 0)]],
 }
 var _game: Node
 var _frame := 0
@@ -39,12 +39,15 @@ var _dir := "/tmp"
 var _i := 0
 var _cam: Camera3D
 var _tag := ""
+var _at := -1.0
 func _initialize() -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("shots="):
 			_dir = a.substr(6)
 		elif a.begins_with("map="):
 			Game.map_choice = a.substr(4)
+		elif a.begins_with("at="):
+			_at = float(a.substr(3))
 		elif a.begins_with("mix="):
 			Game.mix_override = int(a.substr(4))
 		elif a.begins_with("q="):   # 화질 (클라우드 CPU 그림은 저절로 '낮음'이 된다)
@@ -73,6 +76,12 @@ func _process(_delta: float) -> bool:
 	if _cam:
 		_game.player.visible = false
 		_cam.make_current()
+		if _at >= 0.0:   # 움직이는 장치를 정한 때로 맞춘다 (E 맵 신호판·터널, F 맵 종)
+			if _game.arena.rail:
+				_game.arena.rail.force = true
+				_game.arena.rail._t = _at
+			if _game.arena.clock:
+				_game.arena.clock._t = _at
 	if _frame > 20 and _frame % 15 == 0:
 		if _i >= spots.size():
 			quit()

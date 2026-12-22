@@ -65,7 +65,14 @@ static func setup_mats(M: Dictionary) -> void:
 	for k in ["coral", "teal"]:
 		RenderStyle.surface(M[k], "metal", 1.6)
 	M.gravel = RenderStyle.surface(LowPoly.mat(Color(0.50, 0.46, 0.42), 0.95), "rock", 2.5)
-	M.grass = LowPoly.mat(Color(0.42, 0.62, 0.28), 0.95)
+	M.grass = LowPoly.mat(Color(0.30, 0.45, 0.19), 0.95)
+	# 터널 안벽: 등불 빛을 받은 것처럼 스스로 조금 따뜻하게 빛난다 (진짜 등을 여럿 켜는 대신)
+	var wall := LowPoly.mat(Color(0.62, 0.50, 0.40), 0.9)
+	RenderStyle.surface(wall, "stone", 3.0)
+	wall.emission_enabled = true
+	wall.emission = Color(0.42, 0.25, 0.13)
+	wall.emission_energy_multiplier = 0.45
+	M.tunnel = wall
 
 
 static func build(a: Arena) -> RailMotion:

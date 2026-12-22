@@ -105,7 +105,7 @@ func _practice_part() -> void:
 					targets += 1
 		_check("허수아비", dummies >= 15, str(dummies))
 		_check("표적", targets >= 30, str(targets))
-		_check("버튼 (맵 4 + 반격 1)", buttons == 5, str(buttons))
+		_check("버튼 (맵 6 + 반격 1)", buttons == 7, str(buttons))
 		_check("대련 상대 둘", pg.sparrers.size() == 2)
 		# 길찾기: 벽 타기로 모든 구조물 꼭대기, 걷기로 바닥 어디든
 		var start := Vector3(0, 0.1, 7.5)

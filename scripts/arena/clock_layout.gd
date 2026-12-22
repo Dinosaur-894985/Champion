@@ -359,3 +359,54 @@ static func build_backdrop(a: Arena) -> void:
 			put(st, "hall_window", M, ArenaKit.at(out * (HALL_R - 0.6) + Vector3.UP * 24.0, Vector3.ONE, yaw), false)
 	put(st, "hall_roof", M, ArenaKit.at(Vector3(0, 50, 0)), false)
 	LowPoly.merge_static(st)
+	_light_shafts(hall)
+	# 빛줄기 속에 떠다니는 먼지
+	var dust := CPUParticles3D.new()
+	dust.amount = 60
+	dust.lifetime = 9.0
+	dust.preprocess = 9.0
+	dust.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+	dust.emission_box_extents = Vector3(24, 9, 24)
+	dust.position = Vector3(0, 9, 0)
+	dust.gravity = Vector3.ZERO
+	dust.direction = Vector3(1, -0.4, 0.3)
+	dust.spread = 60.0
+	dust.initial_velocity_min = 0.1
+	dust.initial_velocity_max = 0.4
+	var speck := BoxMesh.new()
+	speck.size = Vector3.ONE * 0.035
+	dust.mesh = speck
+	var dm := StandardMaterial3D.new()
+	dm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	dm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	dm.albedo_color = Color(1.0, 0.93, 0.74, 0.55)
+	dust.material_override = dm
+	dust.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	hall.add_child(dust)
+
+
+## 천창에서 비스듬히 내려오는 빛줄기 (얇은 빛 띠 몇 장을 한 덩어리로, 그림자 없음)
+static func _light_shafts(hall: Node3D) -> void:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var sun := Basis.from_euler(Vector3(deg_to_rad(ENV.sun_rot.x), deg_to_rad(ENV.sun_rot.y), 0)).z   # 빛이 오는 쪽
+	for s in [[Vector3(-13, 0, -6), 3.2, 0.10], [Vector3(-4, 0, -19), 2.2, 0.08], [Vector3(9, 0, 3), 4.0, 0.10], [Vector3(17, 0, -14), 2.6, 0.08], [Vector3(-18, 0, 15), 3.0, 0.08], [Vector3(4, 0, 18), 2.0, 0.07]]:
+		var foot: Vector3 = s[0]
+		var top := foot + sun * 60.0
+		for turn in 3:   # 어느 쪽에서 보아도 두께가 있게 세 장을 겹친다
+			var side := (sun.cross(Vector3.UP).normalized()).rotated(sun, PI * turn / 3.0) * float(s[1])
+			for half in [-1.0, 1.0]:
+				for v in [[foot, 0.0], [top, float(s[2])], [top + side * half, 0.0], [foot, 0.0], [top + side * half, 0.0], [foot + side * half, 0.0]]:
+					st.set_color(Color(1.0, 0.90, 0.66, v[1]))
+					st.add_vertex(v[0])
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	m.vertex_color_use_as_albedo = true
+	var mi := MeshInstance3D.new()
+	mi.mesh = st.commit()
+	mi.material_override = m
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	hall.add_child(mi)

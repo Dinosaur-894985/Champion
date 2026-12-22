@@ -605,16 +605,14 @@ def tunnel():
             out.append(Vector((x + (x / d if d else 0) * grow, y + (grow if y > spring else 0) * min(1.0, max(0.0, (y - spring) / 2.0 + 0.35)), z)))
         return out
     # 안벽
-    A = ring(bore, 0.0)
-    B = ring(bore, -L)
-    va = [p.bm.verts.new((v.x, -v.z, v.y)) for v in A]
-    vb = [p.bm.verts.new((v.x, -v.z, v.y)) for v in B]
-    for i in range(len(A) - 1):
-        p.face([va[i], va[i + 1], vb[i + 1], vb[i]], "stone2")
+    # (두께 있는 껍질로 만들어 면이 안쪽을 보게 한다)
+    A, B = ring(bore, 0.0), ring(bore, -L)
+    Ao, Bo = [ring([(x * 1.03, y + (0.35 if y > spring + 0.4 else 0.0)) for (x, y) in bore], z) for z in (0.0, -L)]
+    sweep(p, [[a, b, bo, ao] for a, b, bo, ao in zip(A, B, Bo, Ao)], "tunnel")
     # 갈비와 등: 10m 마다
     for k in range(17):
         z = -5.0 - k * 10.0
-        r0, r1 = ring(bore, z), [Vector((v.x * 0.965, v.y - (0.0 if v.y < spring else 0.0), v.z)) for v in ring(bore, z)]
+        r0, r1 = ring(bore, z), [Vector((v.x * 0.965, v.y - (0.0 if v.y < spring + 0.2 else 0.22), v.z)) for v in ring(bore, z)]
         for zz in (0.0,):
             rings = []
             for v, w in zip(r0, r1):
@@ -627,10 +625,12 @@ def tunnel():
             p.box(x - 0.25, x + 0.25, 6.36, 6.46, z + 4.4, z + 5.6, "glow")
     # 언덕: 문 위로 부풀어 오른 풀 언덕
     prof = [(62, -27), (50, -20), (40, -6), (31, 6), (20, 15), (7, 19), (-7, 19.5), (-20, 15.5), (-32, 7), (-41, -6), (-52, -19), (-64, -27)]
+    inner = [(x * 1.05, y + (0.6 if y > spring + 0.4 else 0.0)) for (x, y) in reversed(bore)]
+    inner[0], inner[-1] = (inner[0][0], -27.0), (inner[-1][0], -27.0)
     rings = []
     for z, k in ((-1.2, 0.80), (-14, 0.93), (-50, 1.06), (-100, 1.02), (-150, 0.95), (-L + 1.2, 0.80)):
-        rings.append([Vector((x * (0.55 + 0.45 * k), y * k if y > 0 else y, z)) for (x, y) in prof])
-    sweep(p, rings, "grass", cap0=False, cap1=False)
+        rings.append([Vector((x * (0.55 + 0.45 * k), y * k if y > 0 else y, z)) for (x, y) in prof] + [Vector((x, y, z)) for (x, y) in inner])
+    sweep(p, rings, "grass")
     # 양 끝 돌 문: 큰 네모 벽에 뚫린 아치
     for z, s in ((0.0, 1), (-L, -1)):
         outer = [(38.0, -27.0), (38.0, -2.0), (30.0, 5.0), (24.0, 11.5), (14.0, 14.0), (0.0, 16.0), (-14.0, 14.0), (-24.0, 11.5), (-30.0, 5.0), (-38.0, -2.0), (-38.0, -27.0)]
