@@ -4,6 +4,7 @@
 #   VIA=enet (기본): 바로 연결 / VIA=room: 점검용 소개 서버 + 방 코드 + WebRTC (webrtc/ 부품이 있어야 한다)
 #   MODE=zone      : 점령전 (자리 지키기, 다시 나오기)
 #   LEAVE=1        : 마지막 손님이 2라운드에 나간다 (그 자리를 AI 가 잇는지)
+#   LEAVE=2        : 라운드가 바뀌는 참에 나간다 (방장이 다음 라운드를 늦게 불러오는 동안)
 #   SIM="lag=200 jitter=50 loss=0.05" : 첫 손님 쪽에 느린 인터넷 흉내
 # 모두 "=> OK" 이고 라운드 결과(ROUNDS)가 모두 같아야 통과. 기록은 새 임시 폴더에 남는다.
 GODOT=${GODOT:-godot}
@@ -33,7 +34,8 @@ i=1
 while [ $i -lt "$HUMANS" ]; do
   EXTRA=""
   [ $i -eq 1 ] && EXTRA="$SIM"
-  [ "$LEAVE" = "1" ] && [ $i -eq $((HUMANS - 1)) ] && EXTRA="$EXTRA leave=1"
+  # 나갈 손님은 마지막에 들어온다: 늘 방장과 같은 팀에 앉아, 다른 손님이 그 자리를 이은 AI 를 쓰러뜨려야 끝난다
+  [ "$LEAVE" != "0" ] && [ $i -eq $((HUMANS - 1)) ] && sleep 6 && EXTRA="$EXTRA leave=$LEAVE"
   run role=guest n=$i $EXTRA &
   PIDS="$PIDS $!"
   i=$((i + 1))

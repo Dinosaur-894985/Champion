@@ -226,6 +226,7 @@ jobs:
         run: |
           HUMANS=3 VIA=room LEAVE=1 sh tools/team_test.sh
           HUMANS=4 VIA=enet sh tools/team_test.sh
+          HUMANS=3 VIA=enet LEAVE=2 sh tools/team_test.sh
 
       - name: "자동 점검 (2대2 점령전: 규칙, 맵마다 자리와 진영, 온라인에서 다시 나오기)"
         run: |

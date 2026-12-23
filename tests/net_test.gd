@@ -128,6 +128,7 @@ func _process(_delta: float) -> bool:
 			Net.link().join_room(_my_build, code.to_lower())   # 소문자로 넣어도 된다
 	if Time.get_ticks_msec() - _start_ms > 150000:
 		_fail.append("timeout")
+		_where()
 		_finish()
 		return true
 	var g = current_scene
@@ -151,6 +152,16 @@ func _process(_delta: float) -> bool:
 	return false
 
 
+## 시간이 다 됐을 때: 둘이 어디서 무엇을 하다 멈췄는지 남긴다
+func _where() -> void:
+	if _game == null or not is_instance_valid(_game):
+		return
+	for b in [_game.player, _game.duelist]:
+		if is_instance_valid(b):
+			print("NET %s   %s hp=%d state=%s at %s" % [_role, b.get_class() if b.name.is_empty() else b.name, b.hp, b.sm.state, b.global_position.snappedf(0.1)])
+	print("NET %s   round=%d started=%s over=%s" % [_role, Game.match_round, _game.net_match.started, _game.round_over])
+
+
 func _on_new_round() -> void:
 	_rounds_seen[Game.match_round] = true
 	_blocks_left = 4
@@ -170,7 +181,7 @@ func _bot() -> void:
 			_puppet_start = puppet.global_position
 		_puppet_moved = maxf(_puppet_moved, puppet.global_position.distance_to(_puppet_start))
 	if not _game.net_match.started or not player.controls_enabled or player.dead:
-		for a in ["move_forward", "block"]:
+		for a in ["move_forward", "block", "jump"]:
 			Input.action_release(a)
 		return
 	var to := puppet.global_position - player.global_position
@@ -205,6 +216,14 @@ func _bot() -> void:
 	if attacker and _weapon != "" and _weapon_bot(player, dist):
 		return
 	if attacker:
+		var blocked := dist > 2.0 and not UltKit.clear(player, player.global_position + Vector3.UP, puppet.global_position + Vector3.UP)
+		if blocked:
+			# 돌풍 같은 것에 밀려 사이에 기둥이 생겼다: 곧장 걸으면 기둥만 민다 (team_test 와 같은 방법)
+			var path := _game.arena.find_path(player.global_position, puppet.global_position, false)
+			var face: Vector3 = path[1].pos - player.global_position if path.size() > 2 else to.rotated(Vector3.UP, 1.2 if Time.get_ticks_msec() / 3000 % 2 == 0 else -1.2)
+			player.rotation.y = atan2(-face.x, -face.z)
+		# 1.2m 상자는 길이 위로 나 있다: 걷기만 하면 상자 앞에 서 있게 된다
+		Input.action_press("jump") if blocked and _frame % 40 < 20 else Input.action_release("jump")
 		Input.action_press("move_forward") if dist > 2.0 else Input.action_release("move_forward")
 		if dist < 2.6 and player.sm.state == "free" and _frame % 20 == 0:
 			player.attack_pressed(["side", "high", "mid"][randi() % 3])
