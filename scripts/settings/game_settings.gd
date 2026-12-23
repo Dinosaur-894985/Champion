@@ -9,7 +9,7 @@ extends RefCounted
 
 const PATH := "user://settings.cfg"
 ## 기본 키 배치 판 번호 (바뀌면 예전 저장 키 중 겹치는 것을 새 기본으로 돌린다)
-const KEYS_VERSION := 2
+const KEYS_VERSION := 3
 
 ## 바꿀 수 있는 행동: [이름, 화면에 보일 이름, 기본 키들]
 ## 기본 키는 "key:키번호" 또는 "mouse:버튼번호".
@@ -19,7 +19,8 @@ const ACTIONS := [
 	["move_left", "왼쪽", ["key:%d" % KEY_A, "key:%d" % KEY_LEFT]],
 	["move_right", "오른쪽", ["key:%d" % KEY_D, "key:%d" % KEY_RIGHT]],
 	["jump", "점프", ["key:%d" % KEY_SPACE]],
-	["crouch", "앉기 / 슬라이딩", ["key:%d" % KEY_C, "key:%d" % KEY_CTRL]],
+	["crouch", "앉기 / 슬라이딩", ["key:%d" % KEY_V, "key:%d" % KEY_CTRL]],
+	["emote", "감정 표현 (꾹) / 슬라이딩 (톡)", ["key:%d" % KEY_C]],
 	["attack", "공격", ["mouse:%d" % MOUSE_BUTTON_LEFT]],
 	["block", "막기", ["mouse:%d" % MOUSE_BUTTON_RIGHT]],
 	["heavy_attack", "보조 동작 (내려찍기·던지기·사슬·빠른 한 발)", ["key:%d" % KEY_Q]],
@@ -29,7 +30,7 @@ const ACTIONS := [
 	["special", "무기 필살기", ["key:%d" % KEY_R]],
 ]
 ## 누르고 있어야 하는 행동은 마우스 휠에 묶을 수 없다 (휠은 '딸깍' 한 번뿐이라)
-const HELD := ["move_forward", "move_back", "move_left", "move_right", "crouch", "attack", "block"]
+const HELD := ["move_forward", "move_back", "move_left", "move_right", "crouch", "emote", "attack", "block"]
 
 ## 화질 단계. shadow: 해 그림자 (0 = 끔), soft: 그림자 테두리 부드럽게(0~5),
 ## msaa: 물체 테두리 계단 줄이기, scale: 3D 화면 해상도 (낮으면 빠름. 웹은 항상 1)
@@ -128,11 +129,11 @@ static func ensure_loaded() -> void:
 	outline = bool(cfg.get_value("graphics", "outline", true))
 	bindings = {}
 	# 키 배치 2판 (2026-11-30): 달리기 키 없음(앞으로 가면 저절로 달림), 스킬 Shift/E, 필살기 R, 보조 동작 Q. 예전에 저장된 이 네 행동의 키는 새 기본으로 돌린다
-	var old_layout := int(cfg.get_value("controls", "keys_version", 1)) < KEYS_VERSION
+	var version := int(cfg.get_value("controls", "keys_version", 1))
 	if cfg.has_section("keys"):
 		for a in cfg.get_section_keys("keys"):
 			var list = cfg.get_value("keys", a, [])
-			if old_layout and a in ["heavy_attack", "skill1", "skill2", "special"]:
+			if version < 2 and a in ["heavy_attack", "skill1", "skill2", "special"]:
 				continue
 			if _action_index(a) >= 0 and list is Array and not list.is_empty():
 				var good := []
@@ -141,6 +142,34 @@ static func ensure_loaded() -> void:
 						good.append(str(code))
 				if not good.is_empty():
 					bindings[a] = good
+	if version < 3:
+		_make_room_for_emote()
+
+
+## 키 배치 3판 (2026-12-23): C 를 꾹 누르면 감정 표현, 앉기는 V/Ctrl. 예전에 저장된 키와 겹치지 않게 자리를 만든다
+static func _make_room_for_emote() -> void:
+	var c := "key:%d" % KEY_C
+	if bindings.has("crouch"):
+		var list: Array = bindings.crouch
+		list.erase(c)   # 앉기만 쓰던 C 는 감정 표현에 넘긴다 (톡 치면 여전히 슬라이딩)
+		if list.is_empty():
+			bindings.erase("crouch")
+	for a in ["crouch", "emote"]:
+		if bindings.has(a):
+			continue
+		# 내가 다른 행동에 묶어 둔 키는 건드리지 않고, 남는 키를 쓴다
+		var used := []
+		for other in bindings:
+			used.append_array(bindings[other])
+		var mine: Array = codes_for(a).filter(func(k): return not k in used)
+		if mine.size() == codes_for(a).size():
+			continue
+		if mine.is_empty():
+			for k in [KEY_X, KEY_Z, KEY_T, KEY_G, KEY_B, KEY_H]:
+				if not ("key:%d" % k) in used:
+					mine = ["key:%d" % k]
+					break
+		bindings[a] = mine
 
 
 static func save() -> void:

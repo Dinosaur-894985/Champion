@@ -117,6 +117,11 @@ jobs:
           godot --headless --fixed-fps 60 -s res://tests/free_move_test.gd 2>&1 | grep -vE 'Parameter "m" is null|mesh_get_surface_count' | tee free.log
           grep -q "FREEMOVE => OK" free.log
 
+      - name: "자동 점검 (감정 표현: C 꾹 원형 메뉴, 톡 슬라이딩, 움직이며 인사)"
+        run: |
+          godot --headless --fixed-fps 60 -s res://tests/emote_test.gd 2>&1 | grep -vE 'Parameter "m" is null|mesh_get_surface_count' | tee emote.log
+          grep -q "EMOTE => OK" emote.log
+
       - name: 자동 점검 (효과음, 배경음악)
         run: |
           godot --headless --fixed-fps 60 -s res://tests/audio_test.gd 2>&1 | grep -vE 'Parameter "m" is null|mesh_get_surface_count' | tee audio.log

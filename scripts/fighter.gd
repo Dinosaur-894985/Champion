@@ -20,6 +20,8 @@ var skills: SkillKit
 var guard_dir := AttackDir.SIDE
 var sm := StateMachine.new()    # 행동 상태
 var safe_t := 0.0                # 점령전: 다시 나온 직후 다치지 않는 남은 시간 (scripts/net/conquest.gd)
+signal emoted(id: String)        # 감정 표현을 시작했다 (Emote.LIST). 온라인이면 상대 화면에도 보낸다
+signal emote_stopped             # 도중에 멈췄거나 끝났다
 var decoy: Decoy                # 내가 남긴 분신 (AI 가 노린다)
 var blocking: bool:
 	get: return sm.state == "block"

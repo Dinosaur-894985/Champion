@@ -318,6 +318,9 @@ func _setup_duel() -> void:
 			d.max_hp = maxi(1, roundi(d.max_hp * SquadDirector.hp_scale(n)))
 			d.hp = d.max_hp
 		player.attack_started.connect(d.on_target_attack)
+		player.emoted.connect(func(id: String):
+			if player.opponent == d:   # 여럿이면 지금 마주 보는 상대만 받아 준다
+				d.on_target_emote(id))
 		player.charge_started.connect(d.on_target_charge)
 		player.feinted.connect(d.on_target_feint)
 		player.ult_event.connect(d.on_target_ult_event)

@@ -58,6 +58,8 @@ func _ready() -> void:
 	player.charge_started.connect(func(): net.send({"t": "charge"}))
 	player.feinted.connect(func(): net.send({"t": "feint"}))
 	player.ult_event.connect(func(kind: String): net.send({"t": "ult", "k": kind}))
+	player.emoted.connect(func(id: String): net.send({"t": "emo", "e": id}))
+	player.emote_stopped.connect(func(): net.send({"t": "emo", "e": ""}))
 	player.died.connect(_on_local_died)
 	player.skills.used.connect(_send_skill)
 	player.skills.ended.connect(func(sk: String):
@@ -280,6 +282,8 @@ func _on_msg(m: Dictionary) -> void:
 				puppet.net_skill(sk, m)
 				if sk == "swap":
 					_on_swap(m)
+		"emo":
+			puppet.show_emote(str(m.get("e", "")))
 		"swr":
 			_on_swap_answer(m)
 		"wh":

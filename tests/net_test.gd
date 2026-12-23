@@ -38,6 +38,8 @@ var _my_build: CharacterBuild
 var _shots_dir := ""      # shots=폴더: 이 쪽 화면을 몇 장 찍는다 (그림이 그려지는 실행에서만)
 var _shot_names := {}
 var _skill_used := false
+var _emote_sent := false
+var _seen_emote := false
 var _seen_mark := false   # 손님: 방장이 붙인 표식이 내 캐릭터에 걸렸다
 var _seen_slow := false   # 방장: 손님이 쓴 시간 감속에 내 캐릭터가 느려졌다
 var _rw_used := false
@@ -190,6 +192,10 @@ func _bot() -> void:
 	var dist := to.length()
 	if dist > 0.1:
 		player.rotation.y = atan2(-to.x, -to.z)
+	if not _emote_sent and Game.match_round == 1:
+		_emote_sent = player.emotes.play("wave")   # 9) 인사: 상대 화면의 내 몸도 손을 흔든다
+	if puppet.rig._emo_id == "wave":
+		_seen_emote = true
 	if player.skills.is_marked():
 		_seen_mark = true
 	if player.skills.slowed() and player.skills.slow_kind == "time":
@@ -321,6 +327,8 @@ func _finish() -> void:
 		_fail.append("layout %s, expected %s (host setting)" % [_layout_seen, _map])
 	if not _weapon_ok:
 		_fail.append("remote build not received")
+	if not _seen_emote:
+		_fail.append("emote not received (sent=%s)" % _emote_sent)
 	if _puppet_moved < 2.0:
 		_fail.append("remote body did not move (%.2f)" % _puppet_moved)
 	var mine: Array = Game.match_wins
