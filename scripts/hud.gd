@@ -797,6 +797,7 @@ func show_menu(kind: String) -> void:
 			var active := CharacterBuild.active_slot() if Game.test_player_build == null else -1
 			_start.show_build(_player.build if _player else null, slots, active)
 			_start.set_nick(PlayerProfile.display())
+			GameUpdater.node.check()
 			# 닉네임을 아직 안 정했으면 처음 한 번 묻는다 (점검 스크립트로 켰을 때는 묻지 않는다)
 			if not PlayerProfile.has_nickname() and get_tree().get_script() == null:
 				open_nickname.call_deferred(true)

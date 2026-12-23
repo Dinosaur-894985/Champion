@@ -14,6 +14,7 @@ boot_splash/image="res://assets/ui/boot_splash.png"
 
 [autoload]
 
+Updater="*res://scripts/update/updater.gd"
 SaveMove="*res://scripts/save_move.gd"
 AudioDirector="*res://scripts/audio/audio_director.gd"
 

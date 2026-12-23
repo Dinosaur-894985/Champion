@@ -251,6 +251,16 @@ jobs:
           grep -q "CROWD paired=4/4" crowd.log
           VIA=quick sh tools/net_test.sh
 
+      - name: "자동 점검 (게임 안 업데이트: 확인, 받기, 파일 바꾸기, 되돌리기)"
+        run: |
+          godot --headless -s res://tests/update_test.gd 2>&1 | tee update.log
+          grep -q "UPDATE => OK" update.log
+
+      - name: 버전 번호 적기 (게임 안 업데이트가 비교하는 숫자)
+        run: |
+          sed -i 's/^config\/name=.*/&\nconfig\/version="${{ github.run_number }}"/' project.godot
+          grep -q '^config/version="${{ github.run_number }}"$' project.godot
+
       - name: Windows 실행 파일 만들기
         run: |
           mkdir -p build/windows
@@ -293,7 +303,11 @@ jobs:
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         run: |
           apt-get update -qq && apt-get install -y -qq zip >/dev/null || true
-          cd build/windows && zip -r ../../BoundDuelist-Windows.zip .
+          (cd build/windows && zip -r ../../BoundDuelist-Windows.zip .)
+          godot --headless -s res://tools/write_version.gd -- build=${{ github.run_number }} zip=BoundDuelist-Windows.zip out=version.json 2>&1 | tee version.log
+          grep -q "VERSION => OK" version.log
+        env:
+          NOTES: ${{ github.event.head_commit.message }}
 
       - name: 예전 이름 zip 지우기 (Champion-Windows.zip 이 남아 헷갈리지 않게)
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
@@ -322,6 +336,17 @@ jobs:
           body: |
             가장 최근 버전의 Windows 실행 파일입니다.
             BoundDuelist-Windows.zip 을 받아 압축을 풀고 BoundDuelist.exe 를 더블클릭하세요.
+
+      # zip 이 다 올라간 뒤에 올려야, 게임이 새 버전을 알리는 순간 받을 zip 이 이미 있다
+      - name: 게임 안 업데이트에 새 버전 알리기 (version.json)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          name: 최신 빌드
+          prerelease: true
+          make_latest: true
+          files: version.json
 
   # 웹 버전을 GitHub Pages 에 올린다 (저장소 Settings → Pages → Source 를 "GitHub Actions" 로 한 번 설정해야 함)
   deploy-web:
