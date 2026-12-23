@@ -34,7 +34,7 @@ func _ready() -> void:
 	# 표적 자리 후보: 길찾기 점 (바닥 + 구조물 위). 계단·발판 위 점은 뺀다
 	for i in arena._node_pos.size():
 		var area: String = arena._node_area[i]
-		if area in ["ramp", "lift_top"]:
+		if area in ["ramp", "lift_top", "clock_move"]:
 			continue
 		_spots.append(arena._node_pos[i])
 	changed.emit(status_text())

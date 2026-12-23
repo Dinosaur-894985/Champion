@@ -99,6 +99,9 @@ const SFX := {
 	"sprint_off": {"streams": [preload("res://audio/sfx/sprint_off.wav")], "vol": -7.0, "bus": "SFX"},
 	"fall_void": {"streams": [preload("res://audio/sfx/fall_void.wav")], "vol": -4.0, "bus": "SFX"},
 	"floor_warn": {"streams": [preload("res://audio/sfx/floor_warn.wav")], "vol": -3.0, "bus": "SFX"},
+	"train_horn": {"streams": [preload("res://audio/sfx/train_horn.wav")], "vol": 0.0, "bus": "SFX"},
+	"bell_toll": {"streams": [preload("res://audio/sfx/bell_toll.wav")], "vol": 1.0, "bus": "SFX"},
+	"clock_tick": {"streams": [preload("res://audio/sfx/clock_tick.wav")], "vol": -3.0, "bus": "SFX"},
 	"floor_collapse": {"streams": [preload("res://audio/sfx/floor_collapse.wav")], "vol": 0.0, "bus": "SFX"},
 	"pillar_crack": {"streams": [preload("res://audio/sfx/pillar_crack_1.wav"), preload("res://audio/sfx/pillar_crack_2.wav")], "vol": -3.0, "bus": "SFX"},
 	"pillar_break": {"streams": [preload("res://audio/sfx/pillar_break.wav")], "vol": 0.0, "bus": "SFX"},
@@ -132,6 +135,9 @@ const SFX := {
 	"decoy": {"streams": [preload("res://audio/sfx/decoy.wav")], "vol": -5.0, "bus": "SFX"},
 	"reflect": {"streams": [preload("res://audio/sfx/reflect.wav")], "vol": -5.0, "bus": "SFX"},
 	"mark": {"streams": [preload("res://audio/sfx/mark.wav")], "vol": -6.0, "bus": "SFX"},
+	"swap": {"streams": [preload("res://audio/sfx/swap.wav")], "vol": -4.0, "bus": "SFX"},
+	"wall_rise": {"streams": [preload("res://audio/sfx/wall_rise.wav")], "vol": -2.0, "bus": "SFX"},
+	"steal": {"streams": [preload("res://audio/sfx/steal.wav")], "vol": -5.0, "bus": "SFX"},
 	"mark_burst": {"streams": [preload("res://audio/sfx/mark_burst.wav")], "vol": -3.0, "bus": "SFX"},
 	"orb_cast": {"streams": [preload("res://audio/sfx/orb_cast_1.wav"), preload("res://audio/sfx/orb_cast_2.wav"), preload("res://audio/sfx/orb_cast_3.wav")], "vol": -5.0, "bus": "SFX"},
 	"orb_hit": {"streams": [preload("res://audio/sfx/orb_hit_1.wav"), preload("res://audio/sfx/orb_hit_2.wav")], "vol": -3.0, "bus": "SFX"},
@@ -189,7 +195,9 @@ const MUSIC := {
 
 const AMBIENCE := {
 	"city": preload("res://audio/ambience/city.ogg"),
+	"clock": preload("res://audio/ambience/clock.ogg"),
 	"garden": preload("res://audio/ambience/garden.ogg"),
+	"rail": preload("res://audio/ambience/rail.ogg"),
 	"sky": preload("res://audio/ambience/sky.ogg"),
 	"snow": preload("res://audio/ambience/snow.ogg"),
 }

@@ -2094,6 +2094,11 @@ func _update_slots() -> void:
 			ratio = 0.0
 			text = "켜짐"
 			ok = true
+		if s == "steal" and ok:
+			# 지금 훔치면 무엇을 쓰게 되나
+			var got := _player.steal_preview()
+			ok = got != ""
+			text = "→ " + str(CharacterBuild.SKILLS[got].name) if ok else "아직 없음"
 		var is_on: bool = s == "sprint" and kit.sprint_on
 		if is_on:
 			left = 0.0

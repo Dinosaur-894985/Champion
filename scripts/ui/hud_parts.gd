@@ -215,6 +215,24 @@ static func draw_icon(ci: CanvasItem, skill: String, c: Vector2, s: float, col: 
 		"sprint":   # 번개
 			ci.draw_colored_polygon(PackedVector2Array([P.call(0.2, -1.0), P.call(-0.6, 0.15), P.call(-0.05, 0.15),
 					P.call(-0.3, 1.0), P.call(0.6, -0.2), P.call(0.05, -0.2), P.call(0.35, -1.0)]), col)
+		"swap":   # 서로 엇갈리는 화살표 둘
+			for k in [1.0, -1.0]:
+				ci.draw_line(P.call(-0.85 * k, -0.4 * k), P.call(0.4 * k, -0.4 * k), col, w * 1.1, true)
+				ci.draw_colored_polygon(PackedVector2Array([P.call(0.95 * k, -0.4 * k), P.call(0.35 * k, -0.85 * k), P.call(0.35 * k, 0.05 * k)]), col)
+		"barricade":   # 땅에서 솟은 돌판 셋
+			for i in 3:
+				var x := -0.85 + i * 0.6
+				var top := -0.6 if i != 1 else -0.9
+				ci.draw_colored_polygon(PackedVector2Array([P.call(x, 0.65), P.call(x, top + 0.12), P.call(x + 0.12, top), P.call(x + 0.38, top),
+						P.call(x + 0.5, top + 0.12), P.call(x + 0.5, 0.65)]), Color(col, col.a * (1.0 if i == 1 else 0.75)))
+			ci.draw_line(P.call(-1.0, 0.88), P.call(1.0, 0.88), col, w, true)
+		"steal":   # 별을 움켜쥐려는 고리 화살표
+			var st := PackedVector2Array()
+			for i in 10:
+				st.append(c + Vector2.from_angle(-PI * 0.5 + i * PI * 0.2) * s * (0.5 if i % 2 == 0 else 0.22))
+			ci.draw_colored_polygon(st, col)
+			ci.draw_arc(c, s * 0.85, PI * 0.35, PI * 1.75, 24, col, w, true)
+			ci.draw_colored_polygon(PackedVector2Array([P.call(0.95, -0.25), P.call(0.25, -0.5), P.call(0.8, -0.95)]), col)
 		_:
 			ci.draw_circle(c, s * 0.5, col)
 

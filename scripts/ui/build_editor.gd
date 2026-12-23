@@ -127,16 +127,16 @@ func _ready() -> void:
 	box.add_child(_spacer(4))
 	box.add_child(sk_title)
 	var grid := GridContainer.new()
-	grid.columns = 4
+	grid.columns = 5
 	grid.add_theme_constant_override("h_separation", 8)
 	grid.add_theme_constant_override("v_separation", 5)
 	for s in CharacterBuild.SKILL_ORDER:
 		var d: Dictionary = CharacterBuild.SKILLS[s]
 		var b := Button.new()
 		b.toggle_mode = true
-		b.custom_minimum_size = Vector2(250, 37)
+		b.custom_minimum_size = Vector2(198, 37)
 		b.add_theme_font_size_override("font_size", 15)
-		var kind := "자동" if not d.active else "쿨타임 %d초" % int(d.cooldown)
+		var kind := "자동" if not d.active else "%d초" % int(d.cooldown)
 		b.text = "%s   %d점 · %s" % [d.name, d.cost, kind]
 		b.pressed.connect(_on_skill.bind(s))
 		b.mouse_entered.connect(func(): _desc.text = _skill_text(s))

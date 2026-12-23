@@ -144,6 +144,10 @@ func _play(m: String) -> void:
 	_check("AI 가 자리에 들어간다", reach.filter(func(v): return v >= 0.0).size() >= 3, "닿은 때 %s" % [reach.map(func(v): return snappedf(v, 0.1))])
 	_check("자리 주인이 생긴다", first > 0.0, "%.1f초" % first)
 	_check("다시 나온다", got.up >= 1 and not (g.player.dead and c.down_left(g.player.seat) < 0.0), str(got.up))
+	if not g.player.dead:
+		g.player.safe_t = 1.0
+		_check("갓 나온 몸은 때릴 수도, 자리를 바꿀 수도 없다", not g.player.can_be_swapped()
+				and g.player.receive_attack({"move": "slash1", "damage": 10, "react": "flinch", "guard": "normal", "dir": "side"}, g.duelists[0]) == "none")
 	print("  RESULT map=%s time=%.0f score=%s owner_changes=%d ups=%d contest=%.0fs over=%s" % [m, c.time, c.score.map(func(v): return roundi(v)), got.changes, got.up, got.contest, g.round_over])
 	Engine.time_scale = 1.0
 	t.in_match = false

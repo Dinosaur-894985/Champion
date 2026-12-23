@@ -90,3 +90,36 @@ func is_hanging() -> bool:
 
 func is_sliding() -> bool:
 	return sm.state == "slide"
+
+
+# ---------------- 자리 바꾸기, 벽 세우기 (SkillSwap, SkillWall) ----------------
+
+var skill_wall: SkillWall        # 내가 세워 둔 벽
+var _swap_free_t := 0            # 겹친 몸이 서로 밀어내지 않게 하는 순번
+
+
+## 지금 자리를 바꿀 수 있는 상태인가 (온라인 상대 몸은 그 컴퓨터가 정한다)
+func can_be_swapped() -> bool:
+	return not dead
+
+
+## pos 로 옮겨지며 뒤로 돌아선다 (바뀐 상대를 계속 마주 본다)
+func swap_to(pos: Vector3, other: Node3D) -> void:
+	_swap_reset()
+	global_position = pos
+	rotation.y = wrapf(rotation.y + PI, -PI, PI)
+	velocity = Vector3.ZERO
+	# 물리 엔진에선 (온라인에선 화면에서도) 상대 몸이 아직 이 자리에 남아 있다: 잠깐 서로 부딪히지 않게.
+	# 안 그러면 겹친 몸이 서로를 멀리 튕겨 낸다
+	if other is PhysicsBody3D:
+		add_collision_exception_with(other)
+		_swap_free_t += 1
+		var mine := _swap_free_t
+		await get_tree().create_timer(0.5, false).timeout
+		if mine == _swap_free_t and is_instance_valid(other):
+			remove_collision_exception_with(other)
+
+
+## 하던 움직임을 멈춘다 (Player, Duelist 가 채운다)
+func _swap_reset() -> void:
+	pass

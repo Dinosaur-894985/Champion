@@ -341,6 +341,18 @@ const CHASE_SETS := {
 		[Vector3(6.5, 4.6, 0), 4.4, false, "rock_by_stones"],
 		[Vector3(-2, 4.6, 0), 4.4, false, "log_bridge"],
 	],
+	"e": [
+		[Vector3(4.6, 2.6, -22), 2.4, false, "cabin_by_stairs"],
+		[Vector3(-5, 5.0, -24), 4.7, true, "tank_climb"],
+		[Vector3(-5, 2.6, -1.5), 2.3, false, "cargo_by_crate"],
+		[Vector3(-5, 5.0, -4.9), 4.7, false, "high_cargo_by_pad"],
+	],
+	"f": [
+		[Vector3(-14.4, 5.35, 0), 5.05, false, "tower_by_gears"],
+		[Vector3(0, 5.35, -14.6), 5.05, false, "cabinet_by_bell_stairs"],
+		[Vector3(14.5, 2.5, 8), 2.2, false, "winder_by_step"],
+		[Vector3(0, 5.35, 14.6), 5.05, true, "cabinet_climb"],
+	],
 }
 const D_TOP := Arena.D_SKY + 0.1
 var CHASE_GOALS: Array = []

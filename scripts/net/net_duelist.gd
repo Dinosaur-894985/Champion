@@ -271,14 +271,33 @@ func _net_web(delta: float) -> void:
 			_rope.release()
 
 
+## 온라인으로 주고받는 스킬 이름 (NetMatch, TeamMatch 가 이것만 받는다)
+const SKILL_MSGS := ["decoy", "time_slow", "reflect", "rewind", "mark", "mark_end", "sprint", "sprint_off", "cloak_off",
+		"blink", "haste", "iron_guard", "grapple", "swap", "barricade", "wall_off", "steal"]
+
+
 ## 상대가 스킬을 썼다 (NetMatch 가 넣는다). 효과가 이 화면에서도 보이게 한다.
 ## 상대를 느리게 하거나 표식을 붙이는 것은 내 캐릭터(target)에 직접 건다 (내 컴퓨터가 내 몸을 움직이니까).
 func net_skill(skill: String, m: Dictionary) -> void:
 	if dead:
 		return
-	if CharacterBuild.SKILLS.has(skill) and not skill in ["sprint", "blink", "haste", "iron_guard"]:
+	if CharacterBuild.SKILLS.has(skill) and skill != "steal":
+		skills.last_used = skill   # 내가 훔쳐 쓸 수 있다
+	if CharacterBuild.SKILLS.has(skill) and not skill in ["sprint", "blink", "haste", "iron_guard", "steal"]:
 		_announce(skill)
 	match skill:
+		"swap":
+			_cast_hand(0.35)   # 자리는 NetMatch / TeamMatch 가 정한다
+		"barricade":
+			var p := NetMatch.vec(m.get("p"))
+			if p.is_finite() and p.distance_to(global_position) < 10.0:
+				SkillWall.raise(self, {"pos": p, "yaw": float(m.get("y", 0.0)), "h": float(m.get("h", 2.0)), "pillar": bool(m.get("u", false))}, false)
+			_cast_hand(0.4)
+		"wall_off":
+			if is_instance_valid(skill_wall):
+				skill_wall.crumble(-global_basis.z)
+		"steal":
+			_steal_fx()
 		"decoy":
 			var p = m.get("p", [])
 			var at := global_position

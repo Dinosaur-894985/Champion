@@ -112,6 +112,9 @@ static func strike(owner: Node3D, body: Node3D, info: Dictionary, dir := Vector3
 		dir = body.global_position - owner.global_position
 		dir.y = 0
 		dir = dir.normalized() if dir.length() > 0.01 else -owner.global_transform.basis.z
+	var wall := SkillWall.between(owner, body)
+	if wall != null:
+		wall.take_hit({"move": "special"}, dir, owner)   # 필살기는 세워 둔 벽을 부수고 지나간다
 	var r := "none"
 	if body.has_method("receive_attack"):
 		r = str(body.receive_attack(info, owner))

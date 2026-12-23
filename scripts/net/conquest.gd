@@ -269,6 +269,8 @@ func spawn_for(me: Node3D) -> Vector3:
 				s -= 40.0 if d < 1.6 else 0.0
 			else:
 				near = minf(near, d)
+		for w in SkillWall.all(self):
+			s -= 40.0 if w.gap(p) < 1.2 else 0.0   # 세워 둔 벽 속에서 나오지 않게
 		s += near
 		if s > best_s:
 			best_s = s

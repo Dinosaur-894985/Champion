@@ -50,7 +50,7 @@ jobs:
 
       - name: 자동 점검 (판 바꾸기)
         run: |
-          for M in "a 11" "b 23" "c 37" "d 41"; do
+          for M in "a 11" "b 23" "c 37" "d 41" "e 53" "f 67"; do
             set -- $M
             godot --headless --fixed-fps 60 -s res://tests/smoke_test.gd -- map=$1 mix=$2 only=chase 2>&1 | grep -vE 'Parameter "m" is null|mesh_get_surface_count' | tee smoke_mix_$1.log
             grep -q "SMOKE => OK" smoke_mix_$1.log
@@ -58,9 +58,9 @@ jobs:
           godot --headless -s res://tests/mix_test.gd 2>&1 | grep -vE 'Parameter "m" is null|mesh_get_surface_count' | tee mix.log
           grep -q "MIX => OK" mix.log
 
-      - name: 자동 점검 (B, C, D 맵에서 AI 길찾기)
+      - name: 자동 점검 (B~F 맵에서 AI 길찾기)
         run: |
-          for L in b c d; do
+          for L in b c d e f; do
             godot --headless --fixed-fps 60 -s res://tests/smoke_test.gd -- map=$L only=chase 2>&1 | grep -vE 'Parameter "m" is null|mesh_get_surface_count' | tee smoke_$L.log
             grep -q "SMOKE => OK" smoke_$L.log
           done
@@ -89,6 +89,16 @@ jobs:
         run: |
           godot --headless --fixed-fps 60 -s res://tests/temple_motion_test.gd 2>&1 | grep -vE 'Parameter "m" is null|mesh_get_surface_count' | tee templemotion.log
           grep -q "TEMPLE_MOTION => OK" templemotion.log
+
+      - name: 자동 점검 (E 맵 움직이는 장치 - 옆 화물차, 신호판, 터널, 칸 분리)
+        run: |
+          godot --headless --fixed-fps 60 -s res://tests/rail_motion_test.gd 2>&1 | grep -vE 'Parameter "m" is null|mesh_get_surface_count' | tee railmotion.log
+          grep -q "RAIL_MOTION => OK" railmotion.log
+
+      - name: 자동 점검 (F 맵 움직이는 장치 - 시곗바늘 다리, 종 계단, 톱니 승강기, 큰 추)
+        run: |
+          godot --headless --fixed-fps 60 -s res://tests/clock_motion_test.gd 2>&1 | grep -vE 'Parameter "m" is null|mesh_get_surface_count' | tee clockmotion.log
+          grep -q "CLOCK_MOTION => OK" clockmotion.log
 
       - name: 자동 점검 (협곡 훈련장 움직이는 장치 - 열기구 발판)
         run: |
@@ -139,6 +149,12 @@ jobs:
         run: |
           godot --headless --fixed-fps 60 -s res://tests/new_skills_test.gd 2>&1 | grep -vE 'Parameter "m" is null|mesh_get_surface_count' | tee newskills.log
           grep -q "NEWSKILLS => OK" newskills.log
+
+      - name: "자동 점검 (자리 바꾸기·벽 세우기·스킬 훔치기)"
+        run: |
+          godot --headless --fixed-fps 60 -s res://tests/swap_wall_steal_test.gd 2>&1 | grep -vE 'Parameter "m" is null|mesh_get_surface_count' | tee swapwallsteal.log
+          grep -q "SWAPWALLSTEAL => OK" swapwallsteal.log
+          sh tools/net_skill_test.sh
 
       - name: "자동 점검 (빛 자취와 맞는 순간 멈춤)"
         run: |

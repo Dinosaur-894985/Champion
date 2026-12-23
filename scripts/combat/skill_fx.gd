@@ -53,6 +53,7 @@ const C_MARK := Color(1.0, 0.3, 0.25)
 const C_SPRINT := Color(1.0, 0.72, 0.25)
 const C_REWIND := Color(0.65, 0.55, 1.0)
 const C_DECOY := Color(0.75, 0.9, 1.0)
+const C_STEAL := Color(0.72, 1.0, 0.35)
 
 
 ## 반사 방벽: 둥근 육각 무늬 막. parent 앞쪽에 붙인다. 보이고 숨기는 것은 부르는 쪽이.
