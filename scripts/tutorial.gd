@@ -288,7 +288,7 @@ func _heavy_text() -> String:
 	if player.weapon == "kusarigama":
 		return "{heavy_attack} 로 사슬을 던져 멀리 있는 상대를 끌어와요.\n공중에서(또는 위를 보고) {heavy_attack} 를 누르면 높은 곳에 사슬을 걸고 날아가요."
 	if player.weapon == "shield":
-		return "{heavy_attack} 로 방패를 앞세워 밀고 들어가요. 돌진하는 동안 앞에서 오는 보통 공격은 막아 줘요.\n왼클릭을 길게 누르면 방패를 던졌다가 돌려받아요. 허수아비에게 써 보세요."
+		return "{heavy_attack} 로 방패를 앞세워 밀고 들어가요. 돌진하는 동안 앞에서 오는 보통 공격은 막아 줘요.\n왼클릭을 길게 누르면 방패를 던져요. 돌아오는 길에 있는 상대도 맞아요. 허수아비에게 써 보세요."
 	if player.weapon == "scythe":
 		return "{heavy_attack} 로 멀리 있는 상대를 낫날에 걸어 끌어와요.\n뒤로 빠지는 상대를 걸면 더 아파요. 허수아비에게 써 보세요."
 	if player.weapon == "fan":

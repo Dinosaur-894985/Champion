@@ -5,20 +5,21 @@ extends SceneTree
 ##   3) 성벽 돌격: 5m 앞 AI 를 밀고 간다
 ##   4) AI 방패: 스스로 던지고 돌려받으며, 돌진 중 내 공격을 막는다
 ##   5) 대낫 넓은 베기: 비스듬히 옆에 선 AI 도 벤다 (한손검 폭으로는 안 닿는 자리)
-##   6) 낚아채기: 4.4m 앞 AI 를 끌어온다. 물러나는 AI 는 더 아프다
+##   6) 낚아채기: 5.0m 앞 AI 를 끌어온다. 물러나는 AI 는 더 아프다
 ##   7) 영혼 수확: 6m 앞 AI 를 끌어와 벤다. 체력이 깎인 상대는 더 아프다
 ##   8) 돌풍: AI 를 멀리 밀어낸다
 ##   9) 돌풍으로 날아오는 수리검을 던진 AI 에게 되돌린다. 던진 방패는 되돌리지 않고 주인에게 간다
 ##  10) 쌍부채 공중: 점프를 누르고 있으면 천천히 내려오고, 돌풍으로 한 번만 솟는다
 ##  11) 폭풍의 눈: 7m 앞 AI 를 여러 번 휩쓴다
 ##  12~14) AI 가 쓰는 필살기 셋이 나에게 맞는다
+##  15) 돌아오는 방패: 갈 때 피한 상대도 올 때 한 번, 더 약하게 맞는다 (내가 던질 때, AI 가 던질 때)
 ## 실행: godot --headless --fixed-fps 60 -s res://tests/shield_scythe_fan_test.gd   (SSF_FROM=n 이면 n 번부터)
 
 const GAME := preload("res://scenes/main.tscn")
 ## [내 무기, AI 무기]
 const PARTS := [["shield", "sword"], ["shield", "sword"], ["shield", "sword"], ["sword", "shield"],
 		["scythe", "sword"], ["scythe", "sword"], ["scythe", "sword"], ["fan", "sword"], ["fan", "shuriken"],
-		["fan", "sword"], ["fan", "sword"], ["sword", "shield"], ["sword", "scythe"], ["sword", "fan"]]
+		["fan", "sword"], ["fan", "sword"], ["sword", "shield"], ["sword", "scythe"], ["sword", "fan"], ["shield", "shield"]]
 const FULL := 100000
 
 var _game: Node
@@ -133,6 +134,7 @@ func _process(_delta: float) -> bool:
 		9: _deflect(p, ai)
 		10: _air(p, ai)
 		11: _tempest(p, ai)
+		15: _throw_back(p, ai)
 		_: _ai_ult(p, ai)
 	return false
 
@@ -183,6 +185,34 @@ func _throw(p: Player, ai: Duelist) -> void:
 		_check("throw", _lost(ai) >= 15 and t > 10 and t < 150 and _v.get("hidden", false) and _v.get("no_bash", false)
 				and float(_v.get("bare", 0.0)) > 1.0 and p.block_cost_mult() < 0.75 and p._shield_node.visible,
 				"ai_lost=%d back_after=%d hidden=%s bare_cost=%.2f" % [_lost(ai), t, _v.get("hidden", false), float(_v.get("bare", 0.0))])
+		_next()
+
+
+## 나가는 방패는 무적으로 흘려보내고, 돌아올 때 한 번만 맞는지 본다
+func _throw_back(p: Player, ai: Duelist) -> void:
+	var info := {"move": "charge", "damage": 20, "react": "stagger", "guard": "normal", "dir": "mid", "shot": "shield"}
+	if _f == 2:
+		_place(p, ai, 6.0)
+	if _f == 5:
+		p._throw_shuriken(1, 0.0, 25.0, 2.4, info)
+	if _f >= 5 and _f < 200 and is_instance_valid(p.shield_fly):
+		ai._iframes = 0.0 if p.shield_fly._returning else 0.2
+		_v.passed = _v.get("passed", false) or p.shield_fly.global_position.z < ai.global_position.z - 1.0
+	if _f == 200:
+		var n := int(ai.stats.get("got_hit", 0))
+		_check("throw_back", _v.get("passed", false) and _lost(ai) >= 8 and _lost(ai) <= 16 and n == 1 and not p.shield_away(),
+				"passed=%s ai_lost=%d hits=%d" % [_v.get("passed", false), _lost(ai), n])
+		_hold_ai(ai)
+		_place(p, ai, 6.0)
+	if _f == 205:
+		var from := ai.global_position + Vector3.UP * 1.4
+		ai.shield_fly = Projectile.launch(p.get_parent(), from, p.global_position + Vector3.UP * 1.15 - from, 25.0, info, ai, p, 2.4)
+	if _f >= 205 and is_instance_valid(ai.shield_fly):
+		p._iframes = 0.0 if ai.shield_fly._returning else 0.2
+	if _f == 400:
+		var n := int(_v.get("me_hit", 0))
+		_check("ai_throw_back", _lost(p) >= 8 and _lost(p) <= 16 and n == 1 and int(_v.get("me_dodged", 0)) == 1 and not ai.shield_away(),
+				"me_lost=%d hits=%d dodged=%d" % [_lost(p), n, int(_v.get("me_dodged", 0))])
 		_next()
 
 
@@ -239,7 +269,7 @@ func _wide(p: Player, ai: Duelist) -> void:
 
 func _hook(p: Player, ai: Duelist) -> void:
 	if _f == 2:
-		_place(p, ai, 4.4)
+		_place(p, ai, 5.0)
 	if _f == 5:
 		p._request_attack("heavy")
 	if _f == 90:
