@@ -66,7 +66,9 @@ func _ready() -> void:
 		elif sk == "sprint":
 			net.send({"t": "sk", "s": "sprint_off"})
 		elif sk == "cloak":
-			net.send({"t": "sk", "s": "cloak_off"}))
+			net.send({"t": "sk", "s": "cloak_off"})
+		elif sk == "barricade":
+			net.send({"t": "sk", "s": "wall_off"}))
 	net.mark_ready(token())
 	_try_start()
 
@@ -140,7 +142,51 @@ func _send_skill(skill: String) -> void:
 	elif skill == "rewind" and player.rewind_run != null:
 		var d: Vector3 = player.rewind_run.dest()   # 되감아 도착할 자리 (상대 화면의 시계 문양)
 		msg.p = [d.x, d.y, d.z]
+	elif skill == "swap":
+		var o := player.global_position
+		msg.p = [o.x, o.y, o.z]
+	elif skill == "barricade":
+		msg.merge(wall_msg(player.skill_wall))
 	net.send(msg)
+
+
+## 세운 벽의 자리와 모양
+static func wall_msg(w: SkillWall) -> Dictionary:
+	var p := w.global_position
+	return {"p": [p.x, p.y, p.z], "y": w.rotation.y, "h": w.size.y, "u": w.size.x < SkillWall.WALL.x}
+
+
+static func vec(v) -> Vector3:
+	return Vector3(float(v[0]), float(v[1]), float(v[2])) if v is Array and v.size() == 3 else Vector3.INF
+
+
+## 상대가 세운 벽을 내가 쳤다: 내구도는 세운 쪽이 정한다 (SkillWall.take_hit 이 부른다)
+func send_wall_hit(_owner: Fighter, dmg: int) -> void:
+	net.send({"t": "wh", "d": dmg})
+
+
+## 상대가 자리를 바꾸자고 했다: 내가 바뀔 수 있으면 상대 자리로 옮겨 가고, 있던 자리를 알려 준다
+func _on_swap(m: Dictionary) -> void:
+	var to := vec(m.get("p"))
+	var from := player.global_position
+	var ok := started and not game.round_over and to.is_finite() and to.distance_to(puppet.global_position) < 8.0 and player.can_be_swapped()
+	if ok:
+		player.swap_to(to, puppet)
+		SkillSwap.fx(player.get_parent(), to, from)
+		player.combat_event.emit("자리가 바뀌었다!", SkillSwap.COLOR)
+	net.send({"t": "swr", "ok": ok, "p": [from.x, from.y, from.z]})
+
+
+func _on_swap_answer(m: Dictionary) -> void:
+	var to := vec(m.get("p"))
+	if player.dead or game.round_over:
+		return
+	var ok := bool(m.get("ok", false)) and to.is_finite()
+	if ok:
+		var from := player.global_position
+		player.swap_to(to, puppet)
+		SkillSwap.fx(player.get_parent(), from, to)
+	player.swap_done(ok)
 
 
 ## 내 칼이 상대 몸에 닿았다 (NetDuelist.take_hit / take_grab 가 부른다)
@@ -230,9 +276,15 @@ func _on_msg(m: Dictionary) -> void:
 				puppet.net_ult(k)
 		"sk":
 			var sk := str(m.get("s", ""))
-			if sk in ["decoy", "time_slow", "reflect", "rewind", "mark", "mark_end", "sprint", "sprint_off", "cloak_off",
-					"blink", "haste", "iron_guard", "grapple"]:
+			if sk in NetDuelist.SKILL_MSGS:
 				puppet.net_skill(sk, m)
+				if sk == "swap":
+					_on_swap(m)
+		"swr":
+			_on_swap_answer(m)
+		"wh":
+			if is_instance_valid(player.skill_wall):
+				player.skill_wall.hurt(clampi(int(m.get("d", 0)), 0, 999), player.global_position - puppet.global_position)
 		"hit":
 			_on_hit_request(m)
 		"res":

@@ -225,6 +225,14 @@ func _send_skill(skill: String, f: Fighter) -> void:
 				var t := player._mark_target()
 				if t is Fighter:
 					m.tg = (t as Fighter).seat
+		"swap":
+			m.p = _arr(f.global_position)
+			var t: Fighter = player.swap_target if f == player else (f as Duelist).target
+			m.tg = t.seat
+			if acts(t):
+				m.q = _arr(t.global_position)   # 둘 다 이 컴퓨터에 있다: 바로 바뀐다 (다른 화면은 효과만)
+		"barricade":
+			m.merge(NetMatch.wall_msg(f.skill_wall))
 	_say(f, m)
 
 
@@ -239,6 +247,50 @@ func _send_skill_end(sk: String, f: Fighter) -> void:
 		_say(f, {"t": "sk", "s": "sprint_off"})
 	elif sk == "cloak":
 		_say(f, {"t": "sk", "s": "cloak_off"})
+	elif sk == "barricade":
+		_say(f, {"t": "sk", "s": "wall_off"})
+
+
+## 다른 컴퓨터의 사람이 세운 벽을 이 컴퓨터의 몸이 쳤다 (SkillWall.take_hit)
+func send_wall_hit(owner_body: Fighter, dmg: int) -> void:
+	_out({"t": "wh", "f": player.seat, "to": owner_body.seat, "d": dmg})
+
+
+## by 가 aim 과 자리를 바꾸자고 했다. aim 이 이 컴퓨터의 몸이면 정해서 답한다 (NetMatch._on_swap 과 같은 규칙)
+func _on_swap(m: Dictionary, by: NetDuelist, aim: Fighter) -> void:
+	var to := NetMatch.vec(m.get("p"))
+	if aim == null or by.is_ally(aim) or not to.is_finite():
+		return
+	if not acts(aim):
+		var q := NetMatch.vec(m.get("q"))
+		if q.is_finite():
+			SkillSwap.fx(game, to, q)
+		return
+	var from := aim.global_position
+	var ok := started and not game.round_over and to.distance_to(by.global_position) < 8.0 and aim.can_be_swapped()
+	if ok:
+		aim.swap_to(to, by)
+		SkillSwap.fx(game, to, from)
+		if aim == player:
+			player.combat_event.emit("자리가 바뀌었다!", SkillSwap.COLOR)
+	_out({"t": "swr", "f": aim.seat, "to": by.seat, "ok": ok, "p": _arr(from)})
+
+
+func _on_swap_answer(m: Dictionary, by: NetDuelist) -> void:
+	var me := body_at(m.get("to"))
+	var to := NetMatch.vec(m.get("p"))
+	var ok := bool(m.get("ok", false)) and to.is_finite()
+	if me == null or me.dead or game.round_over:
+		return
+	if not acts(me):
+		if ok:
+			SkillSwap.fx(game, me.global_position, to)   # 남들끼리 바뀌었다: 보이기만
+		return
+	if ok:
+		var from := me.global_position
+		me.swap_to(to, by)
+		SkillSwap.fx(game, from, to)
+	me.call("swap_done", ok)
 
 
 ## 내가 움직이는 몸의 칼이 다른 컴퓨터의 몸에 닿았다 (NetDuelist.take_hit / take_grab)
@@ -311,9 +363,16 @@ func _on_msg(m: Dictionary) -> void:
 				_tell_ai(by, "ult", k)
 		"sk":
 			var sk := str(m.get("s", ""))
-			if sk in ["decoy", "time_slow", "reflect", "rewind", "mark", "mark_end", "sprint", "sprint_off", "cloak_off",
-					"blink", "haste", "iron_guard", "grapple"]:
+			if sk in NetDuelist.SKILL_MSGS:
 				by.net_skill(sk, m)
+				if sk == "swap":
+					_on_swap(m, by, aim)
+		"swr":
+			_on_swap_answer(m, by)
+		"wh":
+			var own := body_at(m.get("to"))
+			if own != null and acts(own) and is_instance_valid(own.skill_wall):
+				own.skill_wall.hurt(clampi(int(m.get("d", 0)), 0, 999), own.global_position - by.global_position)
 		"hit":
 			_on_hit_request(m, by)
 		"res":

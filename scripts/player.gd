@@ -1876,6 +1876,8 @@ func _check_grab(data: Dictionary) -> void:
 	_already_hit["grab"] = true
 	var info := {"damage": int(round(float(data.damage) * build.damage_mult())), "react": "thrown",
 			"throw": _throw_dir() * float(data.throw_speed) + Vector3.UP * float(data.throw_up)}
+	if SkillWall.between(self, best) != null:
+		return   # 세워 둔 벽 너머는 잡지 못한다
 	var result: String = best.take_grab(info, self)
 	_grab_result(result, best)
 
@@ -2317,6 +2319,8 @@ func _check_hits(data: Dictionary) -> void:
 			continue
 		if not body.has_method("take_hit"):
 			continue
+		if not body is SkillWall and SkillWall.between(self, body as Node3D) != null:
+			continue   # 벽 뒤에 있다: 벽만 맞는다
 		_already_hit[body.get_instance_id()] = true
 		var to_target: Vector3 = (body.global_position - global_position)
 		to_target.y = 0
@@ -2745,6 +2749,21 @@ func use_skill(skill: String) -> bool:
 			SkillFx.beam(get_parent(), _rope_hand(), head, SkillFx.C_MARK, 0.06, 0.3)
 			_play("mark")
 			_fp_cast(0.35)
+		"swap":
+			return _do_swap()
+		"barricade":
+			var at := SkillWall.spot(self, -transform.basis.z, head.rotation.x)
+			if at.is_empty():
+				combat_event.emit("벽을 세울 자리가 없다", Color(0.8, 0.8, 0.8))
+				return false
+			_cancel_action()
+			SkillWall.raise(self, at)   # 먼저 세우고 쓴다 (쓰는 순간 온라인 상대에게 자리를 알린다)
+			skills.use(skill)
+			combat_event.emit("벽 세우기!", SkillWall.COLOR)
+			_shake = maxf(_shake, 0.25)
+			_fp_cast(0.35)
+		"steal":
+			return _do_steal()
 		"sprint":
 			skills.use(skill)
 			combat_event.emit("질주 모드!", SkillFx.C_SPRINT)
@@ -2861,6 +2880,90 @@ func _can_mark() -> bool:
 static func _body_scale(b: Node) -> float:
 	var v = b.get("size")
 	return float(v) if v is float else 1.0
+
+
+# --- 자리 바꾸기, 스킬 훔치기 ---
+
+var swap_target: Fighter         # 온라인: 바꾸자고 물어본 상대
+
+
+func _do_swap() -> bool:
+	var reach := float(CharacterBuild.SKILLS.swap.range)
+	var foe := _mark_target()
+	if foe == null or not foe.has_method("swap_to") or foe.global_position.distance_to(global_position) > reach:
+		combat_event.emit("바꿀 상대가 안 보인다", Color(0.8, 0.8, 0.8))
+		return false
+	if not SkillSwap.sees(self, foe):
+		combat_event.emit("사이가 막혀 있다", Color(0.8, 0.8, 0.8))
+		return false
+	swap_target = foe as Fighter
+	skills.use("swap")
+	_fp_cast(0.3)
+	if foe is NetDuelist:
+		return true   # 상대 컴퓨터의 답을 기다린다 (NetMatch / TeamMatch → swap_done)
+	swap_done(SkillSwap.swap(self, foe))
+	return true
+
+
+## 자리 바꾸기 결과
+func swap_done(ok: bool) -> void:
+	if ok:
+		combat_event.emit("자리 바꾸기!", SkillSwap.COLOR)
+	else:
+		combat_event.emit("상대가 버텼다!", Color(1.0, 0.7, 0.4))
+
+
+func can_be_swapped() -> bool:
+	return not dead and _iframes <= 0.0 and rewind_run == null and sm.state not in ["special", "iron"]
+
+
+func swap_to(pos: Vector3, other: Node3D) -> void:
+	camera.fov += 16.0
+	_scr.blink = 1.0
+	_shake = maxf(_shake, 0.3)
+	super.swap_to(pos, other)
+
+
+func _swap_reset() -> void:
+	_queued = ""
+	_press_owner = ""
+	if sm.state not in ["free", "stagger", "block"]:
+		sm.go("free")
+		_pose_to(Weapons.fp_pose(weapon, "rest"), 0.1)
+	_flying = false
+	_pull_t = 0.0
+	vkit.reset_fall()
+
+
+## 스킬 훔치기로 지금 쓸 수 있는 스킬 (바라본 상대, 없으면 가장 가까운 상대가 마지막에 쓴 것). 없으면 ""
+func steal_preview() -> String:
+	var foe := _mark_target()
+	if foe == null:
+		var near := _skill_foes(float(CharacterBuild.SKILLS.steal.range))
+		if near.is_empty():
+			return ""
+		foe = near[0]
+	return (foe.get("skills") as SkillKit).stealable()
+
+
+func _do_steal() -> bool:
+	var s := steal_preview()
+	if s == "":
+		combat_event.emit("상대가 아직 스킬을 안 썼다", Color(0.8, 0.8, 0.8))
+		return false
+	if s == "sprint" and skills.sprint_on:
+		combat_event.emit("이미 질주 중이다", Color(0.8, 0.8, 0.8))
+		return false
+	skills.loan = s
+	skills.loan_first = true
+	var ok := use_skill(s)
+	skills.loan = ""
+	skills.loan_first = false
+	if ok:
+		combat_event.emit("훔친 스킬: %s!" % CharacterBuild.SKILLS[s].name, SkillFx.C_STEAL)
+		_play("steal")
+		SkillFx.ring(get_parent(), global_position + Vector3.UP * 0.1, SkillFx.C_STEAL, 1.4, 0.35)
+	return ok
 
 
 ## 분신: 제자리에 가짜 몸을 남기고 투명해진 채 누르는 방향으로 살짝 빠진다

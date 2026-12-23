@@ -231,6 +231,7 @@ func _ready() -> void:
 	_build_rope()
 	_build_skill_fx()
 	sm.changed.connect(func(_a, b): stats[b] = stats.get(b, 0) + 1)
+	skills.used.connect(func(s): if s == "steal": _steal_fx())
 	sm.go("idle")
 
 
@@ -492,6 +493,8 @@ func _think() -> void:
 	if spar and not _spar_engaged():
 		_spar_think()
 		return
+	if build.has("steal"):
+		skills.loan = target.skills.stealable()   # 훔칠 수 있는 스킬도 내 스킬처럼 때를 봐서 쓴다
 	if _fooled():
 		# 분신을 진짜로 안다: 다가가서 벤다
 		if _dist < float(_mv("slash1").reach) + 0.1:
@@ -500,6 +503,8 @@ func _think() -> void:
 		else:
 			sm.go("approach")
 			_think_t = 0.1
+		return
+	if _think_swap() or _think_wall():
 		return
 	if _think_vertical():
 		return
@@ -795,6 +800,8 @@ func on_target_attack(kind: String) -> void:
 	if skills.can_use("blink") and randf() < (0.6 if big else 0.18):
 		_blink_dodge()
 		return
+	if big and skills.can_use("swap") and randf() < 0.45 and _use_swap():
+		return   # 큰 공격을 자리 바꾸기로 끊는다
 	if skills.can_use("decoy") and randf() < (0.55 if big else 0.3):
 		_use_decoy()
 		return
@@ -930,8 +937,11 @@ func _neutral_update(delta: float) -> void:
 	if spar and not _spar_engaged():
 		_move = _spar_move()
 		return
+	if is_instance_valid(_wall_goal) and not _wall_goal.broken:
+		_move = _to_wall()
+		return
 	if _needs_nav():
-		_move = _nav_move(delta)
+		_move = _wall_steer(_nav_move(delta))
 		return
 	_path.clear()
 	if tutor and state == "idle":
@@ -949,7 +959,7 @@ func _neutral_update(delta: float) -> void:
 			_start_attack("grab")
 		return
 	if squad and squad.together() and (state == "circle" or _dist > 3.4 * _style("range")):
-		_move = _edge_guard(_squad_move())
+		_move = _edge_guard(_wall_steer(_squad_move()))
 		return
 	if state == "approach":
 		# 멀면 달려간다 (도망치는 상대를 걸어서는 못 따라잡는다)
@@ -964,7 +974,7 @@ func _neutral_update(delta: float) -> void:
 		_move += squad.separation(self)
 	elif team_brain:
 		_move += team_brain.separation(self)
-	_move = _edge_guard(_move)
+	_move = _edge_guard(_wall_steer(_move))
 
 
 ## 협공 움직임: 상대를 둘러싸는 내 자리로 돌아 들어간다. 도착하면 살짝 좌우로 흔들며 노려본다
@@ -1442,7 +1452,10 @@ func _check_direct() -> bool:
 		return false   # 사이에 바닥이 끊겨 있다 (열차 칸 사이): 이음 통로로 돌아간다
 	_ray.from = global_position + Vector3.UP * 0.6
 	_ray.to = target.global_position + Vector3.UP * 0.6
-	_ray.exclude = [get_rid(), target.get_rid()]
+	var skip: Array[RID] = [get_rid(), target.get_rid()]
+	for w in SkillWall.all(self):
+		skip.append(w.get_rid())   # 세워 둔 벽은 길찾기가 아니라 _think_wall 이 다룬다
+	_ray.exclude = skip
 	return get_world_3d().direct_space_state.intersect_ray(_ray).is_empty()
 
 
@@ -1569,7 +1582,7 @@ func _climb_update(_delta: float) -> void:
 # ---------------- 공격 맞히기 ----------------
 
 func _try_hit(data: Dictionary) -> void:
-	if _try_smash(data):
+	if _try_smash(data) or _hit_wall(data):
 		return
 	if _fooled():
 		# 분신을 벴다: 분신이 깨지고 나는 빈틈을 보인다 (Decoy.take_hit → decoy_trapped)
@@ -1677,7 +1690,7 @@ func _try_grab(data: Dictionary) -> void:
 		return
 	var facing := -global_transform.basis.z
 	facing.y = 0
-	if facing.normalized().dot(_dir) < 0.4:
+	if facing.normalized().dot(_dir) < 0.4 or SkillWall.between(self, target) != null:
 		return
 	_hit_done = true
 	rig.reach = 0.0
@@ -2555,6 +2568,13 @@ func _think_new_skills() -> bool:
 		_combo_left = 2
 		_start_attack("slash1")
 		return true
+	# 벽 세우기: 몰리면 벽을 세워 숨을 고르고, 멀리서 쏘는 상대 앞에선 가림막으로 쓴다
+	if skills.can_use("barricade") and _dist > 2.7 and absf(_dy) < 1.5 and SkillWall.between(self, target) == null:
+		var hurt := hp < max_hp * 0.4 or stamina < 30.0
+		var shooter := target.ammo_max > 0 or Weapons.get_weapon(target.weapon).has("shot")
+		if (hurt and _dist < 7.5 and randf() < 0.4) or (shooter and _dist > 6.0 and randf() < 0.15):
+			if _use_barricade():
+				return true
 	# 분신: 다가가다가 분신을 남기고 몰래 옆으로 돈다
 	if skills.can_use("decoy") and _dist > 4.5 and _dist < 9.0 and randf() < 0.15:
 		_use_decoy()
@@ -2623,6 +2643,164 @@ func _use_reflect() -> void:
 	if state not in ["block"]:
 		guard_dir = _read_dir(AttackDir.MID)
 		_enter_block()
+
+
+# --- 자리 바꾸기, 벽 세우기, 스킬 훔치기 ---
+
+var _wall_seen: SkillWall = null   # 이번 벽을 어떻게 할지 이미 정했나
+var _wall_break := false           # 부수고 간다 (아니면 돌아간다)
+var _wall_goal: SkillWall = null   # 부수러 가는 벽
+
+
+## 자리 바꾸기를 쓸 만한 때: 내 자리가 위험하고 상대 자리는 안전할 때, 상대가 높은 곳을 차지했을 때, 가끔 거리를 뒤집을 때
+func _think_swap() -> bool:
+	if tutor or not skills.can_use("swap") or _dist > float(CharacterBuild.SKILLS.swap.range) - 1.0 or not vkit.ground_near(target.global_position, 1.5):
+		return false
+	var want := 0.0
+	if arena != null and arena.is_doomed(global_position) and not arena.is_doomed(target.global_position):
+		want = 0.9
+	elif is_on_floor() and _dist < 6.0 and not vkit.ground_near(global_position - _dir * 1.8, 2.6):
+		want = 0.6   # 등 뒤가 낭떠러지다
+	elif _dy > 1.8:
+		want = 0.4
+	elif _dist > 5.0:
+		want = 0.1
+	return randf() < want and _use_swap()
+
+
+func _use_swap() -> bool:
+	if _fooled() or not SkillSwap.sees(self, target):
+		return false
+	if not skills.use("swap"):
+		return false
+	_announce("swap")
+	_cast_hand(0.35)
+	if target is NetDuelist:
+		return true   # 답이 오면 TeamMatch 가 옮긴다
+	var ok := SkillSwap.swap(self, target)
+	swap_done(ok)
+	if ok and _dist < float(_mv("slash1").reach) + 0.3:
+		_start_attack("slash1")   # 끊긴 상대가 다시 자세를 잡기 전에 벤다
+	return true
+
+
+func swap_done(ok: bool) -> void:
+	stats["swap_ok" if ok else "swap_miss"] = stats.get("swap_ok" if ok else "swap_miss", 0) + 1
+
+
+func can_be_swapped() -> bool:
+	return not dead and _iframes <= 0.0 and _rw == null and state != "iron" \
+			and not (_attack == "special" and state in ["windup", "strike"])
+
+
+func _swap_reset() -> void:
+	if state == "zip":
+		_zip_leave(Vector3.ZERO)
+	if state in ["windup", "strike", "recover", "climb", "grapple", "hang", "zip", "plunge", "dash"]:
+		_back_to_neutral()
+	_push = Vector3.ZERO
+	_move = Vector3.ZERO
+	_pull_t = 0.0
+	_flying = false
+	_wall_goal = null
+	_path.clear()
+	_repath_t = 0.0
+	_direct_t = 0.0
+	vkit.reset_fall()
+
+
+func _use_barricade() -> bool:
+	var at := SkillWall.spot(self, _dir, 0.0)
+	if at.is_empty() or not skills.can_use("barricade"):
+		return false
+	SkillWall.raise(self, at)
+	skills.use("barricade")
+	_announce("barricade")
+	_cast_hand(0.4)
+	return true
+
+
+## 상대와 나 사이에 벽이 섰거나 상대가 벽 위에 올라섰을 때: 부수러 가거나 돌아간다
+func _think_wall() -> bool:
+	_wall_goal = null
+	var w: SkillWall = null
+	for x in SkillWall.all(self):
+		if x.holds(target):
+			w = x
+	var above := w != null
+	if w == null:
+		w = SkillWall.between(self, target)
+	if w == null:
+		_wall_seen = null
+		return false
+	if _wall_seen != w:
+		_wall_seen = w
+		_wall_break = w.by != self and randf() < 0.5
+	if not above and not _wall_break:
+		# 돌아간다: 서 있지 말고 다가간다 (_wall_steer 가 모서리로 이끈다). 벽에 대고 쏘거나 휘두르지 않는다
+		sm.go("approach")
+		_think_t = 0.15
+		return true
+	if w.gap(global_position) < float(_mv("slash1").reach) - 0.5:
+		_combo_left = 0
+		_start_attack("heavy" if randf() < 0.35 and not _mv("heavy").has("projectile") else "slash1")
+		return true
+	_wall_goal = w
+	sm.go("approach")
+	_think_t = 0.12
+	return true
+
+
+func _to_wall() -> Vector3:
+	var to := _wall_goal.global_position - global_position
+	to.y = 0
+	if _wall_goal.gap(global_position) < 0.7:
+		return Vector3.ZERO
+	return _edge_guard(to.normalized() * maxf(_speed(), RUN_SPEED * 0.8 * build.speed_mult() * skills.run_mult()))
+
+
+## 가는 길에 세워진 벽이 있으면 가까운 모서리로 돌아간다
+func _wall_steer(mv: Vector3) -> Vector3:
+	if mv.length() < 0.3:
+		return mv
+	var from := global_position + Vector3.UP * 0.6
+	for w in SkillWall.all(self):
+		if w.crosses(from, from + mv.normalized() * 2.4, 0.4):
+			var to: Vector3 = w.corner(global_position, target.global_position) - global_position
+			to.y = 0
+			if to.length() > 0.1:
+				return to.normalized() * maxf(mv.length(), _speed())
+	return mv
+
+
+## 휘두른 칼이 세워진 벽에 닿았나: 벽 뒤의 상대 대신 벽을 친다
+func _hit_wall(data: Dictionary) -> bool:
+	var w := SkillWall.between(self, target)
+	if w == null:
+		for x in SkillWall.all(self):
+			if x.holds(target):
+				w = x
+	if w == null:
+		return false
+	if w.gap(global_position) > float(data.reach):
+		return true   # 벽 너머로는 닿지 않는다
+	_hit_done = true
+	var dir := w.global_position - global_position
+	dir.y = 0
+	w.take_hit({"move": _attack, "damage": int(round(float(data.damage) * build.damage_mult()))}, dir.normalized(), self)
+	stats["hit_wall"] = stats.get("hit_wall", 0) + 1
+	return true
+
+
+## 스킬 훔치기를 썼다: 이어서 훔친 스킬이 나간다
+func _steal_fx() -> void:
+	combat_event.emit("상대가 스킬을 훔쳤다!", SkillFx.C_STEAL)
+	stats["skill_steal"] = stats.get("skill_steal", 0) + 1
+	SkillFx.ring(get_parent(), global_position + Vector3.UP * 0.1, SkillFx.C_STEAL, 1.4, 0.35)
+	SkillFx.body_ghost(get_parent(), rig, SkillFx.C_STEAL, 0.4, 1.0, 0.0, 1.0, 0.0, 0.1)
+	if target != null and is_instance_valid(target):
+		SkillFx.beam(get_parent(), target.global_position + Vector3.UP * 1.3, global_position + Vector3.UP * 1.3, SkillFx.C_STEAL, 0.07, 0.35)
+	_play("steal")
 
 
 ## 분신을 남기고 투명해진 채 옆으로 빠진다. 대시가 끝나면 반격.
@@ -3904,6 +4082,8 @@ func on_incoming_object(obj: Node3D) -> void:
 	if not (_can_react() or state == "block"):
 		return
 	var r := randf()
+	if obj is Projectile and _dist > 5.0 and skills.can_use("barricade") and r < 0.6 and _use_barricade():
+		return   # 날아오는 것을 벽으로 막는다
 	if obj is Projectile and _mv("heavy").get("gust", false) and r < 0.6 and stamina > 25.0:
 		# 쌍부채: 재빨리 부채질해 되돌려 보낸다
 		_face = Vector3.ZERO
