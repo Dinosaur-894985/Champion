@@ -16,6 +16,7 @@ extends SceneTree
 ## 실행: godot --headless -s res://tests/net_test.gd -- role=host port=24690   (그리고 role=guest)
 ## 끝에 "NET host => OK ..." 처럼 한 줄과 RESULT 한 줄 (match_wins) 이 나온다.
 
+var _going_down := false        # 높은 곳에 올라가 버려 내려가는 중
 var _role := "host"
 var _port := 24690
 var _frame := 0
@@ -213,6 +214,15 @@ func _bot() -> void:
 			_seen_away = true
 		elif _seen_away:
 			_seen_back = true
+	if player.global_position.y - puppet.global_position.y > 1.5 and player.is_on_floor():
+		# 돌풍에 날려 지붕 위에 올라섰다: 아래의 상대는 올라올 줄 모르니 상대 쪽으로 걸어 내려간다 (안 그러면 시간이 다 된다)
+		Input.action_release("block")
+		Input.action_press("move_forward")
+		_going_down = true
+		return
+	if _going_down:
+		_going_down = false
+		Input.action_release("move_forward")
 	if attacker and _weapon != "" and _weapon_bot(player, dist):
 		return
 	if attacker:
