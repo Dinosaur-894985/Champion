@@ -15,7 +15,7 @@ import tempfile
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from synth import SR, hp, lp, n_of, write_wav  # noqa: E402
+from synth import SR, bp, hp, lp, modal, n_of, noise, reverb, write_wav  # noqa: E402
 from samples import oc, vs  # noqa: E402
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
@@ -94,6 +94,56 @@ def city():
     return seamless(x, length)
 
 
+def rail():
+    """달리는 열차: 레일 이음매 덜컹임(두 번씩) + 낮은 바퀴 울림 + 스치는 바람 (합성만)"""
+    rng = np.random.default_rng(71)
+    beat = 0.75
+    length = beat * 48
+    n = n_of(length + XF)
+    d = n / SR
+    t = np.arange(n) / SR
+    rumble = lp(noise(d, rng)[:n], 110, 4) * 5.0
+    wind = bp(noise(d, rng)[:n], 350, 2600) * (0.75 + 0.25 * np.sin(2 * np.pi * t / (length / 6)))
+    clack = np.zeros(n)
+    k = 0
+    while k * beat < d:
+        for off, a in ((0.0, 1.0), (0.13, 0.75)):
+            s = n_of(k * beat + off) if k * beat + off > 0 else 0
+            hit = modal(0.2, [92, 210, 640, 1180], [26, 34, 60, 80], [1.0, 0.6, 0.22, 0.12], np.random.default_rng(5 + int(off * 100)))
+            e = min(n, s + len(hit))
+            if e > s:
+                clack[s:e] += hit[:e - s] * a
+        k += 1
+    r = lambda v: v / (np.sqrt(np.mean(v ** 2)) + 1e-9)
+    return seamless(r(rumble) + r(wind) * 0.55 + r(clack) * 0.8, length)
+
+
+def clock():
+    """거대 시계탑 안: 느린 똑딱 + 낮은 방 울림 + 멀리 톱니 걸리는 소리 (합성만)"""
+    rng = np.random.default_rng(72)
+    length = 40.0
+    n = n_of(length + XF)
+    d = n / SR
+    t = np.arange(n) / SR
+    room = lp(noise(d, rng)[:n], 260, 3) * (0.8 + 0.2 * np.sin(2 * np.pi * t / (length / 4)))
+    hum = np.sin(2 * np.pi * 65 * t) + 0.5 * np.sin(2 * np.pi * 97.5 * t)
+    x = np.zeros(n)
+    for k in range(int(d)):
+        f = 300 if k % 2 == 0 else 245
+        tick = modal(0.35, [f, f * 2.7, f * 5.1], [16, 30, 48], [1.0, 0.5, 0.25], np.random.default_rng(3 + k % 2))
+        s = int(k * SR)
+        e = min(n, s + len(tick))
+        x[s:e] += tick[:e - s]
+        for j in range(3):   # 톱니 걸리는 작은 소리
+            s = int((k + 0.25 * (j + 1)) * SR)
+            c = modal(0.05, [1900, 3300], [90, 120], [1.0, 0.6], np.random.default_rng(9 + j)) * 0.16
+            e = min(n, s + len(c))
+            if e > s:
+                x[s:e] += c[:e - s]
+    r = lambda v: v / (np.sqrt(np.mean(v ** 2)) + 1e-9)
+    return seamless(r(room) * 0.6 + r(hum) * 0.18 + r(reverb(x, 1.8, 0.35, rng)[:n]) * 0.6, length)
+
+
 def save(name, x, target_rms_db=-24.0):
     os.makedirs(OUT, exist_ok=True)
     x = x / (np.sqrt(np.mean(x ** 2)) + 1e-9) * 10 ** (target_rms_db / 20)
@@ -108,5 +158,5 @@ def save(name, x, target_rms_db=-24.0):
 
 
 if __name__ == "__main__":
-    for name in sys.argv[1:] or ["sky", "garden", "snow", "city"]:
+    for name in sys.argv[1:] or ["sky", "garden", "snow", "city", "rail", "clock"]:
         save(name, globals()[name]())

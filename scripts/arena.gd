@@ -334,6 +334,8 @@ const LAYOUTS := {
 	"d": {"name": "D 설산 사원", "blocks": D_BLOCKS, "ramps": D_RAMPS, "lifts": [], "ziplines": D_ZIPLINES,
 		"jump_links": D_JUMP_LINKS, "top_links": [], "pads": D_PADS, "safe_spots": SAFE_SPOTS, "ice": D_ICE,
 		"lanterns": D_LANTERNS},
+	"e": RailLayout.LAYOUT,    # 달리는 열차 지붕 (scripts/arena/rail_layout.gd)
+	"f": ClockLayout.LAYOUT,   # 거대한 시계탑 안 (scripts/arena/clock_layout.gd)
 	# 연습장 전용 (scripts/arena/practice_layout.gd). 맵 고르기에는 나오지 않는다
 	"p": PracticeLayout.LAYOUT,
 }
@@ -346,8 +348,10 @@ const MAPS := {
 	"b": {"name": "B 미래 항구", "theme": "city", "layout": "b"},
 	"c": {"name": "C 노을 숲", "theme": "garden", "layout": "c"},
 	"d": {"name": "D 설산 사원", "theme": "snow", "layout": "d"},
+	"e": {"name": "E 달리는 열차", "theme": "rail", "layout": "e"},
+	"f": {"name": "F 거대 시계탑", "theme": "clock", "layout": "f"},
 }
-const MAP_ORDER := ["a", "b", "c", "d"]
+const MAP_ORDER := ["a", "b", "c", "d", "e", "f"]
 
 # ---------------- 경기장 종류 ----------------
 ## "sky"    하늘 경기장: 한낮, 하늘 위에 뜬 돌 경기장 (처음 경기장)
@@ -357,6 +361,8 @@ const MAP_ORDER := ["a", "b", "c", "d"]
 ##          경기장 둘레를 도는 하늘 열차와 날아다니는 비행정 (B 맵).
 ## "snow"   설산 사원: 맑은 아침, 구름바다 위로 솟은 눈 덮인 봉우리 꼭대기의 사원. 눈이 내리고,
 ##          구조물 윗면에 눈이 쌓여 있다. 붉은 옻칠 나무와 석등 (노을 정원과 같은 사원 모양).
+## "rail"   달리는 열차: 맑은 아침 푸른 초원의 높은 다리 위를 달리는 거대 특급 열차 지붕 (E 맵, RailLayout).
+## "clock"  거대 시계탑: 톱니바퀴와 빛나는 시계판으로 둘러싸인 탑 안 (F 맵, ClockLayout).
 ## 색 이름은 역할 이름이다 (teal = 첫째 강조색, coral = 둘째, navy = 짙은 색, gold = 반짝이 장식).
 const THEMES := {
 	# 하늘 유적 색: 따뜻한 상아색 돌 + 녹슨 구리(녹청) 하나를 주인공으로, 금속은 바랜 청동, 붉은 흙색은 길 표시에만.
@@ -374,6 +380,8 @@ const THEMES := {
 			"rock": Color(0.52, 0.47, 0.42), "leaf": Color(0.50, 0.62, 0.32), "sand": Color(0.88, 0.80, 0.66),
 			"window": Color(0.20, 0.17, 0.16)}},
 	"train": TRAIN_THEME,
+	"rail": RailLayout.THEME,
+	"clock": ClockLayout.THEME,
 	"snow": {"name": "설산 사원", "turn": 3,
 		"pal": {"floor_a": Color(0.80, 0.81, 0.85), "floor_b": Color(0.75, 0.76, 0.81), "grout": Color(0.56, 0.57, 0.64),
 			"teal": Color(0.22, 0.44, 0.64), "coral": Color(0.80, 0.22, 0.20), "navy": Color(0.16, 0.18, 0.28),
@@ -395,10 +403,12 @@ const TRAIN_THEME := {"name": "협곡 훈련장", "turn": 0,
 		"gold": Color(1.0, 0.80, 0.30), "stone": Color(0.95, 0.89, 0.79), "stone2": Color(0.82, 0.69, 0.56),
 		"rock": Color(0.70, 0.38, 0.27), "leaf": Color(0.50, 0.62, 0.34), "sand": Color(0.96, 0.85, 0.64),
 		"window": Color(0.22, 0.18, 0.24)}}
-const THEME_ORDER := ["sky", "city", "garden", "snow"]
+const THEME_ORDER := ["sky", "city", "garden", "snow", "rail", "clock"]
 ## 하늘과 빛 (Game._build_environment 가 쓴다). 웹은 거기서 따로 조금 눌러 준다.
 ## grade_lo / grade_hi: 색보정 (그늘 / 밝은 곳에 더할 빛깔, RenderFinish.grade_lut)
 const ENV := {
+	"rail": RailLayout.ENV,
+	"clock": ClockLayout.ENV,
 	# 하늘 결투 신전: 늦은 오후. 낮은 해의 따뜻한 빛과 긴 그림자, 그늘은 푸르게 (밝은 곳과 어두운 곳의 차이)
 	"sky": {"top": Color(0.30, 0.55, 0.80), "horizon": Color(1.0, 0.84, 0.66), "ground_h": Color(0.99, 0.86, 0.76),
 		"ground_b": Color(0.74, 0.68, 0.82), "ambient": Color(0.72, 0.74, 0.86), "fog": Color(0.98, 0.87, 0.78),
@@ -446,6 +456,7 @@ var alive_ring := 3             # 이 번호까지의 고리가 남아 있다 (�
 var _mats := {}
 var _blocks := {}               # id -> 표 항목
 var _rings: Array[Node3D] = []
+var _halves := {}               # 고리 번호 -> [북쪽 노드, 남쪽 노드] (칸이 따로 떨어져 나가는 열차 맵만)
 var _ring_bodies := {}          # 고리 번호 -> [StaticBody3D]
 var _ring_warn := {}            # 고리 번호 -> 경고 줄무늬 MeshInstance3D
 var _cur: Node3D                # 지금 만드는 것을 붙일 곳 (고리 노드)
@@ -471,12 +482,20 @@ func _ready() -> void:
 		add_child(r)
 		_rings.append(r)
 		_ring_bodies[i] = []
+		if i > 0 and not _lay.floors.is_empty():
+			_halves[i] = []
+			for side in 2:
+				var h := Node3D.new()
+				h.name = "Half%d" % side
+				h.set_meta("no_merge", true)   # 남북이 따로 떨어져 나가니 따로 합친다
+				r.add_child(h)
+				_halves[i].append(h)
 	_build_floor()
 	for b in _lay.blocks:
-		_cur = _rings[block_ring(b)]
+		_cur = ring_node(block_ring(b), b.c.y)
 		_build_block(b)
 	for r in _lay.ramps:
-		_cur = _rings[ring_at(r.from)]
+		_cur = ring_node(ring_at(r.from), r.from.z)
 		_build_ramp(r)
 	_cur = _rings[0]
 	for l in _lay.lifts:
@@ -489,7 +508,7 @@ func _ready() -> void:
 	for pd in _lay.pads:
 		var pad := LaunchPad.new()
 		var c: Vector2 = pd.c
-		_rings[ring_at(Vector3(c.x, 0, c.y))].add_child(pad)
+		ring_node(ring_at(Vector3(c.x, 0, c.y)), c.y).add_child(pad)
 		pad.setup(pd.id, Vector3(c.x, 0, c.y), pd.to, pd.apex, _mats)
 		pads.append(pad)
 		# 발판은 지나가는 바닥이 아니다: AI 는 탈 때만 밟는다
@@ -499,8 +518,12 @@ func _ready() -> void:
 	harbor = HarborMotion.build(self)   # 항구 기중기·짐 컨베이어 (B 미래 항구)
 	forest = ForestMotion.build(self)   # 그네 통나무·튀어 오르는 버섯 (C 노을 숲)
 	temple = TempleMotion.build(self)   # 하늘 등불 발판 (D 설산 사원)
+	rail = RailMotion.build(self)       # 옆 선로 화물차·터널·낮은 신호판 (E 달리는 열차)
+	clock = ClockMotion.build(self)     # 시곗바늘 다리·톱니 승강기·종 계단·큰 추 (F 거대 시계탑)
 	for u in _lay.get("updrafts", []):
 		_obstacles.append(Rect2(u.c - Vector2.ONE * Updraft.RADIUS, Vector2.ONE * Updraft.RADIUS * 2.0))
+	if clock:
+		_obstacles.append_array(ClockMotion.nav_obstacles(self))
 	ArenaDressing.dress(self)   # 벽 밑 소품 무리·가장자리 화로·깃발 줄 (scripts/arena/set_dressing.gd)
 	_build_backdrop()
 	FarScenery.build(self, theme)   # 아주 먼 산맥·섬·도시 윤곽 (scripts/arena/far_scenery.gd)
@@ -511,6 +534,9 @@ func _ready() -> void:
 	# 스크립트가 붙은 것은 그대로 둔다. 그리는 횟수가 줄어 내장 그래픽·웹에서 가벼워진다 (tests/perf_test.gd)
 	for r in _rings:
 		LowPoly.merge_static(r, _ring_warn.values())
+	for hs in _halves.values():
+		for h in hs:
+			LowPoly.merge_static(h)
 	director = ArenaDirector.new()
 	director.arena = self
 	add_child(director)
@@ -529,6 +555,10 @@ func set_fighters(list: Array) -> void:
 		harbor.set_fighters(list)
 	if forest:
 		forest.set_fighters(list)
+	if rail:
+		rail.set_fighters(list)
+	if clock:
+		clock.set_fighters(list)
 
 
 ## 경기장 종류에 맞게 색과 표를 준비한다. 표는 가운데를 축으로 90도씩 돌린다 (turn).
@@ -617,6 +647,11 @@ func _setup_theme() -> void:
 			var q := _xf2(Vector2(st.at.x, st.at.z))
 			nln.stops.append({"at": Vector3(q.x, st.at.y, q.y), "wait": st.wait})
 		lanterns.append(nln)
+	var floors := []
+	for fl in lay.get("floors", []):
+		var nfl: Dictionary = fl.duplicate()
+		nfl.c = _xf2(fl.c)
+		floors.append(nfl)
 	var ice := []
 	for ic in lay.get("ice", []):
 		var sz: Vector2 = ic.s if turn % 2 == 0 else Vector2(ic.s.y, ic.s.x)
@@ -624,7 +659,7 @@ func _setup_theme() -> void:
 	_lay.merge({"blocks": blocks, "ramps": ramps, "lifts": lifts_t, "ziplines": zips, "pads": pads_t,
 		"safe_spots": safe, "jump_links": lay.jump_links, "top_links": lay.top_links, "ice": ice,
 		"updrafts": drafts, "ferries": lay.get("ferries", []), "cranes": cranes, "belts": belts,
-		"swings": swings, "mushrooms": shrooms, "lanterns": lanterns})
+		"swings": swings, "mushrooms": shrooms, "lanterns": lanterns, "floors": floors})
 	if lay.has("sky_ring"):
 		_lay.sky_ring = lay.sky_ring
 	if mix_seed != 0:
@@ -687,6 +722,8 @@ const MIX_PAIRS := Vector2i(2, 4)
 var motion: SkyMotion = null   # 움직이는 장치 (없는 배치는 null)
 var harbor: HarborMotion = null # 항구 기중기·짐 컨베이어 (B 미래 항구, 없는 배치는 null)
 var forest: ForestMotion = null # 그네 통나무·튀어 오르는 버섯 (C 노을 숲, 없는 배치는 null)
+var rail: RailMotion = null     # 옆 선로 화물차·터널·낮은 신호판 (E 달리는 열차, 없는 배치는 null)
+var clock: ClockMotion = null   # 시곗바늘 다리·톱니 승강기·종 계단·큰 추 (F 거대 시계탑, 없는 배치는 null)
 var temple: TempleMotion = null # 하늘 등불 발판 (D 설산 사원, 없는 배치는 null)
 var mix_seed := 0               # 0 이면 바꾸지 않는다 (튜토리얼, 점검). Game 이 add_child 전에 정한다
 var mirrored := false           # 이번 판 좌우를 뒤집었나
@@ -698,15 +735,16 @@ func _add_mix(rng: RandomNumberGenerator) -> void:
 	var want := rng.randi_range(MIX_PAIRS.x, MIX_PAIRS.y)
 	var used := {}
 	var total_w := 0.0
-	for k in MIX_KINDS:
+	var kinds: Array = LAYOUTS[layout].get("mix_kinds", MIX_KINDS)
+	for k in kinds:
 		total_w += float(k.w)
 	var pairs := 0
 	for attempt in 400:
 		if pairs >= want:
 			break
 		var pick := rng.randf() * total_w
-		var kind: Dictionary = MIX_KINDS[0]
-		for k in MIX_KINDS:
+		var kind: Dictionary = kinds[0]
+		for k in kinds:
 			pick -= float(k.w)
 			if pick <= 0.0:
 				kind = k
@@ -716,11 +754,12 @@ func _add_mix(rng: RandomNumberGenerator) -> void:
 		var sz: Vector2 = kind.s
 		if kind.get("turnable", false) and rng.randf() < 0.5:
 			sz = Vector2(sz.y, sz.x)
-		var c := Vector2(rng.randf_range(-MIX_REACH, MIX_REACH), rng.randf_range(-MIX_REACH, MIX_REACH)).snapped(Vector2(0.5, 0.5))
+		var reach := 12.0 if not _lay.floors.is_empty() else MIX_REACH   # 열차 맵은 가운데 칸에만
+		var c := Vector2(rng.randf_range(-reach, reach), rng.randf_range(-reach, reach)).snapped(Vector2(0.5, 0.5))
 		if absf(c.x) + sz.x * 0.5 > MIX_REACH or absf(c.y) + sz.y * 0.5 > MIX_REACH:
 			continue
 		# 짝이 될 자리(-c)와도 길이 남아야 한다
-		if Rect2(c - sz * 0.5, sz).grow(MIX_GAP).intersects(Rect2(-c - sz * 0.5, sz)):
+		if Rect2(c - sz * 0.5, sz).grow(float(LAYOUTS[layout].get("mix_gap", MIX_GAP))).intersects(Rect2(-c - sz * 0.5, sz)):
 			continue
 		if not (_mix_free(c, sz) and _mix_free(-c, sz)):
 			continue
@@ -737,7 +776,19 @@ func _add_mix(rng: RandomNumberGenerator) -> void:
 
 ## c 에 sz 크기를 세워도 길·발판·짚라인·시작 자리를 막지 않나
 func _mix_free(c: Vector2, sz: Vector2) -> bool:
-	var r := Rect2(c - sz * 0.5, sz).grow(MIX_GAP)
+	var gap := float(LAYOUTS[layout].get("mix_gap", MIX_GAP))
+	var r := Rect2(c - sz * 0.5, sz).grow(gap)
+	if not _lay.floors.is_empty():
+		# 떨어진 칸 맵: 한 칸 안에 넉넉히 들어가고, 낮은 신호판이 지나가는 가운데 길은 비운다
+		var inside := false
+		for fl in _lay.floors:
+			if fl.kind == "car" and Rect2(fl.c - fl.s * 0.5, fl.s).encloses(Rect2(c - sz * 0.5, sz).grow(0.5)):
+				inside = true
+		if not inside or absf(c.x) - sz.x * 0.5 < RailMotion.LANE_HALF:
+			return false
+	for q in ClockLayout.keep_clear(self):
+		if r.grow(-1.0).intersects(q):
+			return false
 	for b in _lay.blocks:
 		if r.intersects(Rect2(b.c - b.s * 0.5, b.s)):
 			return false
@@ -790,7 +841,7 @@ func _mix_free(c: Vector2, sz: Vector2) -> bool:
 	for z in _lay.ziplines:
 		for k in 13:
 			var q: Vector3 = (z.a as Vector3).lerp(z.b, k / 12.0)
-			if r.grow(0.3).has_point(Vector2(q.x, q.z)):
+			if _lay.floors.is_empty() and r.grow(0.3).has_point(Vector2(q.x, q.z)):   # 열차 맵 짐은 낮아서 줄 밑에 있어도 된다
 				return false
 	# 시작 자리, 연습 허수아비 자리, 다시 서는 자리
 	var spots := [Vector3(0, 0, 6), Vector3(0, 0, -6), Vector3(0, 0, 7.5), Vector3(-3.2, 0, -2.2), Vector3(0, 0, -1), Vector3(3.2, 0, -2.2)]
@@ -927,6 +978,10 @@ func _make_materials() -> void:
 		RenderStyle.surface(_mats.bark, "rock", 1.2)
 		RenderStyle.surface(_mats.moss, "rock", 1.6)
 	RenderStyle.surface(_mats.metal, "metal")
+	if theme == "rail":
+		RailMotion.setup_mats(_mats)
+	elif theme == "clock":
+		ClockLayout.setup_mats(_mats)
 	var warn := StandardMaterial3D.new()
 	warn.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	warn.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
@@ -947,11 +1002,49 @@ static func ring_of(p: Vector3) -> int:
 
 ## ring_of 와 같지만 이 경기장 크기(rings)로 센다 (연습장은 더 넓다)
 func ring_at(p: Vector3) -> int:
+	if not _lay.floors.is_empty():
+		# 떨어진 칸 맵: 가장 가까운 칸의 고리
+		var best := 0
+		var best_d := INF
+		for fl in _lay.floors:
+			var q: Vector2 = (Vector2(p.x, p.z) - fl.c).abs() - fl.s * 0.5
+			var fd := Vector2(maxf(q.x, 0.0), maxf(q.y, 0.0)).length()
+			if fd < best_d - 0.001:
+				best_d = fd
+				best = fl.ring
+		return best
 	var d := maxf(absf(p.x), absf(p.z))
 	for i in rings.size():
 		if d <= rings[i] + 0.01:
 			return i
 	return rings.size() - 1
+
+
+## 고리 r 에 속한 것을 붙일 노드 (열차 맵은 z 가 북쪽이냐 남쪽이냐에 따라 나뉜다)
+func ring_node(r: int, z: float) -> Node3D:
+	return _halves[r][0 if z < 0.0 else 1] if _halves.has(r) else _rings[r]
+
+
+## 점 p (x, z) 밑에 바닥이 있나 (떨어진 칸 맵만 따진다. 다른 맵은 가장자리 안이면 바닥)
+func on_floor_rect(p: Vector2) -> bool:
+	if _lay.floors.is_empty():
+		return maxf(absf(p.x), absf(p.y)) <= edge_half
+	for fl in _lay.floors:
+		if fl.kind != "lane" and Rect2(fl.c - fl.s * 0.5, fl.s).grow(0.01).has_point(p):
+			return true
+	return false
+
+
+## a 에서 b 로 곧장 걸어가는 길에 바닥이 끊긴 곳이 없나 (AI 가 칸 사이 틈으로 걸어 들어가지 않게)
+func walk_clear(a: Vector3, b: Vector3) -> bool:
+	if _lay.floors.is_empty():
+		return true
+	var n := maxi(2, int(a.distance_to(b) / 0.6))
+	for k in n + 1:
+		var q := a.lerp(b, float(k) / n)
+		if not on_floor_rect(Vector2(q.x, q.z)) and not (rail and rail.on_side(Vector2(q.x, q.z))):
+			return false
+	return true
 
 
 func block_ring(b: Dictionary) -> int:
@@ -992,9 +1085,15 @@ func collapse_ring(r: int) -> void:
 	for z in ziplines:
 		if z.alive and (ring_at(z.a) >= r or ring_at(z.b) >= r):
 			z.remove()
+	if rail:
+		rail.on_collapse(r)
+	if clock:
+		clock.on_collapse(r)
 	var ring := _rings[r]
 	if _ring_warn.has(r):
 		(_ring_warn[r] as MeshInstance3D).visible = false
+	if _halves.has(r):
+		return   # 열차 맵: 칸이 앞뒤로 떨어져 나가는 모습은 RailMotion 이 보여 준다
 	# 부서진 조각이 튄다
 	for k in 10:
 		var a := TAU * k / 10.0
@@ -1031,6 +1130,9 @@ func _ring_strips(r: int) -> Array:
 ## 고리마다 바닥을 한 덩어리(그리기 한 번)로 만든다: 큰 타일과 줄눈.
 ## 고리 경계에는 산호색 띠를 둘러 '여기부터 무너진다'를 보여준다.
 func _build_floor() -> void:
+	if not _lay.floors.is_empty():
+		RailLayout.build_floor(self)
+		return
 	var tile := 2.0
 	var n := int(edge_half * 2.0 / tile)
 	var sts := []
@@ -1042,6 +1144,9 @@ func _build_floor() -> void:
 	var temple := RuinKit.ok(_mats) and theme == "sky"
 	if temple:
 		TempleFloor.build(self, sts)   # 하늘 결투 신전: 칠 대신 진짜 돌 바닥 + 풀 (scripts/arena/temple_floor.gd)
+		n = 0
+	if theme == "clock":
+		ClockLayout.paint_floor(self, sts)
 		n = 0
 	for ix in n:
 		for iz in n:
@@ -1118,6 +1223,8 @@ func _paint_core(core: SurfaceTool) -> void:
 	if theme == "city":
 		_paint_core_harbor(core)
 		return
+	if theme == "clock":
+		return   # 바닥 전체가 시계판 (ClockLayout.paint_floor)
 	if ForestKit.ok(_mats):
 		_paint_core_forest(core)
 		return
@@ -1245,6 +1352,9 @@ func _floor_under(r: int) -> void:
 
 ## 가운데 밑 큰 바위, 가장자리 깃대
 func _floor_tail() -> void:
+	if theme == "clock":
+		ClockLayout.floor_tail(self)
+		return
 	# 가운데 밑의 큰 바위 기둥 (바깥이 다 무너진 뒤에 보인다)
 	if theme == "city":
 		# 미래 항구: 바위 대신 매끈한 하얀 받침 기둥과 빛나는 띠, 맨 밑 뜨게 하는 푸른 빛
@@ -1355,9 +1465,16 @@ func _build_block(b: Dictionary) -> void:
 		bp.broken.connect(_on_pillar_broken)
 		breakables[b.id] = bp
 		return
+	if b.style == "gear":
+		ClockLayout.gear_block(self, center, size, b)
+		return
 	var body := _static_box(center, size)
 	if b.get("no_climb", false):
 		body.set_meta("no_climb", true)
+	if theme == "rail" and RailLayout.block(self, center, size, b):
+		return
+	if theme == "clock" and ClockLayout.block(self, center, size, b):
+		return
 	if CanyonKit.ok(_mats) and _canyon_block(center, size, b):
 		return
 	if TempleKit.ok(_mats) and _temple_block(center, size, b):
@@ -1781,6 +1898,8 @@ func _build_ramp(r: Dictionary) -> void:
 		"b": [_mats.white, _mats.white2, _mats.tech_glow, _mats.white2 if theme == "city" else _mats.metal, _mats.tech_glow],
 		"c": [_mats.stone2, _mats.rock, _mats.moss, _mats.rock2, _mats.moss],
 		"d": [_mats.stone, _mats.stone2, _mats.coral, _mats.wood_dark, _mats.coral],
+		"e": [_mats.metal, _mats.navy, _mats.coral, _mats.navy, _mats.brass],
+		"f": [_mats.wood, _mats.wood2, _mats.brass, _mats.wood_dark, _mats.brass],
 		"p": [_mats.stone, _mats.sand, _mats.teal, _mats.stone2, _mats.coral]}[layout]
 	var d := run / steps
 	var h := rise / steps
@@ -1901,6 +2020,9 @@ func _static_box_in(parent: Node3D, pos: Vector3, size: Vector3) -> StaticBody3D
 
 func _register_body(body: StaticBody3D) -> void:
 	var idx := _rings.find(_cur)
+	for r in _halves:
+		if _halves[r].has(_cur):
+			idx = r
 	if idx >= 0:
 		_ring_bodies[idx].append(body)
 
@@ -1911,6 +2033,11 @@ const VALLEY_Y := -34.0
 
 
 func _build_backdrop() -> void:
+	if theme == "rail":
+		return   # 스쳐 지나가는 풍경은 RailMotion 이 움직인다
+	if theme == "clock":
+		ClockLayout.build_backdrop(self)
+		return
 	if theme == "city":
 		_build_harbor()
 		return
@@ -1971,6 +2098,8 @@ func _build_backdrop() -> void:
 ## 하늘 풍경: 경기장 둘레를 천천히 도는 열기구와 둥실 떠 있는 바위섬.
 ## 싸우다 고개를 들거나 높이 날아오를 때 '하늘 위 경기장'이라는 느낌이 나게 한다. 충돌은 없다.
 func _build_sky_life() -> void:
+	if theme in ["rail", "clock"]:
+		return
 	if theme == "city":
 		_build_skyway()
 		return
@@ -2678,6 +2807,10 @@ func _link(a: int, b: int, kind: String, both_ways: bool = true, ref: int = -1) 
 func _blocked(p: Vector2, margin: float) -> bool:
 	if absf(p.x) > edge_half - margin or absf(p.y) > edge_half - margin:
 		return true
+	if not _lay.floors.is_empty():
+		for o in [Vector2.ZERO, Vector2(margin, 0), Vector2(-margin, 0), Vector2(0, margin), Vector2(0, -margin)]:
+			if not on_floor_rect(p + o):
+				return true
 	for r in _obstacles:
 		if (r as Rect2).grow(margin).has_point(p):
 			return true
@@ -2852,6 +2985,19 @@ func _build_nav() -> void:
 		if start >= 0 and end >= 0:
 			_link(start, end, "zip", true, i)
 
+	if rail:
+		rail.build_nav()    # 옆 선로 화물차로 건너뛰는 길
+	if clock:
+		clock.build_nav()   # 시곗바늘 다리·종 계단 (종이 울릴 때마다 길이 바뀐다)
+
+
+## 길찾기 점들을 켜고 끈다 (시계탑: 종이 울리면 길이 바뀐다)
+func set_nodes_enabled(ids: Array, on: bool) -> void:
+	for i in ids:
+		var off := not on or _node_ring[i] > alive_ring
+		_astar_climb.set_point_disabled(i, off)
+		_astar_walk.set_point_disabled(i, off)
+
 
 func _nearest_in_area(p: Vector3, area: String) -> int:
 	var best := -1
@@ -2896,7 +3042,7 @@ func _connect_nearest(id: int, area: String, max_d: float, count: int) -> void:
 		if i == id or _node_area[i] != area:
 			continue
 		var d := _node_pos[i].distance_to(p)
-		if d <= max_d:
+		if d <= max_d and (area != "ground" or walk_clear(p, _node_pos[i])):
 			found.append([d, i])
 	found.sort_custom(func(x, y): return x[0] < y[0])
 	for k in mini(count, found.size()):

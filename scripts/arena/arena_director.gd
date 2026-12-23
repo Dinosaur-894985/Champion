@@ -43,13 +43,14 @@ func _physics_process(delta: float) -> void:
 		var ring: int = STAGES[_warned][1]
 		arena.warn_ring(ring)
 		_drop_pickups_in(ring)
-		announce.emit("바깥 바닥이 곧 무너진다! 가운데로!", Color(1.0, 0.45, 0.3), false)
+		announce.emit(_say("warn", ring, "바깥 바닥이 곧 무너진다! 가운데로!"), Color(1.0, 0.45, 0.3), false)
 		Audio.play("floor_warn")
 		_warned += 1
 	if collapsed < STAGES.size() and time >= STAGES[collapsed][0]:
-		arena.collapse_ring(STAGES[collapsed][1])
+		var gone: int = STAGES[collapsed][1]
+		arena.collapse_ring(gone)
 		collapsed += 1
-		announce.emit("바닥 붕괴!", Color(1.0, 0.4, 0.25), true)
+		announce.emit(_say("gone", gone, "바닥 붕괴!"), Color(1.0, 0.4, 0.25), true)
 		Audio.play("floor_collapse")
 	# 아이템
 	if items and time >= _next_pickup:
@@ -57,6 +58,12 @@ func _physics_process(delta: float) -> void:
 		_spawn_pickup()
 	_check_pickups()
 	status.emit(status_text())
+
+
+## 맵마다 다른 알림 글 (배치 표의 "say": {"warn": {고리: 글}, "gone": {고리: 글}})
+func _say(kind: String, ring: int, usual: String) -> String:
+	var say: Dictionary = Arena.LAYOUTS[arena.layout].get("say", {})
+	return str((say.get(kind, {}) as Dictionary).get(ring, usual))
 
 
 func status_text() -> String:
