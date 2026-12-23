@@ -4293,7 +4293,7 @@ signal ult_event(kind: String)
 var _ult := {}
 var _ult_drive := false          # 필살기가 몸 움직임을 직접 정한다 (걷기 힘을 섞지 않는다)
 var _ult_orbit: UltKit.Orbit
-var _ult_blade: MeshInstance3D   # 거인의 칼 빛 칼날
+var _ult_blade: GiantFx.Blade    # 거인의 칼 빛 칼날
 var _ult_disc: MeshInstance3D    # 회전 방벽 원판
 var _ult_wall: Node3D            # 성벽 돌격 빛 방패
 
@@ -4307,7 +4307,8 @@ func _ult_info(dmg: float, extra := {}) -> Dictionary:
 ## UltKit 이 때린 뒤 부른다: 맞은 느낌
 func _ult_landed(r: String, body: Node3D, info: Dictionary) -> void:
 	if UltKit.landed(r) and is_instance_valid(body):
-		Fx.impact(get_parent(), body.global_position + Vector3(0, 1.2, 0), Vector3.UP, Color(0.75, 0.1, 0.08), 12)
+		if str(_sp.get("effect", "")) != "colossus":   # 대검은 GiantFx.hit 이 불티와 불꽃으로 그린다
+			Fx.impact(get_parent(), body.global_position + Vector3(0, 1.2, 0), Vector3.UP, Color(0.75, 0.1, 0.08), 12)
 		UltKit.impact_fx(self, body, info, str(_sp.get("effect", "")))
 		if str(info.get("react", "")) == "stagger":
 			_on_hit_landed(true)
@@ -4343,8 +4344,7 @@ func _ult_enter() -> void:
 	camera.fov += 5.0
 	match str(_sp.effect):
 		"colossus":
-			_ult_blade = UltKit.make_giant_blade(_blade_tip, UltKit.C_GIANT)
-			_ult_blade.rotation_degrees = Vector3(0, 0, 0)
+			_ult_blade = GiantFx.blade(_blade_tip, self)
 		"snipe":
 			_ult.zoom = 0.0
 	if str(_sp.effect) in HOLD_ULTS:
@@ -4364,7 +4364,6 @@ func _ult_hold_update(delta: float) -> void:
 			if lv > int(_ult.get("lv", 0)):
 				_ult.lv = lv
 				_play("charge_ready" if lv >= 3 else _wsnd("swing"), 1.0 + lv * 0.1, -2.0)
-				Fx.sparks(get_parent(), _blade_tip.global_position, Vector3.UP, 10 + lv * 6, UltKit.C_GIANT)
 				_shake = maxf(_shake, 0.15 * lv)
 			if is_instance_valid(_ult_blade):
 				var len := 0.6 + 2.2 * k
@@ -4396,14 +4395,13 @@ func _ult_begin(fwd: Vector3) -> void:
 					{"guard": "unblockable" if big else "break", "knockdown": big, "push": 6.0 + 6.0 * k})
 			for b in UltKit.in_band(self, global_position, fwd, length, 1.3 + 0.5 * k):
 				UltKit.strike(self, b, info)
-			UltKit.ground_slash(get_parent(), global_position + fwd * 0.6, fwd, length, 1.6 + 0.8 * k, UltKit.C_GIANT)
+			GiantFx.release(self, global_position + fwd * 0.6, fwd, length, k)
 			velocity += fwd * float(_sp.lunge)
 			_shake = 0.6 + k * 0.7
 			_kick.x += deg_to_rad(-5.0 - 4.0 * k)
 			_play("slam", 0.9 - k * 0.1)
 			if is_instance_valid(_ult_blade):
-				var tw := _ult_blade.create_tween()
-				tw.tween_property(_ult_blade, "scale", Vector3(0.2, _ult_blade.scale.y, 1), 0.25)
+				_ult_blade.release()
 		"dance":
 			_ult.i = 0
 			_ult.next = 0.0
