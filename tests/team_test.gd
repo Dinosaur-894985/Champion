@@ -111,6 +111,7 @@ func _process(_d: float) -> bool:
 		change_scene_to_file("res://scenes/main.tscn")
 	var now := Time.get_ticks_msec()
 	if now - _start_ms > 230000:
+		_dump(now)
 		_fail.append("timeout (phase %d, round %d, menu %s)" % [_phase, Game.match_round, _game.hud.menu_kind() if is_instance_valid(_game) else "-"])
 		return _finish()
 	if _via == "room":
@@ -134,6 +135,16 @@ func _process(_d: float) -> bool:
 	if _game.team_match == null:
 		return false
 	return _match(now)
+
+
+## 시간이 다 됐을 때 멈춘 까닭을 알 수 있게: 라운드가 얼마나 됐고 몸 넷이 어디서 무엇을 하나
+func _dump(now: int) -> void:
+	if not is_instance_valid(_game) or _game.team_match == null:
+		return
+	print("TEAM %s stuck: round %.0fs started=%s fighting=%s over=%s" % [_name(), (now - _round_ms) / 1000.0, _game.team_match.started, _game.fighting, _game.round_over])
+	for b in _game.team_match.bodies:
+		if is_instance_valid(b):
+			print("  seat %d %s hp=%d dead=%s state=%s at %s" % [b.seat, b.weapon, b.hp, b.dead, b.sm.state, b.global_position.snappedf(0.1)])
 
 
 ## 방장은 방이 열리면 코드를 파일에 적고, 손님은 그 파일을 기다렸다가 코드로 들어간다
@@ -325,16 +336,19 @@ func _bot(now: int) -> void:
 	to.y = 0
 	var dist := to.length()
 	var face := to
-	if _mode == "zone" and dist > 4.0:
-		# 진영은 멀고 사이에 구조물이 있다: 곧장 걷지 않고 길을 따라간다
+	var blocked := not UltKit.clear(p, p.global_position + Vector3.UP, goal + Vector3.UP)
+	if blocked or (_mode == "zone" and dist > 4.0):
+		# 사이에 구조물이 있다: 곧장 걷지 않고 길을 따라간다 (안 그러면 둘이 마주 보고 벽만 민다)
 		var path := _game.arena.find_path(p.global_position, goal, false)
 		if path.size() > 2:
 			face = path[1].pos - p.global_position
+		elif blocked:
+			face = to.rotated(Vector3.UP, 1.2 if now / 3000 % 2 == 0 else -1.2)
 	if dist > 0.1:
 		p.rotation.y = atan2(-face.x, -face.z)
 	if dist < 5.0:
 		_shot("fight%d" % Game.match_round)
-	Input.action_press("move_forward") if dist > 2.0 else Input.action_release("move_forward")
+	Input.action_press("move_forward") if dist > 2.0 or blocked else Input.action_release("move_forward")
 	if foe.global_position.distance_to(p.global_position) < 2.6 and p.sm.state == "free" and _frame % 20 == 0:
 		p.attack_pressed(["side", "high", "mid"][randi() % 3])
 		p.attack_released()

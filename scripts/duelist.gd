@@ -341,6 +341,8 @@ func _physics_process(delta: float) -> void:
 	var pre_speed := Vector2(velocity.x, velocity.z).length()
 	_fall_v = velocity.y
 	move_and_slide()
+	if get("net_puppet") != true:
+		_slip_off(delta)
 	_footsteps(delta)
 	_vertical_tick(delta)
 	if _thrown_t > 0.0 and is_on_wall() and pre_speed >= float(MoveSet.THROW.wall_slam_speed):

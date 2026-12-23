@@ -94,6 +94,8 @@ func is_sliding() -> bool:
 
 # ---------------- 자리 바꾸기, 벽 세우기 (SkillSwap, SkillWall) ----------------
 
+const SLIP_SPEED := 4.0          # 남의 머리 위에서 미끄러져 내려오는 빠르기
+
 var skill_wall: SkillWall        # 내가 세워 둔 벽
 var _swap_free_t := 0            # 겹친 몸이 서로 밀어내지 않게 하는 순번
 
@@ -118,6 +120,21 @@ func swap_to(pos: Vector3, other: Node3D) -> void:
 		await get_tree().create_timer(0.5, false).timeout
 		if mine == _swap_free_t and is_instance_valid(other):
 			remove_collision_exception_with(other)
+
+
+## 다른 사람 머리 위에는 서 있을 수 없다: 옆으로 미끄러져 내려온다.
+## (안 그러면 아래 사람은 위를 못 때리고 위 사람은 아래를 못 때려 싸움이 끝나지 않는다)
+func _slip_off(delta: float) -> void:
+	for i in get_slide_collision_count():
+		var c := get_slide_collision(i)
+		var under := c.get_collider() as Fighter
+		if under == null or c.get_normal().y < 0.5 or under.global_position.y > global_position.y - 1.0:
+			continue
+		var away := global_position - under.global_position
+		away.y = 0.0
+		away = away.normalized() if away.length() > 0.05 else global_transform.basis.x
+		move_and_collide(away * SLIP_SPEED * delta)
+		return
 
 
 ## 하던 움직임을 멈춘다 (Player, Duelist 가 채운다)

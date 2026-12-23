@@ -892,6 +892,7 @@ func _physics_process(delta: float) -> void:
 	_fall_speed = velocity.y
 	_pre_speed = Vector2(velocity.x, velocity.z).length()
 	move_and_slide()
+	_slip_off(delta)
 	_after_move(on_floor, input)
 	_vertical_tick(delta)
 
