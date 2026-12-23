@@ -2018,6 +2018,7 @@ func revive(at: Vector3, yaw: float) -> void:
 	global_position = at
 	velocity = Vector3.ZERO
 	rotation.y = yaw
+	rides.stop(0.0)   # 타던 장치는 잊는다
 	_push = Vector3.ZERO
 	_flying = false
 	_thrown_t = 0.0
@@ -3017,6 +3018,8 @@ func _think_zone() -> bool:
 	var duty := _duty()
 	if duty == "":
 		return false
+	if rides.busy() and rides.phase not in ["air", "cap"]:
+		rides.stop()   # 자리로 가는 게 먼저다: 타던 장치에서 내려 길을 찾는다
 	sm.go("approach" if duty == "go" else "circle")
 	_think_t = 0.2
 	if duty == "guard" and not target.dead and Weapons.get_weapon(weapon).ai.has("throw") and (ammo > 0 or ammo_max <= 0) \
