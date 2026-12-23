@@ -94,7 +94,7 @@ const WEAPONS := {
 	},
 	"greatsword": {
 		"name": "대검", "desc": "느리지만 한 방이 크다. 휘두르는 동안 잔매에 끊기지 않고, 막혀도 상대 기력을 크게 깎는다",
-		"time": 1.32, "damage": 1.2, "cost": 1.3, "reach": 0.55, "lunge": 0.85,
+		"time": 1.32, "damage": 1.13, "cost": 1.3, "reach": 0.55, "lunge": 0.85,
 		"speed": 0.92, "block_cost": 0.65, "pressure": 1.35, "parry": 0.8, "armor": true,
 		"moves": {
 			# 크게 휘두르는 마지막 베기와 내려찍기는 맞은 상대를 크게 밀어낸다
@@ -117,12 +117,12 @@ const WEAPONS := {
 		"ai": {"range": 1.15, "heavy": 2.0, "grab": 0.4, "thrust": 0.6, "overhead": 1.4,
 				# AI 전용: 대검 AI 가 다른 무기보다 눈에 띄게 세서 준비 동작을 조금 길게 (2026-12 밸런스)
 				"windup": 1.08,
-				# 어려움 전용: 검 AI 와 비슷한 세기로 (2026-12 측정)
-				"hard_damage": 0.85, "hard_taken": 1.2, "hard_late_read": 0.6},
+				# 검 AI 와 비슷한 세기로 (무기 피해를 낮춘 만큼 AI 약화도 줄였다, 2026-12-23)
+				"hard_damage": 0.92, "hard_taken": 1.1, "hard_late_read": 0.6},
 	},
 	"daggers": {
 		"name": "쌍단검", "desc": "아주 빠르고 짧다. 계속 몰아치며 붙어서 잡기에 강하다. 막기는 약하다",
-		"time": 0.68, "damage": 0.66, "cost": 0.62, "reach": -0.6, "lunge": 1.25,
+		"time": 0.68, "damage": 0.68, "cost": 0.62, "reach": -0.6, "lunge": 1.25,
 		"speed": 1.08, "block_cost": 1.4, "pressure": 0.7, "parry": 1.3, "armor": false,
 		"moves": {
 			"slash3": {"next": "slash1", "react": "flinch"},     # 끝없이 이어지는 연속 베기 (기력이 허락하는 만큼)
@@ -142,15 +142,15 @@ const WEAPONS := {
 					"strike": [Vector3(90, 0, 0), Vector3(0, 0, 0), 0.3, 0.35]},
 		},
 		"ai": {"range": 0.75, "heavy": 0.4, "grab": 2.2, "thrust": 1.0, "overhead": 0.8,
-				# 어려움 전용: 끝없는 연속 베기가 너무 세서 연속기를 덜 이어 감 (검 AI 와 비슷한 세기로)
-				"hard_damage": 0.85, "hard_taken": 1.2, "hard_late_read": 0.6, "hard_combo": 0.3},
+				# 끝없는 연속 베기만 조금 덜 이어 간다. 나머지 약화는 뺐다 (2026-12-23 AI 끼리 측정에서 꼴찌였다)
+				"hard_combo": 0.5},
 	},
 	"spear": {
 		"name": "창", "desc": "멀리서 찌른다. 찌르기가 빠르고 강하지만, 가까이 붙으면 옆 베기가 굼뜨다",
-		"time": 1.06, "damage": 1.08, "cost": 1.0, "reach": 0.9, "lunge": 0.9,
+		"time": 1.06, "damage": 1.0, "cost": 1.0, "reach": 0.8, "lunge": 0.9,
 		"speed": 1.0, "block_cost": 0.9, "pressure": 1.0, "parry": 1.0, "armor": false,
 		"moves": {
-			"thrust": {"reach_add": 0.6, "damage_mult": 1.5, "windup_mult": 0.8, "next": "thrust"},
+			"thrust": {"reach_add": 0.6, "damage_mult": 1.25, "windup_mult": 0.92, "next": "thrust"},
 			"slash1": {"damage_mult": 0.85, "windup_mult": 1.2},
 			"slash2": {"damage_mult": 0.85, "windup_mult": 1.2},
 			"slash3": {"damage_mult": 0.9},
@@ -289,7 +289,7 @@ const WEAPONS := {
 		},
 		"ai": {"range": 0.7, "heavy": 0.8, "grab": 2.0, "thrust": 1.1, "overhead": 0.9,
 				# 어려움 전용: 검 AI 와 비슷한 세기로 (2026-12 측정)
-				"hard_damage": 0.85, "hard_taken": 1.2, "hard_late_read": 0.6},
+				"hard_damage": 0.95, "hard_taken": 1.05, "hard_late_read": 0.6},
 	},
 	"kusarigama": {
 		"name": "사슬낫", "desc": "낫과 사슬 끝 쇠뭉치. 중간 거리에서 사슬로 치고, {heavy_attack} 로 사슬을 던져 상대를 끌어온다. 공중에서 {heavy_attack} (또는 위를 보고 {heavy_attack}) 는 지붕·발판에 사슬을 걸어 날아간다",
@@ -586,7 +586,7 @@ const WEAPONS := {
 			"block_mid": [Vector3(28, -42, 0), Vector3(-45, 0, 0), 0.3, 0.2, 1.1],
 		},
 		"ai": {"range": 0.95, "heavy": 1.15, "grab": 0.9, "thrust": 1.2, "overhead": 0.9, "block": 1.2, "shield_throw": 0.8,
-				"hard_damage": 0.9, "hard_taken": 1.2, "hard_late_read": 0.6},
+				"hard_damage": 0.97, "hard_taken": 1.05, "hard_late_read": 0.6},
 	},
 	"scythe": {
 		"name": "대낫", "desc": "두 손으로 크게 휘두르는 낫. 한 번에 넓은 앞쪽을 모두 베고, {heavy_attack} 로 멀리 있는 상대를 걸어 끌어온다. 뒤로 빠지는 상대를 걸면 더 아프다",
@@ -631,7 +631,7 @@ const WEAPONS := {
 	},
 	"fan": {
 		"name": "쌍부채", "desc": "양손에 든 칼날 부채. {heavy_attack} 는 돌풍: 상대를 멀리 밀치고 날아오는 것을 던진 쪽으로 되돌려 보낸다. 공중에서 쓰면 한 번 솟구치고, 점프를 누르고 있으면 천천히 내려온다",
-		"time": 0.8, "damage": 0.84, "cost": 0.72, "reach": -0.3, "lunge": 1.15,
+		"time": 0.8, "damage": 0.84, "cost": 0.72, "reach": -0.15, "lunge": 1.15,
 		"speed": 1.07, "block_cost": 1.2, "pressure": 0.8, "parry": 1.15, "armor": false,
 		# 공중에서 점프를 누르고 있을 때 가장 빠르게 떨어지는 빠르기, 공중 돌풍으로 솟는 힘
 		"glide": 2.6, "gust_hop": 7.6,
@@ -672,7 +672,9 @@ const WEAPONS := {
 			"block_high": [Vector3(34, 4, 34), Vector3(-0.1, 0.22, -0.06)],
 			"block_mid": [Vector3(20, 4, 14), Vector3(-0.12, -0.02, -0.08)],
 		},
-		"ai": {"range": 0.9, "heavy": 0.9, "grab": 1.0, "thrust": 0.9, "overhead": 0.9, "gust": 0.8},
+		"ai": {"range": 0.9, "heavy": 0.9, "grab": 1.0, "thrust": 0.9, "overhead": 0.9, "gust": 0.5,
+				# AI 전용: 손이 빠른 장점을 AI 는 사람만큼 못 살려서 조금 보태 준다 (2026-12-23 AI 끼리 측정)
+				"hard_damage": 1.2, "hard_taken": 0.9},
 	},
 }
 
