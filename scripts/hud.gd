@@ -1070,8 +1070,11 @@ func _team_lobby() -> void:
 	_menu_buttons.add_child(seats)
 	_add_character_row()
 	if team.is_host():
+		_add_team_mode_row()
 		_add_difficulty_row(false)
+		var diff_row := _menu_buttons.get_child(-1)
 		_add_rounds_row()
+		_join_row(diff_row)   # 모드 줄이 늘어난 만큼 난이도와 경기는 한 줄에
 		_add_arena_row()
 	else:
 		_add_note(TeamLobby.rules_text(net.settings))
@@ -1081,6 +1084,25 @@ func _team_lobby() -> void:
 		_add_button("경기 시작" + ("  ·  빈자리 %d개는 AI" % empty if empty > 0 else ""), "team_start", true)
 	_add_button("방 나가기", "team_leave")
 	_menu_buttons.get_child(-1).size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+
+
+## 2대2 모드: 쓰러뜨리기 / 점령전
+func _add_team_mode_row() -> void:
+	var items := []
+	for m in Game.TEAM_MODES:
+		items.append([Game.TEAM_MODES[m], "team_mode:" + m, m])
+	_choice_row("모드", items, Game.team_mode(), 160)
+	if Game.team_mode() == "zone":
+		_add_note("가운데 자리를 먼저 %d초 지키면 라운드 승리  ·  쓰러져도 %d초 뒤 다시 나와요" % [Conquest.need, Conquest.RESPAWN])
+
+
+## 방금 넣은 줄을 앞 줄 옆에 붙인다
+func _join_row(before: Node) -> void:
+	var row := _menu_buttons.get_child(-1)
+	for c in row.get_children():
+		c.reparent(before)
+	_menu_buttons.remove_child(row)
+	row.queue_free()
 
 
 func _add_join_row() -> void:
@@ -1949,8 +1971,35 @@ func set_team(foes: Array, mate: Duelist) -> void:
 			d.gauge_changed.connect(_on_focus_gauge.bind(d))
 
 
+## 점령전: 지킨 시간 막대와 자리 표시 (scripts/ui/conquest_strip.gd). 상대 무기 글 자리에 카드를 올려 붙인다
+func set_conquest(c: Conquest) -> void:
+	var strip := ConquestStrip.new()
+	strip.rule = c
+	_fight.add_child(strip)
+	_fight.move_child(strip, 0)
+	_enemy_name.visible = false
+	var ts := _squad_strip as TeamStrip
+	ts.conquest = c
+	ts.top = 108.0
+
+
+var _spec_label: Control
+
+
+## 점령전: 다시 나왔다 → 구경 화면에서 치웠던 것을 되돌린다
+func end_spectating() -> void:
+	_crosshair.visible = true
+	_dir_ind.visible = true
+	for s in _slots:
+		s.modulate.a = 1.0
+	_ult.visible = true
+	_gauge_label.visible = true
+	if is_instance_valid(_spec_label):
+		_spec_label.queue_free()
+
+
 ## 2대2: 내가 쓰러져 우리 편을 보는 중. 내 조준점과 스킬 칸은 치우고 누구를 보는지 알려 준다
-func set_spectating(who: String) -> void:
+func set_spectating(text: String) -> void:
 	_crosshair.visible = false
 	_dir_ind.visible = false
 	for s in _slots:
@@ -1962,7 +2011,8 @@ func set_spectating(who: String) -> void:
 	l.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	l.position = Vector2(0, -150)
 	_fight.add_child(l)
-	l.text = "%s 보는 중  ·  우리 편이 이기면 라운드 승리" % who   # 자리를 잡은 뒤에 넣어야 가운데서 양쪽으로 늘어난다
+	_spec_label = l
+	l.text = text   # 자리를 잡은 뒤에 넣어야 가운데서 양쪽으로 늘어난다
 
 
 ## 조준점 둘레 방향 표시가 따라갈 상대 (여럿이면 가장 먼저 닿을 공격을 하는 상대)

@@ -484,6 +484,7 @@ var team_match: TeamMatch
 var mate: Duelist               # 우리 편 (AI 또는 온라인 친구)
 var _spec_cam: Camera3D         # 내가 쓰러진 뒤 우리 편을 따라다니며 보는 카메라
 ## 처음 자리: 팀마다 나란히 둘 (1팀이 앞쪽, 2팀이 뒤쪽에서 마주 본다)
+const TEAM_MODES := {"duel": "쓰러뜨리기", "zone": "점령전"}
 const TEAM_SPOTS := [Vector3(-2.0, 0.1, 6.0), Vector3(2.0, 0.1, 6.0), Vector3(2.0, 0.1, -6.0), Vector3(-2.0, 0.1, -6.0)]
 
 
@@ -498,7 +499,10 @@ func _setup_team() -> void:
 	var foes := []
 	for seat in TeamNet.SEATS:
 		var spot: Vector3 = arena.place(TEAM_SPOTS[seat])
-		var yaw := arena.yaw(0.0 if TeamNet.team_of(seat) == 0 else PI)
+		if Conquest.on():
+			var camp := Conquest.camp(arena, TeamNet.team_of(seat))   # 점령전은 멀리 떨어진 진영에서 시작
+			spot = camp[seat % 2 % camp.size()]
+		var yaw := atan2(spot.x, spot.z) if Conquest.on() else arena.yaw(0.0 if TeamNet.team_of(seat) == 0 else PI)
 		if seat == team.my_seat:
 			player.position = spot
 			player.rotation.y = yaw
@@ -563,7 +567,7 @@ func _setup_team() -> void:
 					stats.hits += 1
 				hp_seen[0] = v)
 	mate.died.connect(func():
-		if not round_over and not player.dead:
+		if not round_over and not player.dead and not Conquest.on():
 			hud.show_event("%s 쓰러졌어요! 혼자 남았어요" % mate.get_meta("title"), Color(1.0, 0.6, 0.45)))
 	_count_stats()
 	team_match = TeamMatch.new()
@@ -578,8 +582,9 @@ func _on_team_foe_down(d: Duelist) -> void:
 	if _foes_alive().is_empty():
 		duelist = d   # 끝내기 연출은 마지막에 쓰러진 상대를 비춘다
 		return
-	hud.show_big("한 명 남음", Color(1.0, 0.85, 0.4), 0.6)
-	Audio.ui("fight")
+	if not Conquest.on():
+		hud.show_big("한 명 남음", Color(1.0, 0.85, 0.4), 0.6)
+		Audio.ui("fight")
 	_update_focus(true)
 
 
@@ -587,12 +592,14 @@ func _on_team_foe_down(d: Duelist) -> void:
 func on_team_down() -> void:
 	player.controls_enabled = false
 	player.collision_layer = 0
-	if mate.dead:
+	var zone := Conquest.on()
+	if mate.dead and not zone:
 		return
 	hud.show_big("쓰러졌어요", Color(1.0, 0.5, 0.4), 0.8)
-	hud.show_big_sub("%s 아직 싸우고 있어요" % mate.get_meta("title"), Color(1, 1, 1, 0.95), 1.4)
+	if not zone:
+		hud.show_big_sub("%s 아직 싸우고 있어요" % mate.get_meta("title"), Color(1, 1, 1, 0.95), 1.4)
 	await get_tree().create_timer(1.3, false).timeout
-	if round_over or not Net.online or not is_instance_valid(mate):
+	if round_over or not Net.online or not is_instance_valid(mate) or not player.dead:
 		return
 	_hide_first_person()
 	_spec_cam = Camera3D.new()
@@ -600,7 +607,27 @@ func on_team_down() -> void:
 	add_child(_spec_cam)
 	_spec_cam.global_transform = player.camera.global_transform
 	_spec_cam.current = true
-	hud.set_spectating(str(mate.get_meta("title")))
+	hud.set_spectating("%s 보는 중" % mate.get_meta("title") + ("" if zone else "  ·  우리 편이 이기면 라운드 승리"))
+
+
+## 점령전: 내가 다시 나왔다. 구경 카메라를 거두고 1인칭으로
+func on_team_up() -> void:
+	if _spec_cam:
+		_spec_cam.queue_free()
+		_spec_cam = null
+		hud.end_spectating()
+		for c in _fp_hidden:
+			if is_instance_valid(c):
+				c.visible = true
+		_fp_hidden.clear()
+	player.camera.current = true
+	_update_focus(true)
+
+
+## 고른 2대2 모드 (방장)
+static func team_mode() -> String:
+	var m := str(Progress.get_value("team", "mode", "duel"))
+	return m if TEAM_MODES.has(m) else "duel"
 
 
 ## 우리 편 뒤 위쪽에서, 우리 편이 노리는 상대 쪽을 본다
@@ -609,7 +636,11 @@ func _spectate_update(delta: float) -> void:
 		return
 	var head := mate.global_position + Vector3.UP * 1.7
 	var fwd := -mate.global_transform.basis.z
-	if mate.target and is_instance_valid(mate.target) and not mate.target.dead:
+	if mate.dead and Conquest.on():
+		# 둘 다 쓰러져 있다: 자리를 비스듬히 내려다본다
+		head = Vector3.UP * 1.5
+		fwd = -_spec_cam.global_position
+	elif mate.target and is_instance_valid(mate.target) and not mate.target.dead:
 		fwd = mate.target.global_position - mate.global_position
 	fwd.y = 0.0
 	fwd = fwd.normalized() if fwd.length() > 0.3 else -_spec_cam.global_transform.basis.z
@@ -625,11 +656,14 @@ func _spectate_update(delta: float) -> void:
 		_spec_cam.global_basis = Basis(_spec_cam.global_basis.get_rotation_quaternion().slerp(to, k))
 
 
+var _fp_hidden := []            # 숨긴 1인칭 조각들 (점령전에서 다시 나오면 되돌린다)
+
+
 ## 1인칭 무기·팔·손은 눈앞에만 붙어 있는 것이라 다른 카메라에 비치지 않게 숨긴다
 func _hide_first_person() -> void:
-	player._weapon_root.visible = false
 	for c in player.camera.get_children():
-		if c is Node3D:
+		if c is Node3D and c.visible:
+			_fp_hidden.append(c)
 			c.visible = false
 
 
@@ -878,6 +912,8 @@ func _countdown() -> void:
 	if need > 1:
 		var final: bool = match_wins[0] == need - 1 and match_wins[1] == need - 1
 		sub = ("결승 라운드" if final else "%d 라운드" % match_round) + "   %d : %d" % [match_wins[0], match_wins[1]]
+	if Conquest.on():
+		sub += ("   ·   " if sub != "" else "") + "가운데 자리를 %d초 지키면 승리" % Conquest.need
 	hud.versus(sub)
 	Audio.ui("versus")
 	# 배경음악: 라운드는 조용한 층으로 시작한다. 결승 라운드는 처음부터 조금 깔고 시작
@@ -1080,7 +1116,7 @@ func _start_kill_cam() -> void:
 	_cine_cam.current = true
 	player._weapon_root.visible = false   # 1인칭 칼은 내 눈 앞에만 그려 두는 것이라 숨긴다
 	_cine_from = cam.global_position
-	var target := duelist.global_position + Vector3.UP
+	var target := _cine_spot() + Vector3.UP
 	var dir := target - _cine_from
 	dir.y = 0.0
 	dir = dir.normalized() if dir.length() > 0.01 else Vector3.FORWARD
@@ -1091,6 +1127,8 @@ func _start_kill_cam() -> void:
 	var best_len := -1.0
 	for s in [1.0, -1.0]:
 		var want: Vector3 = target - dir * 2.4 + side * s * 1.9 + Vector3.UP * 0.45
+		if Conquest.on():
+			want = target - dir * 6.5 + side * s * 4.0 + Vector3.UP * 2.2   # 자리가 다 보이게
 		var hit := space.intersect_ray(PhysicsRayQueryParameters3D.create(target, want, 1))
 		var pos: Vector3 = want if hit.is_empty() else target.lerp(hit.position, 0.8)
 		var len := pos.distance_to(target)
@@ -1098,6 +1136,11 @@ func _start_kill_cam() -> void:
 			best_len = len
 			best = pos
 	_cine_to = best
+
+
+## 끝내기 연출이 비추는 곳: 마지막에 쓰러진 상대, 점령전이면 지켜 낸 자리
+func _cine_spot() -> Vector3:
+	return Vector3.ZERO if Conquest.on() else duelist.rig.global_position
 
 
 func _cine_update() -> void:
@@ -1118,7 +1161,7 @@ func _cine_update() -> void:
 	elif _cine_cam and is_instance_valid(duelist):
 		var k := clampf(_cine_t / (SLOW + BACK), 0.0, 1.0)
 		k = 1.0 - pow(1.0 - k, 3.0)   # 처음엔 빠르게, 끝엔 천천히 멈춘다
-		var look := duelist.rig.global_position + Vector3.UP * lerpf(1.1, 0.6, k)
+		var look := _cine_spot() + Vector3.UP * lerpf(1.1, 0.6, k)
 		_cine_cam.global_position = _cine_from.lerp(_cine_to, k)
 		if _cine_cam.global_position.distance_to(look) > 0.2:
 			_cine_cam.look_at(look)
@@ -1297,7 +1340,7 @@ func _show_setup_menu() -> void:
 
 
 func _team_info() -> Dictionary:
-	return {"map": get_map_choice(), "wins": wins_needed(), "mix": 1 if get_mix_choice() == "on" else 0, "diff": ai_difficulty()}
+	return {"mode": team_mode(), "map": get_map_choice(), "wins": wins_needed(), "mix": 1 if get_mix_choice() == "on" else 0, "diff": ai_difficulty()}
 
 
 ## 2대2 대기방과 결과 화면의 버튼들
@@ -1314,6 +1357,10 @@ func _team_choice(choice: String) -> void:
 		return
 	if choice.begins_with("team_move:"):
 		net.team.change_team(int(choice.substr(10)))
+		return
+	if choice.begins_with("team_mode:"):
+		Progress.set_value("team", "mode", choice.substr(10))
+		_show_setup_menu()
 		return
 	match choice:
 		"team_start":

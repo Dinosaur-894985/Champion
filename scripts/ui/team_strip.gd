@@ -9,6 +9,8 @@ const ALLY := Color(0.42, 0.78, 1.0)
 const TAG_RANGE := 40.0         # 상대 이름표가 보이는 거리
 
 var mate: Duelist
+var conquest: Conquest         # 점령전이면 쓰러진 사람 카드에 다시 나올 때까지 남은 초
+var top := TOP
 var me: Player
 
 
@@ -22,7 +24,7 @@ func _draw() -> void:
 	for i in members.size():
 		var d: Duelist = members[i]
 		if is_instance_valid(d):
-			_team_card(Rect2(Vector2(x0 + i * (CARD.x + GAP), TOP), CARD), d, UiStyle.FOE)
+			_team_card(Rect2(Vector2(x0 + i * (CARD.x + GAP), top), CARD), d, UiStyle.FOE)
 	if is_instance_valid(mate):
 		_team_card(Rect2(Vector2(44, size.y - 172), CARD), mate, ALLY)
 	for d in members + [mate]:
@@ -51,7 +53,9 @@ func _team_card(r: Rect2, d: Duelist, col: Color) -> void:
 	draw_rect(Rect2(r.position, Vector2(4, r.size.y)), Color(col, a))
 	if d == focus and not d.dead:
 		draw_rect(r.grow(1.0), Color(1, 1, 1, 0.55), false, 1.5)
-	var side := "쓰러짐" if d.dead else ("" if title_of(d).begins_with("AI ") else Weapons.display_name(d.weapon))
+	var wait := conquest.down_left(d.seat) if conquest else -1.0
+	var fallen := "%d초" % int(ceilf(wait)) if wait >= 0.0 else "쓰러짐"
+	var side := fallen if d.dead else ("" if title_of(d).begins_with("AI ") else Weapons.display_name(d.weapon))
 	var sw := _font.get_string_size(side, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
 	draw_string(_font, r.position + Vector2(12, 19), _fit(title_of(d), CARD.x - 26 - sw, 14), HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(1, 1, 1, 0.95 * a))
 	draw_string(_font, r.position + Vector2(CARD.x - 8 - sw, 19), side, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(1, 1, 1, 0.65))

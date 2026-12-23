@@ -23,6 +23,7 @@ var _next_id := 1
 var _pending := {}              # 보낸 "맞았는지 봐 줘": id -> {kind, info, from}
 var _history := [[], [], [], []]   # 내가 움직이는 몸의 자리 기록 (NetMatch.far_in_history)
 var _ai_state := ["", "", "", ""]
+var conquest: Conquest          # 점령전이면 자리 규칙 (아니면 null)
 var left_seats := []            # 이번 라운드에 나간 사람 자리
 
 
@@ -70,6 +71,14 @@ func _ready() -> void:
 		brain.name = "TeamBrain"
 		add_child(brain)
 		brain.setup_team(ais, bodies)
+	if Conquest.on():
+		conquest = Conquest.new()
+		conquest.name = "Conquest"
+		conquest.setup(self)
+		add_child(conquest)
+		if brain:
+			brain.zone = conquest
+		game.hud.set_conquest(conquest)
 	team.mark_ready(NetMatch.token())
 
 
@@ -320,6 +329,8 @@ func _on_snap(s: Array) -> void:
 	var b := body_at(s[1]) as NetDuelist
 	if b == null or b.dead:
 		return
+	if conquest and int(s[12]) <= 0:
+		return   # 쓰러졌을 때 보낸 것이 다시 나온 뒤에 늦게 왔다 (쓰러짐은 "died" 로 온다)
 	var before := b.hp
 	b.apply_snapshot(Vector3(float(s[2]), float(s[3]), float(s[4])), Vector3(float(s[5]), float(s[6]), float(s[7])),
 			float(s[8]), bool(s[9]), str(s[10]), str(s[11]), int(s[12]), float(s[13]), float(s[14]), float(s[15]))
@@ -335,6 +346,10 @@ func _on_msg(m: Dictionary) -> void:
 			return
 		"round":
 			_apply_round(clampi(int(m.get("w", 0)), 0, 1))
+			return
+		"zone":
+			if conquest:
+				conquest.receive(m)
 			return
 	var by := body_at(m.get("f")) as NetDuelist   # 이 소식을 보낸 몸 (늘 다른 컴퓨터 것)
 	if by == null:
@@ -382,6 +397,10 @@ func _on_msg(m: Dictionary) -> void:
 		"died":
 			by.net_die()
 			_check_round()
+		"up":
+			var p = m.get("p")
+			if conquest and p is Array and p.size() == 3:
+				conquest.net_up(by, Vector3(float(p[0]), float(p[1]), float(p[2])), float(m.get("y", 0.0)))
 
 
 func _on_hit_request(m: Dictionary, by: NetDuelist) -> void:
@@ -490,13 +509,26 @@ func _alive(t: int) -> int:
 
 ## 방장만: 한 팀이 모두 쓰러졌으면 결과를 정해 알린다
 func _check_round() -> void:
-	if not _live() or not team.is_host() or _decided:
-		return
+	if conquest:
+		return   # 점령전은 쓰러져도 다시 나온다 (Conquest 가 끝을 정한다)
 	for t in 2:
 		if _alive(t) == 0:
-			_out({"t": "round", "w": 1 - t})
-			_apply_round(1 - t)
+			end_round(1 - t)
 			return
+
+
+## 방장만: 이긴 팀을 정해 모두에게 알린다
+func end_round(winner: int) -> void:
+	if not _live() or not team.is_host() or _decided:
+		return
+	_out({"t": "round", "w": winner})
+	_apply_round(winner)
+
+
+## 내가 움직이는 몸이 다시 나왔다 (점령전)
+func said_up(f: Fighter, at: Vector3, yaw: float) -> void:
+	_history[f.seat].clear()
+	_say(f, {"t": "up", "p": _arr(at), "y": yaw})
 
 
 func _apply_round(winner: int) -> void:
@@ -504,7 +536,10 @@ func _apply_round(winner: int) -> void:
 		return
 	_decided = true
 	for b in bodies:
-		if is_instance_valid(b) and TeamNet.team_of(b.seat) != winner and b is NetDuelist:
+		if conquest:
+			if b is Duelist and is_instance_valid(b) and b.dead and TeamNet.team_of(b.seat) == winner:
+				(b as Duelist).revive(b.global_position, b.rotation.y)   # 승리 동작을 할 수 있게 일으킨다
+		elif is_instance_valid(b) and TeamNet.team_of(b.seat) != winner and b is NetDuelist:
 			(b as NetDuelist).net_die()
 		if b is Duelist and is_instance_valid(b):
 			(b as Duelist).active = false

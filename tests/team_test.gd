@@ -40,6 +40,8 @@ var _spectated := false
 var _shots := ""
 var _shot_names := {}
 var _early := false
+var _mode := "duel"             # zone: 점령전 (지킬 시간을 8초로 줄여서)
+var _ups := 0                   # 점령전: 다시 나온 몸 수
 var _fall := false              # 첫 라운드에 일찍 쓰러진다 (우리 편 구경 화면을 보려고)
 
 
@@ -59,8 +61,11 @@ func _initialize() -> void:
 			"leave": _leaver = kv[1] == "1"
 			"leaves": _leaves = kv[1] == "1"
 			"shots": _shots = kv[1]
+			"mode": _mode = kv[1]
 			"fall": _fall = kv[1] == "1"
 	seed(100 + _n)
+	if _mode == "zone":
+		Conquest.need = 8.0
 	Game.record_results = false
 	_build = CharacterBuild.preset(["검객", "탱커", "암살자", "검객"][_n])
 	_build.name = _name()
@@ -106,6 +111,7 @@ func _process(_d: float) -> bool:
 		change_scene_to_file("res://scenes/main.tscn")
 	var now := Time.get_ticks_msec()
 	if now - _start_ms > 230000:
+		_dump(now)
 		_fail.append("timeout (phase %d, round %d, menu %s)" % [_phase, Game.match_round, _game.hud.menu_kind() if is_instance_valid(_game) else "-"])
 		return _finish()
 	if _via == "room":
@@ -129,6 +135,16 @@ func _process(_d: float) -> bool:
 	if _game.team_match == null:
 		return false
 	return _match(now)
+
+
+## 시간이 다 됐을 때 멈춘 까닭을 알 수 있게: 라운드가 얼마나 됐고 몸 넷이 어디서 무엇을 하나
+func _dump(now: int) -> void:
+	if not is_instance_valid(_game) or _game.team_match == null:
+		return
+	print("TEAM %s stuck: round %.0fs started=%s fighting=%s over=%s" % [_name(), (now - _round_ms) / 1000.0, _game.team_match.started, _game.fighting, _game.round_over])
+	for b in _game.team_match.bodies:
+		if is_instance_valid(b):
+			print("  seat %d %s hp=%d dead=%s state=%s at %s" % [b.seat, b.weapon, b.hp, b.dead, b.sm.state, b.global_position.snappedf(0.1)])
 
 
 ## 방장은 방이 열리면 코드를 파일에 적고, 손님은 그 파일을 기다렸다가 코드로 들어간다
@@ -158,11 +174,11 @@ func _lobby(now: int) -> bool:
 	_wait_ms = 0
 	if _phase == 1:
 		t.message.connect(_count_traffic)
-		t.start_match({"map": "b", "wins": 2, "mix": 7, "diff": "easy"})
+		t.start_match({"map": "b", "wins": 2, "mix": 7, "diff": "easy", "mode": _mode})
 	else:
 		if _game.hud.menu_kind() != "team_lobby":
 			_fail.append("menu after match is %s" % _game.hud.menu_kind())
-		t.start_match({"map": "c", "wins": 1, "mix": 0, "diff": "easy"})
+		t.start_match({"map": "c", "wins": 1, "mix": 0, "diff": "easy", "mode": _mode})
 	return false
 
 
@@ -182,6 +198,8 @@ func _match(now: int) -> bool:
 		_round_ms = now
 		if Game.match_round == 1 and not _game.round_over:
 			_check_bodies(tm)
+		if _mode == "zone":
+			_watch_zone(tm)
 		for b in tm.bodies:
 			if _role == "host" and b is Duelist and not (b is NetDuelist):
 				b.hp_changed.connect(func(_v, _m):
@@ -220,6 +238,8 @@ func _after_round(now: int) -> void:
 		var won := TeamNet.team_of(_team().my_seat)
 		if not _game._cine_won:
 			won = 1 - won
+		if _mode == "zone" and _game.team_match.conquest.score[won] < Conquest.need - 1.0:
+			_fail.append("score %s but team %d won" % [_game.team_match.conquest.score, won])
 		_rounds.append("%d:%d:%d" % [_phase, Game.match_round, won])
 	if not (_game.hud.menu_kind() in ["win", "lose"]) or not _game._match_over:
 		return
@@ -246,6 +266,24 @@ func _next_phase() -> void:
 	_phase += 1
 
 
+## 점령전: 자리 규칙이 켜졌고, 쓰러진 몸은 체력이 찬 채 자기 진영에서 다시 나온다
+func _watch_zone(tm: TeamMatch) -> void:
+	if tm.conquest == null:
+		_fail.append("no conquest")
+		return
+	for b in tm.bodies:
+		var f := b as Fighter
+		var was := [false]
+		f.died.connect(func(): was[0] = true)
+		f.hp_changed.connect(func(v: int, m: int):
+			if was[0] and v == m and not f.dead:
+				was[0] = false
+				_ups += 1
+				var home := Conquest.camp(_game.arena, TeamNet.team_of(f.seat))
+				if home.all(func(p): return f.global_position.distance_to(p) > 1.0):
+					_fail.append("seat %d came back at %s" % [f.seat, f.global_position]))
+
+
 func _check_bodies(tm: TeamMatch) -> void:
 	var me := _game.player
 	var mate := _game.mate
@@ -269,7 +307,7 @@ func _release() -> void:
 		Input.action_release(a)
 
 
-## 자동 조종: 가까운 상대에게 걸어가 벤다. 라운드가 20초를 넘으면 한쪽이 약해져 끝이 난다
+## 자동 조종: 가까운 상대에게 걸어가 벤다. 라운드가 20초(점령전 8초)를 넘으면 한쪽이 약해져 끝이 난다
 func _bot(now: int) -> void:
 	var p := _game.player
 	if not p.controls_enabled or p.dead:
@@ -282,7 +320,7 @@ func _bot(now: int) -> void:
 			foe = d
 	if foe == null:
 		return
-	if now - _round_ms > 20000 and _frame % 30 == 0:
+	if now - _round_ms > (8000 if _mode == "zone" else 20000) and _frame % 30 == 0:
 		# 1·3라운드는 1팀, 2라운드는 2팀이 이기는 쪽으로 (방장은 AI 도)
 		var weak := 0 if Game.match_round == 2 else 1
 		for b in _game.team_match.bodies:
@@ -290,15 +328,28 @@ func _bot(now: int) -> void:
 				b.hp = 1
 	if _fall and Game.match_round == 1 and now - _round_ms > 12000:
 		p.hp = 1
-	var to := foe.global_position - p.global_position
+	var goal := foe.global_position
+	if _mode == "zone" and now - _round_ms > 8000 and TeamNet.team_of(p.seat) != (0 if Game.match_round == 2 else 1) \
+			and goal.distance_to(p.global_position) > 3.0:
+		goal = Vector3.ZERO   # 이길 팀은 자리로 가서 지킨다 (서로 쫓기만 하면 아무도 못 차지한다)
+	var to := goal - p.global_position
 	to.y = 0
 	var dist := to.length()
+	var face := to
+	var blocked := not UltKit.clear(p, p.global_position + Vector3.UP, goal + Vector3.UP)
+	if blocked or (_mode == "zone" and dist > 4.0):
+		# 사이에 구조물이 있다: 곧장 걷지 않고 길을 따라간다 (안 그러면 둘이 마주 보고 벽만 민다)
+		var path := _game.arena.find_path(p.global_position, goal, false)
+		if path.size() > 2:
+			face = path[1].pos - p.global_position
+		elif blocked:
+			face = to.rotated(Vector3.UP, 1.2 if now / 3000 % 2 == 0 else -1.2)
 	if dist > 0.1:
-		p.rotation.y = atan2(-to.x, -to.z)
+		p.rotation.y = atan2(-face.x, -face.z)
 	if dist < 5.0:
 		_shot("fight%d" % Game.match_round)
-	Input.action_press("move_forward") if dist > 2.0 else Input.action_release("move_forward")
-	if dist < 2.6 and p.sm.state == "free" and _frame % 20 == 0:
+	Input.action_press("move_forward") if dist > 2.0 or blocked else Input.action_release("move_forward")
+	if foe.global_position.distance_to(p.global_position) < 2.6 and p.sm.state == "free" and _frame % 20 == 0:
 		p.attack_pressed(["side", "high", "mid"][randi() % 3])
 		p.attack_released()
 
@@ -324,11 +375,13 @@ func _finish(left := false) -> bool:
 		for i in 4:
 			if _moved_dist[i] < 2.0:
 				_fail.append("seat %d did not move (%.1f)" % [i, _moved_dist[i]])
+		if _mode == "zone" and _ups == 0:
+			_fail.append("nobody came back")
 		if _role == "guest" and _lost == "":
 			_fail.append("host leaving not noticed")
-		if _role == "host" and _humans < 4 and int(_traffic.get("guest>ai", 0)) < 1:
+		if _role == "host" and _mode == "duel" and _humans < 4 and int(_traffic.get("guest>ai", 0)) < 1:
 			_fail.append("guest never hit an AI")
-	print("TEAM %s traffic %s spectated=%s lost='%s'" % [_name(), _traffic, _spectated, _lost])
+	print("TEAM %s traffic %s spectated=%s ups=%d lost='%s'" % [_name(), _traffic, _spectated, _ups, _lost])
 	print("ROUNDS %s%s %s" % [_role + str(_n), "(left)" if left else "", " ".join(_rounds)])
 	print("TEAM %s => %s %s" % [_role + str(_n), "OK" if _fail.is_empty() else "FAIL", _fail])
 	Net.link().close()
