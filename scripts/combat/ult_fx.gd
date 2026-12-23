@@ -4,7 +4,7 @@ extends RefCounted
 ## 무기마다 색과 모양이 다르다 (STYLE). 모으기(cast) → 터지기(무기별 함수) → 맞음(hit) → 남는 흔적(crack·연기·불티).
 ##
 ##   한손검  얼음빛 검광      쌍단검  진분홍 그림자 베기   대낫    짙은 보라 영혼불    사슬낫  진홍 소용돌이
-##   수리검  은빛 칼날 고리   맨몸    불주먹               망치    흙먼지와 돌, 갈라진 땅  창   번개 두른 빛의 창
+##   수리검  물빛 칼날 고리   맨몸    불주먹               망치    흙먼지와 돌, 갈라진 땅  창   번개 두른 빛의 창
 ##   봉      초록 회전 바람   방패    상아빛 육각 방벽     활      짙은 파랑 관통 빛줄기   권총 총구 불꽃과 화약 연기
 ##   마법    하늘빛 벼락      쌍부채  옥빛 회오리
 ##
@@ -26,7 +26,7 @@ const STYLE := {
 	"dance": {"c": Color(1.0, 0.16, 0.58), "deep": Color(0.20, 0.05, 0.17), "arms": 5.0, "bit": Vfx.T_STREAK},
 	"javelin": {"c": Color(1.0, 0.80, 0.22), "deep": Color(0.70, 0.60, 0.42), "arms": 1.0, "bit": Vfx.T_BOLT},
 	"spinwall": {"c": Color(0.22, 0.95, 0.42), "deep": Color(0.56, 0.68, 0.50), "arms": 2.0, "bit": Vfx.T_STREAK},
-	"orbit": {"c": Color(0.55, 0.78, 0.95), "deep": Color(0.55, 0.62, 0.72), "arms": 6.0, "bit": Vfx.T_STREAK},
+	"orbit": {"c": Color(0.12, 0.80, 0.95), "deep": Color(0.55, 0.62, 0.72), "arms": 6.0, "bit": Vfx.T_STREAK},
 	"meteor": {"c": Color(1.0, 0.46, 0.08), "deep": Color(0.20, 0.13, 0.10), "arms": 3.0, "bit": Vfx.T_DOT},
 	"vortex": {"c": Color(1.0, 0.13, 0.16), "deep": Color(0.27, 0.07, 0.07), "arms": 1.0, "bit": Vfx.T_STREAK},
 	"snipe": {"c": Color(0.16, 0.36, 1.0), "deep": Color(0.30, 0.38, 0.62), "arms": 4.0, "bit": Vfx.T_STREAK},
@@ -658,7 +658,13 @@ static func staff_end(world: Node, feet: Vector3, fwd: Vector3) -> void:
 
 ## 여섯 날의 꼬리를 한 장에. phase 를 날의 각도로 맞춘다
 static func blade_ring(parent: Node3D, radius: float, count: int) -> ShaderMaterial:
-	var d := spin_disc(parent, color("orbit"), radius * 1.25, {"arms": float(count), "band": 0.8, "band_w": 0.13, "tail": 1.5, "fill": 0.22, "twist": 2.0}, 1)
+	var c := color("orbit")
+	# 날이 가르는 바람: 낮은 원통으로 감겨 돈다
+	var mi := Vfx.plane(parent, tube_mesh(0.86), TUBE, c, 1)
+	mi.scale = Vector3(radius * 1.06, 0.75, radius * 1.06)
+	mi.position.y = -0.38
+	_vals(mi, {"mode": 0, "fade": 0.85, "spin": -1.6, "twist": 0.35, "seed": 5.0})
+	var d := spin_disc(parent, c, radius * 1.25, {"arms": float(count), "band": 0.8, "band_w": 0.13, "tail": 1.5, "fill": 0.22, "twist": 2.0}, 1)
 	return d.material_override as ShaderMaterial
 
 

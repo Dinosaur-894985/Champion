@@ -19,7 +19,7 @@ const C_GIANT := Color(1.0, 0.78, 0.35)
 const C_SHADOW := Color(1.0, 0.38, 0.7)
 const C_SPEAR := Color(1.0, 0.86, 0.4)
 const C_STAFF := Color(0.42, 1.0, 0.58)
-const C_BLADE := Color(0.7, 0.88, 1.0)
+const C_BLADE := Color(0.5, 0.92, 1.0)
 const C_FIST := Color(1.0, 0.5, 0.2)
 const C_CHAIN := Color(1.0, 0.33, 0.33)
 const C_SNIPE := Color(0.4, 0.55, 1.0)
@@ -440,7 +440,8 @@ class Orbit extends Node3D:
 			return
 		fired = true
 		Audio.play("sp_storm", self)
-		_ring.set_shader_parameter("amount", 0.0)
+		for n in get_children():
+			(n as Node3D).visible = n in _blades   # 고리와 바람은 거두고 날만 날아간다
 		for i in _blades.size():
 			var b: MeshInstance3D = _blades[i]
 			var p := b.global_position
