@@ -437,6 +437,11 @@ func play_full(n: String, speed: float = 1.0, then: String = "") -> void:
 	_full_speed = speed
 
 
+func stop_full() -> void:
+	_full = ""
+	_full_next = ""
+
+
 ## 온몸 동작을 관절에 넣고 엉덩이 옮김(rig 공간)을 돌려준다
 func apply_full(delta: float, nodes: Array) -> Vector3:
 	_full_t += delta * _full_speed

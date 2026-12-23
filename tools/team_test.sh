@@ -2,6 +2,7 @@
 # 2대2 방 점검: 같은 컴퓨터에서 게임을 여러 개 띄워 한 방에 모은다 (tests/team_test.gd).
 #   HUMANS=4 (기본): 사람 수 (2~4). 나머지 자리는 AI
 #   VIA=enet (기본): 바로 연결 / VIA=room: 점검용 소개 서버 + 방 코드 + WebRTC (webrtc/ 부품이 있어야 한다)
+#   MODE=zone      : 점령전 (자리 지키기, 다시 나오기)
 #   LEAVE=1        : 마지막 손님이 2라운드에 나간다 (그 자리를 AI 가 잇는지)
 #   SIM="lag=200 jitter=50 loss=0.05" : 첫 손님 쪽에 느린 인터넷 흉내
 # 모두 "=> OK" 이고 라운드 결과(ROUNDS)가 모두 같아야 통과. 기록은 새 임시 폴더에 남는다.
@@ -11,10 +12,11 @@ VIA=${VIA:-enet}
 PORT=${PORT:-24790}
 SIG=${SIG:-9133}
 LEAVE=${LEAVE:-0}
+MODE=${MODE:-duel}
 OUT=$(mktemp -d)
 CODEFILE="$OUT/code.txt"
 FILTER='Parameter "(m|material)" is null|mesh_get_surface_count|material_get_instance_shader_parameters'
-ARGS="via=$VIA port=$PORT humans=$HUMANS leaves=$LEAVE signal=ws://127.0.0.1:$SIG/peerjs codefile=$CODEFILE"
+ARGS="via=$VIA port=$PORT humans=$HUMANS leaves=$LEAVE mode=$MODE signal=ws://127.0.0.1:$SIG/peerjs codefile=$CODEFILE"
 if [ "$VIA" = "room" ]; then
   $GODOT --headless -s res://tests/signal_server.gd -- port=$SIG seconds=240 > "$OUT/signal.txt" 2>&1 &
   SIGPID=$!

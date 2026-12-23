@@ -7,6 +7,7 @@ extends SceneTree
 ##  5) 아이템과 바닥 붕괴: 아이템을 먹으면 회복, 시간이 되면 바깥 고리가 무너지고 AI 가 가운데로 피한다
 ##  6) AI 낙하 찍기: 다리 위 AI 가 아래 플레이어에게 뛰어내리며 찍는다
 ##  7) AI 아이템 다툼: 아이템이 생기면 AI 가 가지러 간다
+##  11) 머리 위에 올라서기: 누구든 상대 머리 위에 서 있지 못하고 미끄러져 내려온다
 ## 실행: godot --headless --fixed-fps 60 -s res://tests/vertical_test.gd   (사진: -- shots=폴더)
 
 const GAME := preload("res://scenes/main.tscn")
@@ -39,7 +40,7 @@ func _next() -> void:
 	_v = {}
 	for a in ["move_forward", "move_back", "jump", "attack"]:
 		Input.action_release(a)
-	if _part > 10:
+	if _part > 11:
 		print("VERTICAL => %s %s" % ["OK" if _fail.is_empty() else "FAIL", _fail])
 		quit(0 if _fail.is_empty() else 1)
 		return
@@ -50,7 +51,7 @@ func _next() -> void:
 
 
 func _process(_delta: float) -> bool:
-	if _part > 10:
+	if _part > 11:
 		return false
 	var p: Player = _game.player
 	var ai: Duelist = _game.duelist
@@ -83,6 +84,8 @@ func _process(_delta: float) -> bool:
 			_zip_mid(p, ai)
 		10:
 			_ai_zip_up(p, ai)
+		11:
+			_on_head(p, ai)
 	return false
 
 
@@ -240,6 +243,26 @@ func _ai_zip_up(p: Player, ai: Duelist) -> void:
 	if _f == 500 or (ai.stats.get("zip", 0) >= 1 and ai.global_position.y > 5.5 and ai.global_position.x > 8.0):
 		_check("AI_ZIP_UP", _v.plan and ai.stats.get("zip", 0) >= 1 and ai.global_position.x > 8.0,
 				"plan=%s zips=%d pos=%s frames=%d" % [_v.plan, ai.stats.get("zip", 0), ai.global_position, _f])
+		_next()
+
+
+# 11) 정확히 머리 위에 떨어뜨린다: 플레이어를 AI 위에, 그다음 AI 를 플레이어 위에
+func _on_head(p: Player, ai: Duelist) -> void:
+	_v.start = true
+	ai.active = false
+	# 아래 몸을 먼저 세우고 조금 뒤에 위 몸을 떨어뜨린다 (한꺼번에 옮기면 물리 엔진의 옛 자리와 겹쳐 튕긴다)
+	var up: Fighter = p if _f < 95 else ai
+	var under: Fighter = ai if _f < 95 else p
+	if _f == 1 or _f == 100:
+		up.global_position = Vector3(6, 0.05, 4)
+		under.global_position = Vector3(0, 0.05, 4)
+	if _f == 10 or _f == 110:
+		up.global_position = Vector3(0, 2.4, 4)
+		up.velocity = Vector3.ZERO
+	if _f == 90:
+		_check("OFF_HEAD_ME", p.global_position.y < 0.6, "y=%.2f" % p.global_position.y)
+	if _f == 190:
+		_check("OFF_HEAD_AI", ai.global_position.y < 0.6, "y=%.2f" % ai.global_position.y)
 		_next()
 
 

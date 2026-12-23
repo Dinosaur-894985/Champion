@@ -405,7 +405,7 @@ func _host_receive(id: int, m: Dictionary) -> void:
 		"ready":
 			_ready_at[id] = str(m.get("k", ""))
 			ready_changed.emit()
-		"start", "roster", "lobby", "left", "note", "no", "go", "round":
+		"start", "roster", "lobby", "left", "note", "no", "go", "round", "zone":
 			pass   # 방장만 보낼 수 있는 것들
 		_:
 			var f = m.get("f")

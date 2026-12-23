@@ -87,5 +87,5 @@ func _line(text: String, font_size: int, color: Color) -> Label:
 ## 손님에게 보여 줄 경기 설정 한 줄 (방장이 고른다)
 static func rules_text(s: Dictionary) -> String:
 	var m := str(s.get("map", "a"))
-	return "맵  %s   ·   %s   ·   AI  %s" % ["랜덤" if m == "random" else Arena.map_name(m),
+	return "%s   ·   맵  %s   ·   %s   ·   AI  %s" % [Game.TEAM_MODES.get(str(s.get("mode", "duel")), ""), "랜덤" if m == "random" else Arena.map_name(m),
 			Game.ROUND_NAMES.get(int(s.get("wins", 2)), ""), Duelist.DIFFICULTY_NAMES.get(str(s.get("diff", "normal")), "보통")]

@@ -183,6 +183,16 @@ func net_die() -> void:
 	_die(d)
 
 
+## 점령전: 이 몸이 at 에서 다시 나왔다. 쓰러져 있던 자리 기록을 이어 그리지 않게 비운다
+func net_revive(at: Vector3, yaw: float) -> void:
+	_interp = NetInterp.new()
+	_has_snap = false
+	_snap_state = "free"
+	_net_info = {}
+	revive(at, yaw)
+	active = false
+
+
 func _now() -> float:
 	return Time.get_ticks_usec() * 0.000001
 

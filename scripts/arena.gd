@@ -446,6 +446,7 @@ var edge_half := HALF           # 이 경기장 반 너비 (연습장은 더 넓
 var rings: Array = RINGS        # 이 경기장 바닥 고리
 
 var fighters: Array = []        # 플레이어와 AI (Game 이 넣어 준다)
+var spawn_rule := Callable()    # 떨어진 몸이 다시 설 자리를 따로 정할 때 (점령전: 자기 진영)
 var director: ArenaDirector
 var lifts: Array[ArenaLift] = []
 var pads: Array[LaunchPad] = []
@@ -2730,6 +2731,8 @@ func pickup_spots() -> Array:
 
 ## 낭떠러지에 떨어진 몸이 다시 설 자리: 다른 사람에게서 가장 먼 곳
 func safe_spawn(me: Node3D) -> Vector3:
+	if spawn_rule.is_valid():
+		return spawn_rule.call(me)
 	var best := _lay.safe_spots[0] as Vector3
 	var best_d := -1.0
 	for s in _lay.safe_spots:

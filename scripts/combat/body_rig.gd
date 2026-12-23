@@ -1143,6 +1143,21 @@ func fall(local_dir: Vector3) -> void:
 	tw.tween_property(self, "rotation:x", -PI * 0.47 * signf(-local_dir.z if absf(local_dir.z) > 0.1 else 1.0), 0.7) \
 			.set_trans(Tween.TRANS_BOUNCE).set_ease(Tween.EASE_OUT)
 	tw.tween_property(self, "position:y", 0.15, 0.7)
+	_fall_tween = tw
+
+
+var _fall_tween: Tween
+
+
+## 쓰러졌다가 다시 선다 (점령전)
+func rise() -> void:
+	if _fall_tween:
+		_fall_tween.kill()
+	frozen = false
+	position = Vector3.ZERO
+	rotation.x = 0.0
+	if _mo != null:
+		_mo.stop_full()
 
 
 # ---------------- 몸 만들기 ----------------
