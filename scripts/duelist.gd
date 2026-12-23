@@ -3609,7 +3609,7 @@ var _ult := {}
 var _ult_drive := false          # 필살기가 몸 움직임을 직접 정한다
 var _ult_hold := false           # 휘두르기가 정해진 시간으로 끝나지 않는다 (날아가는 중 등)
 var _ult_orbit: UltKit.Orbit
-var _ult_blade: MeshInstance3D
+var _ult_blade: GiantFx.Blade
 var _ult_disc: MeshInstance3D
 var _ult_wall: Node3D            # 성벽 돌격 빛 방패
 var _ult_laser: UltKit.Laser
@@ -3636,7 +3636,8 @@ func _ult_ai_info(data: Dictionary, dmg: float, extra := {}) -> Dictionary:
 func _ult_landed(r: String, body: Node3D, info: Dictionary) -> void:
 	stats["res_" + r] = stats.get("res_" + r, 0) + 1
 	if UltKit.landed(r) and is_instance_valid(body):
-		Fx.impact(get_parent(), body.global_position + Vector3(0, 1.2, 0), Vector3.UP, Color(0.75, 0.1, 0.08), 12)
+		if _ult_effect != "colossus":   # 대검은 GiantFx.hit 이 불티와 불꽃으로 그린다
+			Fx.impact(get_parent(), body.global_position + Vector3(0, 1.2, 0), Vector3.UP, Color(0.75, 0.1, 0.08), 12)
 		UltKit.impact_fx(self, body, info, str(_ult_effect))
 		if str(info.get("react", "")) == "stagger":
 			_hitstop(true)
@@ -3657,7 +3658,7 @@ func _ult_windup_enter(data: Dictionary) -> void:
 			# 얼마나 모을지 판마다 다르다 → 언제 놓을지 보고 피해야 한다
 			_windup_len *= randf_range(0.75, 1.35)
 			if rig.blade_tip != null:
-				_ult_blade = UltKit.make_giant_blade(rig.blade_tip, UltKit.C_GIANT)
+				_ult_blade = GiantFx.blade(rig.blade_tip, self)
 		"snipe":
 			_ult.aim = target.global_position + Vector3.UP * 1.1 if target else global_position
 			_ult_laser = UltKit.laser(self)
@@ -3705,10 +3706,10 @@ func _ult_strike(data: Dictionary) -> void:
 				for b in UltKit.in_band(self, global_position, fwd, length, 1.3 + 0.5 * k):
 					UltKit.strike(self, b, info)
 				_push = fwd * float(data.lunge)
-			UltKit.ground_slash(get_parent(), global_position + fwd * 0.6, fwd, length, 1.6 + 0.8 * k, UltKit.C_GIANT)
+			GiantFx.release(self, global_position + fwd * 0.6, fwd, length, k)
 			_play("slam")
 			if is_instance_valid(_ult_blade):
-				_ult_blade.create_tween().tween_property(_ult_blade, "scale", Vector3(0.2, _ult_blade.scale.y, 1), 0.25)
+				_ult_blade.release()
 		"dance":
 			_ult.i = 0
 			_ult_drive = live

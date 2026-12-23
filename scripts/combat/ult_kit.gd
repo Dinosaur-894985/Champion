@@ -49,6 +49,11 @@ static func cast_fx(owner: Node3D, effect: String, rig: Node3D = null) -> void:
 	var world := owner.get_parent()
 	var c := color_of(effect)
 	var p := owner.global_position
+	if effect == "colossus":
+		# 대검: 문양·빛기둥 대신 칼과 발밑에서 직접 모인다 (GiantFx.Blade)
+		if rig != null:
+			SkillFx.body_ghost(world, rig, c, 0.4, 1.0, 0.0, 1.0, 0.3, 0.15)
+		return
 	SkillFx.sigil(world, p, c, 2.1, 1.1, 0, owner)
 	SkillFx.pillar(world, p, c, 4.5, 0.9, 0.55)
 	SkillFx.flash_light(world, p + Vector3.UP * 1.5, c, 3.0, 7.0, 0.4)
@@ -77,6 +82,11 @@ static func impact_fx(owner: Node3D, body: Node3D, info: Dictionary, effect: Str
 	var size := clampf(dmg / 18.0, 0.45, 1.7)
 	var sc = body.get("size")
 	var h := 1.2 * (float(sc) if sc is float else 1.0)
+	if effect == "colossus":
+		var away := body.global_position - owner.global_position
+		away.y = 0
+		GiantFx.hit(body.get_parent(), body.global_position + Vector3.UP * h, away.normalized(), size)
+		return
 	SkillFx.burst(body.get_parent(), body.global_position + Vector3.UP * h, color_of(effect), size, dmg >= 10.0)
 
 
@@ -276,63 +286,6 @@ static func star_mesh(size := 0.36) -> ArrayMesh:
 			st.add_vertex(v)
 	st.generate_normals()
 	return st.commit()
-
-
-## 빛나는 큰 칼날 (대검 '거인의 칼'): 아래가 자루 쪽, +Y 로 뻗는다. 길이는 scale.y 로.
-static func make_giant_blade(parent: Node3D, color := C_GIANT) -> MeshInstance3D:
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var w := 0.16
-	var verts := [Vector3(-w, 0, 0), Vector3(w, 0, 0), Vector3(w * 0.8, 0.85, 0), Vector3(-w * 0.8, 0.85, 0), Vector3(0, 1.0, 0)]
-	for tri in [[0, 1, 2], [0, 2, 3], [3, 2, 4]]:
-		for i in tri:
-			st.add_vertex(verts[i])
-	var mi := _mi(st.commit(), glow_mat(color, 3.0, 0.55))
-	var core := _mi(st.commit(), glow_mat(Color(1, 1, 0.92), 5.0, 0.85))
-	core.scale = Vector3(0.35, 0.97, 1)
-	mi.add_child(core)
-	parent.add_child(mi)
-	mi.scale = Vector3(1, 0.01, 1)
-	return mi
-
-
-## 바닥을 길게 가른 자국: 앞쪽 length 만큼 빛 띠가 펼쳐졌다가 사라진다
-static func ground_slash(world: Node, from: Vector3, fwd: Vector3, length: float, width: float, color: Color, life := 0.5) -> void:
-	if world == null:
-		return
-	fwd.y = 0
-	fwd = fwd.normalized()
-	var bx := BoxMesh.new()
-	bx.size = Vector3(width, 0.04, 1.0)
-	var m := glow_mat(color, 3.5, 0.75)
-	var mi := _mi(bx, m)
-	world.add_child(mi)
-	mi.global_transform = Transform3D(Basis.looking_at(fwd, Vector3.UP), from + fwd * length * 0.5 + Vector3.UP * 0.06)
-	mi.scale = Vector3(1, 1, 0.05)
-	var tw := mi.create_tween()
-	tw.tween_property(mi, "scale", Vector3(1, 1, length), 0.09).set_ease(Tween.EASE_OUT)
-	tw.parallel().tween_property(mi, "position", from + fwd * length * 0.5 + Vector3.UP * 0.06, 0.0)
-	tw.tween_property(mi, "scale", Vector3(0.15, 1, length), life).set_ease(Tween.EASE_IN)
-	tw.parallel().tween_property(m, "albedo_color:a", 0.0, life)
-	tw.tween_callback(mi.queue_free)
-	# 서 있는 빛 막 (칼이 지나간 면)
-	var qm := QuadMesh.new()
-	qm.size = Vector2(1.0, 2.6)
-	var m2 := glow_mat(color.lightened(0.3), 2.5, 0.45)
-	var wall := _mi(qm, m2)
-	world.add_child(wall)
-	wall.global_transform = Transform3D(Basis.looking_at(fwd.cross(Vector3.UP), Vector3.UP), from + fwd * length * 0.5 + Vector3.UP * 1.3)
-	wall.scale = Vector3(length, 1, 1)
-	var tw2 := wall.create_tween()
-	tw2.tween_property(wall, "scale", Vector3(length, 0.05, 1), life * 0.8).set_ease(Tween.EASE_IN)
-	tw2.parallel().tween_property(m2, "albedo_color:a", 0.0, life * 0.8)
-	tw2.tween_callback(wall.queue_free)
-	SkillFx.flash_light(world, from + fwd * length * 0.4 + Vector3.UP * 1.2, color, 3.5, length * 0.8, 0.35)
-	SkillFx.burst(world, from + fwd * 0.4 + Vector3.UP * 0.6, color, 1.1, false)
-	var steps := int(clampf(length / 1.4, 2, 9))
-	for i in steps:
-		var p := from + fwd * (length * (float(i) + 0.5) / float(steps)) + Vector3.UP * 0.1
-		Fx.sparks(world, p, Vector3.UP + fwd * 0.3, 5, color)
 
 
 ## X 자 베기 자국 (한손검 반격)

@@ -897,6 +897,7 @@ func _warmup() -> void:
 		if d is TrainingDummy:
 			d.warmup(p)
 	DamageNumber.warmup(self, p)
+	GiantFx.warmup(player, p)
 
 
 func _countdown() -> void:
