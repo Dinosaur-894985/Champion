@@ -697,8 +697,8 @@ func _throw_shuriken(count: int, spread_deg: float, speed: float, homing: float,
 	var shot := Weapons.shot(weapon, str(info.get("move", "")))
 	if shot == "shield":
 		from -= right * 0.4
-	# 마력 구슬은 조금 빗겨 쏴도 상대를 잡아 따라간다 (다른 던지기는 16도 안)
-	var cone := 30.0 if shot == "orb" else 16.0
+	# 마력 구슬은 조금 빗겨 쏴도 상대를 잡아 따라간다 (방패는 22도, 다른 던지기는 16도 안)
+	var cone := 30.0 if shot == "orb" else (22.0 if shot == "shield" else 16.0)
 	var reach := 38.0 if shot == "orb" else 32.0
 	if opponent and is_instance_valid(opponent) and not opponent.get("dead"):
 		var to := opponent.global_position + Vector3.UP * 1.15 - camera.global_position
@@ -2093,7 +2093,7 @@ func _resolve_attack(info: Dictionary, attacker: Node3D) -> String:
 	if dead:
 		return "none"
 	_hit_weapon = str(attacker.get("weapon")) if attacker.get("weapon") != null else "sword"
-	var to_attacker := attacker.global_position - global_position
+	var to_attacker: Vector3 = info.get("from", attacker.global_position) - global_position   # from: 던진 사람 쪽이 아닌 곳에서 날아온 것 (돌아오는 방패)
 	to_attacker.y = 0
 	var ug := _ult_guard(info, attacker)
 	if ug != "":

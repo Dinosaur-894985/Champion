@@ -537,7 +537,7 @@ const WEAPONS := {
 		"ai": {"range": 1.8, "heavy": 0.5, "grab": 0.4, "thrust": 1.0, "overhead": 1.0, "throw": 1.4, "kite": 0.8},
 	},
 	"shield": {
-		"name": "방패와 한손검", "desc": "가장 튼튼하게 막는 무기. {heavy_attack} 로 방패를 앞세워 막으면서 밀고 들어가고, 왼클릭을 길게 누르면 방패를 던졌다가 돌려받는다. 방패가 없는 동안은 막기가 약하다",
+		"name": "방패와 한손검", "desc": "가장 튼튼하게 막는 무기. {heavy_attack} 로 방패를 앞세워 막으면서 밀고 들어가고, 왼클릭을 길게 누르면 방패를 던진다. 돌아오는 방패에도 맞는다. 방패가 없는 동안은 막기가 약하다",
 		"time": 1.02, "damage": 0.82, "cost": 1.0, "reach": -0.1, "lunge": 1.0,
 		"speed": 0.97, "block_cost": 0.62, "pressure": 1.0, "parry": 1.0, "armor": false,
 		# 방패를 던져 손에 없는 동안 막을 때 드는 기력 배율
@@ -552,11 +552,11 @@ const WEAPONS := {
 							"strike": [Vector3(28, -24, 30), Vector3(0.14, -0.14, 0.16)]},
 					"body": {"windup": [Vector3(25, -45, 0), Vector3(-40, 0, 0), 0.55, 0.05, 1.1],
 							"strike": [Vector3(15, -60, 0), Vector3(-30, 0, 0), -0.6, 0.42, 0.9]}},
-			# 길게 누르기 = 방패 던지기: 맞거나 벽에 닿으면 손으로 되돌아온다
+			# 길게 누르기 = 방패 던지기: 맞거나 벽에 닿으면 손으로 되돌아온다. 돌아오는 길에 있는 상대도 맞는다 (Projectile._strike_back)
 			"charge": {"name": "방패 던지기", "hand": "l", "dir": "mid", "windup": 0.7, "active": 0.12, "recover": 0.36,
 					"ai_windup": 0.7, "ai_recover": 0.55, "damage": 12, "damage_max": 24, "ai_damage": 15, "cost": 18.0,
 					"reach": 16.0, "lunge": 0.0, "react": "flinch", "react_full": "stagger", "guard": "normal",
-					"projectile": {"count": 1, "spread": 0.0, "speed": 21.0, "speed_max": 29.0, "homing": 1.6}, "shot": "shield",
+					"projectile": {"count": 1, "spread": 0.0, "speed": 21.0, "speed_max": 29.0, "homing": 2.4}, "shot": "shield",
 					"fp": {"windup": [Vector3(24, -14, 20), Vector3(0.08, -0.06, 0.08)],
 							"strike": [Vector3(30, -22, 30), Vector3(0.16, -0.12, 0.14)]},
 					"body": {"windup": [Vector3(30, -40, 0), Vector3(-40, 0, 0), 0.75, 0.0, 1.1],
@@ -601,7 +601,7 @@ const WEAPONS := {
 			"thrust": {"name": "낫등 밀치기", "damage_mult": 0.85, "reach_add": -0.2, "push_add": 1.5},
 			# 강공격 키 = 낚아채기: 날 안쪽에 걸어 당겨 온다. 물러나던 상대(hook_away)는 더 아프고 휘청인다
 			"heavy": {"name": "낚아채기", "dir": "side", "windup": 0.36, "active": 0.18, "recover": 0.46, "ai_windup": 0.68, "ai_recover": 0.7,
-					"damage": 14, "cost": 18.0, "reach": 4.8, "wide": 2.6, "lunge": 0.0, "react": "flinch", "guard": "normal",
+					"damage": 14, "cost": 18.0, "reach": 5.4, "wide": 2.8, "lunge": 0.0, "react": "flinch", "guard": "normal",
 					"warn": "heavy", "next": "", "pull": 1.7, "hook_away": 1.35,
 					"fp": {"windup": [Vector3(20, -70, -30), Vector3(-0.14, 0.12, -0.08)],
 							"mid": [Vector3(-40, 0, 0), Vector3(0.04, -0.04, -0.44)],
