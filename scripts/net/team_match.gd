@@ -24,6 +24,7 @@ var _pending := {}              # 보낸 "맞았는지 봐 줘": id -> {kind, in
 var _history := [[], [], [], []]   # 내가 움직이는 몸의 자리 기록 (NetMatch.far_in_history)
 var _ai_state := ["", "", "", ""]
 var conquest: Conquest          # 점령전이면 자리 규칙 (아니면 null)
+var _key := ""                  # 이 장면이 몇 번째 경기의 몇 라운드인가 (NetMatch.token)
 var left_seats := []            # 이번 라운드에 나간 사람 자리
 
 
@@ -39,6 +40,8 @@ func setup(g: Game, p: Player, list: Array) -> void:
 func _ready() -> void:
 	net = Net.link()
 	team = net.team
+	_key = NetMatch.token()
+	team.round_key = _key
 	team.message.connect(_on_msg)
 	team.snapshot.connect(_on_snap)
 	team.seat_left.connect(_on_seat_left)
@@ -79,6 +82,9 @@ func _ready() -> void:
 		if brain:
 			brain.zone = conquest
 		game.hud.set_conquest(conquest)
+	for seat in team.gone:
+		if team.gone[seat] == _key and not team.is_host():
+			_on_seat_left(seat)   # 방장은 이미 이 라운드였다: 내가 불러오는 사이에 나갔다
 	team.mark_ready(NetMatch.token())
 
 
@@ -485,9 +491,11 @@ func _on_own_died(f: Fighter) -> void:
 	_check_round()
 
 
-## 경기 도중 나간 사람: 이 라운드는 쓰러진 것으로 친다 (다음 라운드부터 AI 가 대신)
+## 경기 도중 나간 사람: 이 라운드는 쓰러진 것으로 친다 (다음 라운드부터 AI 가 대신).
+## 방장이 앞 라운드에 있을 때 나갔으면 이 라운드에는 벌써 AI 가 앉아 있다. 그때 쓰러뜨리면
+## 내 화면에서만 죽은 몸이 되어 서로 때릴 수 없고, 라운드가 끝나지 않는다
 func _on_seat_left(seat: int) -> void:
-	if left_seats.has(seat):
+	if left_seats.has(seat) or team.gone.get(seat, _key) != _key:
 		return
 	left_seats.append(seat)
 	var b := body_at(seat)

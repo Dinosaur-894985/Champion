@@ -5,6 +5,7 @@ extends SceneTree
 ##  1) 대기방: 모두 들어오고, 손님이 팀을 바꾸고, 모두 같은 자리표를 본다. 빈자리는 AI
 ##  2) 첫 경기(3판 2선승): 사람과 AI 가 서로 때린다. 우리 편은 때려도 안 다친다. 라운드 결과가 모두 같다
 ##     leave=1 인 손님은 2라운드에 나간다 → 다음 라운드부터 그 자리를 AI 가 잇는다
+##     leave=2 는 방장이 아직 1라운드 장면일 때 나간다 → 2라운드부터 AI 가 잇고, 모두가 그 AI 를 살아 있는 것으로 봐야 한다
 ##  3) 방장이 모두를 대기방으로 데려가고, 두 번째 경기(단판), 이어서 '다시 대결'로 세 번째 경기까지 시작한다
 ##  4) 방장이 나가면 손님들이 알아챈다
 ##
@@ -18,6 +19,9 @@ var _via := "enet"
 var _port := 24790
 var _codefile := "/tmp/champion_team_code.txt"
 var _leaver := false
+var _leave_early := false       # leave=2: 1라운드가 끝나고 2라운드를 불러오는 참에 나간다
+var _between := 0
+var _swap_leave := false        # leaves=2: 방장이 2라운드를 늦게 불러온다
 var _leaves := false            # 이번 점검에서 누군가 중간에 나간다
 var _fail := []
 var _frame := 0
@@ -58,8 +62,12 @@ func _initialize() -> void:
 			"port": _port = int(kv[1])
 			"signal": NetRoom.server_url = kv[1]
 			"codefile": _codefile = kv[1]
-			"leave": _leaver = kv[1] == "1"
-			"leaves": _leaves = kv[1] == "1"
+			"leave":
+				_leaver = true
+				_leave_early = kv[1] == "2"
+			"leaves":
+				_leaves = kv[1] != "0"
+				_swap_leave = kv[1] == "2"
 			"shots": _shots = kv[1]
 			"mode": _mode = kv[1]
 			"fall": _fall = kv[1] == "1"
@@ -76,6 +84,7 @@ func _initialize() -> void:
 	net.disconnected.connect(func(r: String): _lost = r)
 	net.status_changed.connect(func(t: String): print("TEAM %s status: %s" % [_name(), t]))
 	net.team_changed.connect(_on_team)
+	net.team_changed.connect(_watch_leave)
 	var info := {"map": "b", "wins": 2, "mix": 1, "diff": "easy"}
 	if _role == "host":
 		if _via == "room":
@@ -105,10 +114,34 @@ func _on_team() -> void:
 	print("TEAM %s seats %s (me %d)" % [_name(), s, t.my_seat])
 
 
+## 누가 나간 소식을 어느 장면에서 받았는지 남긴다 (라운드가 바뀌는 참이면 컴퓨터마다 다르다)
+func _watch_leave() -> void:
+	var t := _team()
+	if t != null and not t.seat_left.is_connected(_on_left):
+		t.seat_left.connect(_on_left)
+
+
+func _on_left(seat: int) -> void:
+	var tm: TeamMatch = _game.team_match if is_instance_valid(_game) else null
+	print("TEAM %s saw seat %d leave: round %d, started=%s, old scene=%s" % [_name(), seat, Game.match_round,
+			tm != null and tm.started, is_instance_valid(_game) and _game.round_over])
+
+
+## 1라운드가 끝나고 2라운드 장면을 불러오기 직전
+func _between_rounds() -> bool:
+	return is_instance_valid(_game) and current_scene == _game and _game.round_over and Game.match_round == 2 and _phase == 1
+
+
 func _process(_d: float) -> bool:
 	_frame += 1
 	if _frame == 2 and current_scene == null:
 		change_scene_to_file("res://scenes/main.tscn")
+	if _swap_leave and _role == "host":
+		# 라운드가 바뀌는 동안만 방장을 느리게: 나간 소식을 방장은 앞 라운드에서, 손님은 새 라운드에서 받는다
+		Engine.max_fps = 1 if _between_rounds() else 0
+	elif _leave_early and _between_rounds():
+		Engine.max_fps = 3   # 둘 다 1라운드를 끝낸 뒤에 나가게 조금 기다린다
+		_between += 1
 	var now := Time.get_ticks_msec()
 	if now - _start_ms > 230000:
 		_dump(now)
@@ -144,7 +177,7 @@ func _dump(now: int) -> void:
 	print("TEAM %s stuck: round %.0fs started=%s fighting=%s over=%s" % [_name(), (now - _round_ms) / 1000.0, _game.team_match.started, _game.fighting, _game.round_over])
 	for b in _game.team_match.bodies:
 		if is_instance_valid(b):
-			print("  seat %d %s hp=%d dead=%s state=%s at %s" % [b.seat, b.weapon, b.hp, b.dead, b.sm.state, b.global_position.snappedf(0.1)])
+			print("TEAM   seat %d %s hp=%d dead=%s state=%s at %s" % [b.seat, b.weapon, b.hp, b.dead, b.sm.state, b.global_position.snappedf(0.1)])
 
 
 ## 방장은 방이 열리면 코드를 파일에 적고, 손님은 그 파일을 기다렸다가 코드로 들어간다
@@ -196,6 +229,11 @@ func _match(now: int) -> bool:
 	var tm := _game.team_match
 	if tm.started and _round_ms == 0:
 		_round_ms = now
+		if _swap_leave and Game.match_round == 2 and _phase == 1:
+			# 나간 자리는 벌써 AI 다. 한 화면에서만 쓰러져 있으면 서로 때릴 수 없어 라운드가 끝나지 않는다
+			for b in tm.bodies:
+				if b.dead:
+					_fail.append("seat %d is dead at the start of round 2" % b.seat)
 		if Game.match_round == 1 and not _game.round_over:
 			_check_bodies(tm)
 		if _mode == "zone":
@@ -219,7 +257,8 @@ func _match(now: int) -> bool:
 	if _game._spec_cam:
 		_spectated = true
 		_shot("spectate", 2.0)
-	if _leaver and _phase == 1 and Game.match_round == 2 and _round_ms > 0 and now - _round_ms > 6000:
+	if _leaver and _phase == 1 and Game.match_round == 2 \
+			and (_between >= 2 or (not _game.round_over and _round_ms > 0 and now - _round_ms > 6000)):
 		Net.link().close()
 		return _finish(true)
 	if _phase == 3 and _round_ms > 0 and now - _round_ms > 5000:
@@ -303,13 +342,19 @@ func _check_bodies(tm: TeamMatch) -> void:
 
 
 func _release() -> void:
-	for a in ["move_forward", "block"]:
+	for a in ["move_forward", "block", "jump"]:
 		Input.action_release(a)
 
 
 ## 자동 조종: 가까운 상대에게 걸어가 벤다. 라운드가 20초(점령전 8초)를 넘으면 한쪽이 약해져 끝이 난다
 func _bot(now: int) -> void:
 	var p := _game.player
+	if _game.fighting and now - _round_ms > (8000 if _mode == "zone" else 20000) and _frame % 30 == 0:
+		# 1·3라운드는 1팀, 2라운드는 2팀이 이기는 쪽으로 (방장은 AI 도, 자기가 쓰러진 뒤에도)
+		var weak := 0 if Game.match_round == 2 else 1
+		for b in _game.team_match.bodies:
+			if _game.team_match.acts(b) and not b.dead and TeamNet.team_of(b.seat) == weak:
+				b.hp = 1
 	if not p.controls_enabled or p.dead:
 		_release()
 		return
@@ -320,12 +365,6 @@ func _bot(now: int) -> void:
 			foe = d
 	if foe == null:
 		return
-	if now - _round_ms > (8000 if _mode == "zone" else 20000) and _frame % 30 == 0:
-		# 1·3라운드는 1팀, 2라운드는 2팀이 이기는 쪽으로 (방장은 AI 도)
-		var weak := 0 if Game.match_round == 2 else 1
-		for b in _game.team_match.bodies:
-			if _game.team_match.acts(b) and not b.dead and TeamNet.team_of(b.seat) == weak:
-				b.hp = 1
 	if _fall and Game.match_round == 1 and now - _round_ms > 12000:
 		p.hp = 1
 	var goal := foe.global_position
@@ -349,6 +388,8 @@ func _bot(now: int) -> void:
 	if dist < 5.0:
 		_shot("fight%d" % Game.match_round)
 	Input.action_press("move_forward") if dist > 2.0 or blocked else Input.action_release("move_forward")
+	# 1.2m 상자는 길이 위로 나 있다: 걷기만 하면 상자 앞에 서 있게 된다
+	Input.action_press("jump") if blocked and _frame % 40 < 20 else Input.action_release("jump")
 	if foe.global_position.distance_to(p.global_position) < 2.6 and p.sm.state == "free" and _frame % 20 == 0:
 		p.attack_pressed(["side", "high", "mid"][randi() % 3])
 		p.attack_released()

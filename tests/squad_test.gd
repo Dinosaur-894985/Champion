@@ -8,10 +8,13 @@ extends SceneTree
 ## 실행: godot --headless --fixed-fps 60 -s res://tests/squad_test.gd   (-- n=2 로 1대2, shots=폴더 로 사진)
 ## 난이도 재기: -- fight=1 n=1|2|3 secs=150 seed=N diff=... (싸움만 하고 결과 한 줄. 여러 판을 돌려 이긴 수를 본다)
 
+const FIGHTS := 3   # 한 판은 13~40초라 함께 공격한 비율이 1~35% 로 흔들린다: 세 판을 합쳐서 본다
+
 const GAME := preload("res://scenes/main.tscn")
 
 var _fail := []
 var _game: Game
+var _fights := 0             # 끝난 싸움 수
 var _f := 0
 var _part := 0
 var _n := 3
@@ -152,6 +155,8 @@ func _fight_part() -> void:
 		_check("무기 서로 다름 (랜덤)", weapons.size() == _n, str(weapons.keys()))
 		_check("화면 카드", g.hud._squad_strip != null and g.hud._squad_strip.members.size() == _n)
 		_check("점수판 이름", g.hud._enemy_title == "AI %d명" % _n, g.hud._enemy_title)
+	if _f == 10:
+		Engine.time_scale = 1.0   # 앞 싸움이 끝날 때 걸린 슬로모션이 새 장면까지 남지 않게
 	if _f == 200:
 		_shot("s1_start")
 	if g.round_over:
@@ -195,7 +200,8 @@ func _fight_part() -> void:
 		if d.state in ["windup", "strike"] and (d as Node3D).global_position.distance_to(p.global_position) < 4.5:
 			attackers += 1
 		if d.state == "windup" and _was.get(d) != "windup":
-			_starts[d] = _starts.get(d, 0) + 1
+			var i := g.duelists.find(d)
+			_starts[i] = _starts.get(i, 0) + 1
 		if d.state == "strike" and _was.get(d) != "strike":
 			_strikes += 1
 			if _last_strike[0] != d and _f - int(_last_strike[1]) < 6:
@@ -271,6 +277,15 @@ func _report_fight() -> void:
 	print("SQUAD 싸움 결과: %s, 남은 상대 %d명, 내 체력 %d, %.0f초, 함께 공격 %.0f%%, 도와주기 %d번" % [out, _live().size(), g.player.hp,
 			_fight_frames / 60.0, multi_pct, g.duelists.reduce(func(n, d): return n + int(d.stats.get("cover", 0)), 0)])
 	if _fight_only:
+		_next()
+		return
+	_fights += 1
+	if _fights < FIGHTS:
+		_seen.clear()
+		_was.clear()
+		_last_strike = [null, -99]
+		_foe = null
+		_part -= 1
 		_next()
 		return
 	_check("모두 공격에 나섬", who == _n, "%d명 %s" % [who, str(_starts.values())])

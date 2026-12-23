@@ -26,6 +26,8 @@ var seats: Array = [{}, {}, {}, {}]
 var my_seat := 0
 var in_match := false
 var pings := [0.0, 0.0, 0.0, 0.0]  # 자리마다 방장까지의 왕복 시간 (밀리초)
+var round_key := ""                # 지금 이 컴퓨터에 떠 있는 라운드 (TeamMatch 가 적는다)
+var gone := {}                     # 나간 사람 자리 -> 방장이 어느 라운드에 있을 때 나갔나
 var _ready_at := {}                # 연결 번호 -> 준비된 라운드 (TeamMatch.token)
 var _ping_t := 0.0
 
@@ -260,7 +262,9 @@ func peer_out(id: int) -> void:
 	if in_match:
 		# 다음 라운드부터 같은 캐릭터를 AI 가 잇는다
 		var e: Dictionary = seats[s]
-		send_all({"t": "left", "f": s})
+		# 라운드가 바뀌는 참이면 손님이 먼저 새 라운드에 가 있을 수 있다: 어느 라운드에서 나간 것인지 함께 알린다
+		gone[s] = round_key
+		send_all({"t": "left", "f": s, "k": round_key})
 		seats[s] = _entry(HOST, "", e.build, true)
 		_send_roster("roster")
 		seat_left.emit(s)
@@ -437,6 +441,7 @@ func _guest_receive(m: Dictionary) -> void:
 			net._lost(str(m.get("why", "")).left(80))
 		"left":
 			if m.get("f") is int and human(m.f):
+				gone[int(m.f)] = str(m.get("k", round_key)).left(24)
 				seat_left.emit(int(m.f))
 		"pings":
 			var p = m.get("p")
