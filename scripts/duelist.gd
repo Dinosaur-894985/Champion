@@ -748,7 +748,7 @@ func on_target_attack(kind: String) -> void:
 		if (_can_react() or state == "block") and skills.can_use("reflect"):
 			_use_reflect()
 		return
-	if global_position.distance_to(target.global_position) > 3.6 or _cover_mate():
+	if global_position.distance_to(target.global_position) > _notice_range(kind) or _cover_mate():
 		return
 	# 힘을 모으던 중에 상대가 먼저 휘두르면: 모으기를 끊고 옆으로 빠진다 (차지 끊고 대시)
 	if state == "windup" and _attack == "charge" and kind != "grab" and randf() < 0.55:
@@ -821,6 +821,15 @@ func on_target_attack(kind: String) -> void:
 		_dash_dir(-0.2, 1.0)   # 옆으로 피하기
 	elif r < block + dodge + 0.1:
 		_dash_dir(-1.0, 0.4)
+
+
+## 이 거리 안에서 휘두르면 나를 노린 것으로 보고 막거나 피한다. 창 찌르기나 낚아채기처럼 멀리 닿는 공격은
+## 그만큼 멀리서도 알아챈다 (안 그러면 긴 무기는 AI 가 못 본 채로 계속 찌를 수 있다). 날아오는 것은 on_incoming_object 가 본다
+func _notice_range(kind: String) -> float:
+	if kind == "special" or not MoveSet.MOVES.has(kind):
+		return 3.6
+	var data := Weapons.move(target.weapon, kind)
+	return 3.6 if data.has("projectile") else maxf(3.6, float(data.reach) + 0.4)
 
 
 ## 상대 필살기를 알아보고 맞춰 피한다 (난이도 ult_sense 만큼). 대처했으면 true.
@@ -1453,10 +1462,14 @@ func _check_direct() -> bool:
 		return true
 	if absf(_dy) > 1.0:
 		return false
-	if arena.area_of(global_position) != arena.area_of(target.global_position):
-		return false
-	if not arena.walk_clear(global_position, target.global_position):
-		return false   # 사이에 바닥이 끊겨 있다 (열차 칸 사이): 이음 통로로 돌아간다
+	# 바로 옆이고 사이에 디딜 바닥이 있으면 구역이 달라도(비탈길, 이음 다리) 곧장 싸운다. 안 그러면 두 AI 가
+	# 서로의 자리로 길을 찾아가며 비탈길에서 스쳐 지나가기만 되풀이한다
+	var beside := _dist < 2.4 and vkit.ground_near((global_position + target.global_position) * 0.5, 0.9)
+	if not beside:
+		if arena.area_of(global_position) != arena.area_of(target.global_position):
+			return false
+		if not arena.walk_clear(global_position, target.global_position):
+			return false   # 사이에 바닥이 끊겨 있다 (열차 칸 사이): 이음 통로로 돌아간다
 	_ray.from = global_position + Vector3.UP * 0.6
 	_ray.to = target.global_position + Vector3.UP * 0.6
 	var skip: Array[RID] = [get_rid(), target.get_rid()]
