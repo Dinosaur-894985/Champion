@@ -274,6 +274,12 @@ static func bob_at(pivot: Vector3, ang: float) -> Vector3:
 	return pivot + Vector3(sin(ang), -cos(ang), 0) * PEND_L
 
 
+## 시각 t 에 톱니 승강기 바구니 k 가 있는 자리 (윗면 가운데). dir: 바퀴가 도는 방향
+static func basket_at(t: float, hub: Vector3, dir: float, k: int) -> Vector3:
+	var an := TAU * t / WHEEL_T * dir + TAU * k / 4.0
+	return hub + Vector3(cos(an), sin(an), 0) * ClockLayout.WHEEL_R
+
+
 func _pose(t: float) -> void:
 	var u := turn_at(t)
 	hand.transform = Transform3D(Basis(Vector3.UP, u * PI * 0.5), Vector3(0, ClockLayout.HAND_TOP, 0))
@@ -283,10 +289,8 @@ func _pose(t: float) -> void:
 			var h := lerpf(ClockLayout.PISTON_H[_rank(p[1], 0)], ClockLayout.PISTON_H[_rank(p[1], 1)], w)
 			(p[0] as AnimatableBody3D).position = Vector3(p[2].x, h, p[2].y)
 		for wh in wheels:
-			var a := TAU * t / WHEEL_T * float(wh[2])
 			for k in 4:
-				var an := a + TAU * k / 4.0
-				(wh[3][k] as AnimatableBody3D).position = (wh[1] as Vector3) + Vector3(cos(an), sin(an), 0) * ClockLayout.WHEEL_R
+				(wh[3][k] as AnimatableBody3D).position = basket_at(t, wh[1], float(wh[2]), k)
 
 
 func _process(delta: float) -> void:

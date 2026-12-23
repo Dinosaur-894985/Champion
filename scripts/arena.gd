@@ -495,6 +495,7 @@ func _ready() -> void:
 	for b in _lay.blocks:
 		_cur = ring_node(block_ring(b), b.c.y)
 		_build_block(b)
+	_fill_slots()
 	for r in _lay.ramps:
 		_cur = ring_node(ring_at(r.from), r.from.z)
 		_build_ramp(r)
@@ -720,6 +721,8 @@ const MIX_GAP := 2.2        # 다른 것과 이만큼은 떨어뜨린다 (사람
 const MIX_REACH := 21.0     # 가운데에서 이 거리 안에만 (맨 바깥 고리는 먼저 무너지니 빼고)
 const MIX_PAIRS := Vector2i(2, 4)
 
+var slots := 0                 # 메운 좁은 틈 수 (점검용)
+var ride_map: RideMap = null   # AI 가 장치를 타는 데 쓰는 표
 var motion: SkyMotion = null   # 움직이는 장치 (없는 배치는 null)
 var harbor: HarborMotion = null # 항구 기중기·짐 컨베이어 (B 미래 항구, 없는 배치는 null)
 var forest: ForestMotion = null # 그네 통나무·튀어 오르는 버섯 (C 노을 숲, 없는 배치는 null)
@@ -1019,6 +1022,37 @@ func ring_at(p: Vector3) -> int:
 		if d <= rings[i] + 0.01:
 			return i
 	return rings.size() - 1
+
+
+## 높은 구조물 둘 사이가 몸 하나(0.76m)보다 좁게 벌어져 있으면 보이지 않는 벽으로 메운다.
+## 위에서 떨어진 몸이 틈에 박혀 못 나오던 것을 막는다 (C 노을 숲의 돌계단과 바위 사이 0.4m)
+func _fill_slots() -> void:
+	var tall: Array = _lay.blocks.filter(func(b): return float(b.base) == 0.0 and float(b.h) > 1.2 \
+			and not b.get("float", false) and not b.style in ["runwall", "gear"] and not breakables.has(b.id))
+	for i in tall.size():
+		for j in range(i + 1, tall.size()):
+			var a: Dictionary = tall[i]
+			var b: Dictionary = tall[j]
+			if block_ring(a) != block_ring(b):
+				continue
+			var ra := Rect2(a.c - a.s * 0.5, a.s)
+			var rb := Rect2(b.c - b.s * 0.5, b.s)
+			for ax in 2:
+				var gap: float = maxf(ra.position[ax], rb.position[ax]) - minf(ra.end[ax], rb.end[ax])
+				var lo: float = maxf(ra.position[1 - ax], rb.position[1 - ax])
+				var hi: float = minf(ra.end[1 - ax], rb.end[1 - ax])
+				if gap < 0.03 or gap > 0.8 or hi - lo < 0.3:
+					continue
+				var h := minf(a.h, b.h) - 0.02
+				var c := Vector2.ZERO
+				c[ax] = minf(ra.end[ax], rb.end[ax]) + gap * 0.5
+				c[1 - ax] = (lo + hi) * 0.5
+				var size := Vector2.ZERO
+				size[ax] = gap
+				size[1 - ax] = hi - lo
+				_cur = ring_node(block_ring(a), c.y)
+				_static_box(Vector3(c.x, h * 0.5, c.y), Vector3(size.x, h, size.y))
+				slots += 1
 
 
 ## 고리 r 에 속한 것을 붙일 노드 (열차 맵은 z 가 북쪽이냐 남쪽이냐에 따라 나뉜다)
@@ -2992,6 +3026,7 @@ func _build_nav() -> void:
 		rail.build_nav()    # 옆 선로 화물차로 건너뛰는 길
 	if clock:
 		clock.build_nav()   # 시곗바늘 다리·종 계단 (종이 울릴 때마다 길이 바뀐다)
+	ride_map = RideMap.build(self)   # AI 가 탈 움직이는 장치의 시간표 (scripts/arena/ride_map.gd)
 
 
 ## 길찾기 점들을 켜고 끈다 (시계탑: 종이 울리면 길이 바뀐다)
