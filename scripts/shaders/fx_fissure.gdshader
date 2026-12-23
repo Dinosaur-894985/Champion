@@ -48,7 +48,7 @@ void fragment() {
 	h = clamp(h, 0.0, 1.0);
 	float halo = reach * reach * heat * heat * 0.20;
 	float burn = max(crack * 0.92, edge * (0.42 + 0.50 * fx_fbm(q * 2.6)) * (radial ? 0.7 : 1.0));
-	vec3 col = fx_heat(h, tint.rgb) * h * (0.6 + 2.2 * h) + tint.rgb * vec3(1.0, 0.5, 0.22) * halo;
+	vec3 col = fx_heat(h, tint.rgb) * h * (0.6 + 2.2 * h) + tint.rgb * mix(vec3(0.8), vec3(1.0, 0.5, 0.22), fx_warm(tint.rgb)) * halo;
 	// 그을음(덮기) 위에 빛(더하기)
 	ALBEDO = (vec3(0.035, 0.024, 0.02) * burn + col) * amount * COLOR.a;
 	ALPHA = clamp(burn * amount * COLOR.a, 0.0, 1.0);

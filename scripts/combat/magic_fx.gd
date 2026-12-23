@@ -10,19 +10,14 @@ var info := {}
 var delay := 0.7
 var radius := 2.0
 var track := 0.35
-var color := Color(0.55, 0.8, 1.0)
 
 var _t := 0.0
 var _done := false
-var _ring: MeshInstance3D
-var _fill: MeshInstance3D
-var _fill_mat: StandardMaterial3D
-var _ring_mat: StandardMaterial3D
-
+var _mark: ShaderMaterial   # 떨어질 자리의 도는 고리
 
 ## 낙뢰 하나를 건다. spot: 처음 고리 자리 (발밑 높이)
 static func bolt(world: Node, by: Node3D, spot: Vector3, aim_at: Node3D, hit_info: Dictionary,
-		wait := 0.7, r := 2.0, follow := 0.35, c := Color(0.55, 0.8, 1.0)) -> MagicFx:
+		wait := 0.7, r := 2.0, follow := 0.35) -> MagicFx:
 	var m := MagicFx.new()
 	m.caster = by
 	m.target = aim_at
@@ -30,51 +25,14 @@ static func bolt(world: Node, by: Node3D, spot: Vector3, aim_at: Node3D, hit_inf
 	m.delay = wait
 	m.radius = r
 	m.track = follow
-	m.color = c
 	world.add_child(m)
 	m.global_position = spot
 	return m
 
 
 func _ready() -> void:
-	_ring_mat = _glow_mat(color, 2.2)
-	_ring = MeshInstance3D.new()
-	var tor := TorusMesh.new()
-	tor.inner_radius = radius - 0.07
-	tor.outer_radius = radius
-	tor.rings = 40
-	tor.ring_segments = 4
-	_ring.mesh = tor
-	_ring.material_override = _ring_mat
-	_ring.position.y = 0.06
-	_ring.scale = Vector3(1, 0.3, 1)
-	add_child(_ring)
-	_fill_mat = _glow_mat(color, 0.8)
-	_fill_mat.albedo_color.a = 0.28
-	_fill = MeshInstance3D.new()
-	var disk := CylinderMesh.new()
-	disk.top_radius = radius
-	disk.bottom_radius = radius
-	disk.height = 0.01
-	disk.radial_segments = 32
-	_fill.mesh = disk
-	_fill.material_override = _fill_mat
-	_fill.position.y = 0.05
-	_fill.scale = Vector3(0.05, 1, 0.05)
-	add_child(_fill)
+	_mark = UltFx.thunder_mark(self, radius)
 	Audio.play("bolt_warn", self)
-
-
-static func _glow_mat(c: Color, energy: float) -> StandardMaterial3D:
-	var m := StandardMaterial3D.new()
-	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	m.albedo_color = Color(c.r, c.g, c.b, 0.9)
-	m.emission_enabled = true
-	m.emission = c
-	m.emission_energy_multiplier = energy
-	m.cull_mode = BaseMaterial3D.CULL_DISABLED
-	return m
 
 
 func _physics_process(delta: float) -> void:
@@ -88,55 +46,20 @@ func _physics_process(delta: float) -> void:
 		if absf(want.y - global_position.y) < 3.0 and (target as Node).call("is_on_floor"):
 			global_position.y = want.y
 	var k := clampf(_t / delay, 0.0, 1.0)
-	_fill.scale = Vector3(k, 1, k)
-	# 다 되어 갈수록 빠르게 깜빡인다
-	_ring_mat.emission_energy_multiplier = 1.6 + 1.4 * absf(sin(_t * lerpf(8.0, 30.0, k)))
-	rotation.y += delta * 2.0
+	# 다 되어 갈수록 빨리 돌고 안쪽이 차오르며 깜빡인다
+	_mark.set_shader_parameter("phase", _t * lerpf(2.0, 9.0, k))
+	_mark.set_shader_parameter("band_w", lerpf(0.05, 0.12, k))
+	_mark.set_shader_parameter("flash", k * (0.35 + 0.65 * absf(sin(_t * lerpf(8.0, 30.0, k)))))
 	if _t >= delay:
 		_strike()
 
 
 func _strike() -> void:
 	_done = true
-	_ring.visible = false
-	_fill.visible = false
-	Audio.play("bolt_strike", self)
-	# 번개 기둥: 하늘에서 내리꽂는 밝은 기둥이 잠깐 남는다
-	var col := MeshInstance3D.new()
-	var cm := CylinderMesh.new()
-	cm.top_radius = 0.22
-	cm.bottom_radius = 0.42
-	cm.height = 24.0
-	cm.radial_segments = 10
-	col.mesh = cm
-	col.material_override = _glow_mat(color.lightened(0.5), 6.0)
-	col.position.y = 12.0
-	add_child(col)
-	var core := MeshInstance3D.new()
-	var cc := CylinderMesh.new()
-	cc.top_radius = 0.06
-	cc.bottom_radius = 0.14
-	cc.height = 24.0
-	core.mesh = cc
-	core.material_override = _glow_mat(Color(1, 1, 1), 9.0)
-	core.position.y = 12.0
-	add_child(core)
-	var light := OmniLight3D.new()
-	light.light_color = color.lightened(0.3)
-	light.light_energy = 6.0
-	light.omni_range = 9.0
-	light.position.y = 1.5
-	add_child(light)
-	for i in 10:
-		var a := TAU * float(i) / 10.0
-		Fx.sparks(get_parent(), global_position + Vector3(cos(a), 0.15, sin(a)) * radius * 0.6,
-				Vector3(cos(a), 0.9, sin(a)), 6, color.lightened(0.4))
+	Audio.play("bolt_strike", get_parent())
+	UltFx.thunder(get_parent(), global_position, radius)
 	_hit_bodies()
-	var tw := create_tween()
-	tw.tween_property(col, "scale", Vector3(0.1, 1, 0.1), 0.28).set_ease(Tween.EASE_IN)
-	tw.parallel().tween_property(core, "scale", Vector3(0.1, 1, 0.1), 0.28).set_ease(Tween.EASE_IN)
-	tw.parallel().tween_property(light, "light_energy", 0.0, 0.35)
-	tw.tween_callback(queue_free)
+	queue_free()
 
 
 func _hit_bodies() -> void:
@@ -170,7 +93,7 @@ func _hit_bodies() -> void:
 		elif body.has_method("take_hit"):
 			result = str(body.take_hit(info, flat, caster if is_instance_valid(caster) else self))
 		if result in ["hit", "guard_broken", "wrong_guard"]:
-			Fx.impact(get_parent(), (body as Node3D).global_position + Vector3(0, 1.2, 0), Vector3.UP, Color(0.75, 0.1, 0.08), 16)
+			UltFx.hit(get_parent(), "bolt", (body as Node3D).global_position + Vector3(0, 1.2, 0), flat, 1.4)
 			Fx.hitstop(get_parent(), 0.09)
 		if is_instance_valid(caster) and caster.has_method("on_bolt_result"):
 			caster.on_bolt_result(result)

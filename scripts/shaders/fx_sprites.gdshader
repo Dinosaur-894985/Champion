@@ -12,6 +12,7 @@ uniform float loop = 0.0;        // 1 이면 끝난 조각이 다시 나온다 (
 uniform float amount = 1.0;      // 전체 진하기
 uniform float ground = -1000.0;  // 바닥 높이: 연기가 바닥과 만나는 곳을 부드럽게 지운다
 uniform vec3 shift = vec3(0.0);  // 따라다니는 자리
+uniform float cutoff = 1.0e6;    // 이 시각 뒤에 나올 조각은 나오지 않는다 (날아가던 것이 벽에 막혔을 때)
 
 const int GLOW = 0;
 const int SMOKE = 1;
@@ -35,7 +36,7 @@ void vertex() {
 	int t_i = code - kind * 16;
 	float t = loop > 0.5 ? mod(age + l.y, l.x) : age - l.y;
 	float k = t / max(l.x, 0.001);
-	bool show = k >= 0.0 && k < 1.0 && (loop < 0.5 || age + 0.001 >= t);
+	bool show = k >= 0.0 && k < 1.0 && l.y <= cutoff && (loop < 0.5 || age + 0.001 >= t);
 	float drag = INSTANCE_CUSTOM.w;
 	float slow = exp(-drag * max(t, 0.0));
 	float go = drag > 0.01 ? (1.0 - slow) / drag : t;
@@ -93,7 +94,7 @@ void fragment() {
 		float f = (1.0 - k * k) * amount;
 		// 밝은 경기장에서도 보이게 조금 덮으면서 빛난다
 		a = m * f * 0.55;
-		col = mix(tint, vec3(1.0, 0.95, 0.85), m * m * 0.45) * m * f * info.z;
+		col = mix(tint, mix(tint * 0.2 + 0.8, vec3(1.0, 0.95, 0.85), fx_warm(tint)), m * m * 0.45) * m * f * info.z;
 	} else if (kind == FIRE || kind == JET) {
 		// 그림을 가장자리부터 갉아 먹으며 식는다: 하얀빛 → 금빛 → 주황 → 검붉게
 		float n = fx_noise(UV * 5.0 + cell * 3.7 + vec2(0.0, k * 3.0));
@@ -117,11 +118,11 @@ void fragment() {
 			a *= smoothstep(-0.05, 0.4, wy - ground);
 		}
 		col = tint * mix(0.42, 1.12, shade);
-		col += vec3(1.0, 0.42, 0.10) * exp(-k * 14.0) * m * 0.9;   // 막 터졌을 때 안쪽이 달아오른다
+		col += vec3(1.0, 0.42, 0.10) * smoothstep(0.1, 0.3, tint.r - tint.b) * exp(-k * 14.0) * m * 0.9;   // 막 터졌을 때 안쪽이 달아오른다
 		col *= a;
 	}
 	if (kind == GLOW || kind == FIRE || kind == JET) {
-		float near = mix(kind == GLOW ? 0.35 : 0.0, 1.0, info.w);
+		float near = mix(kind == GLOW ? 0.22 : 0.0, 1.0, info.w);
 		col *= near;
 		a *= near;
 	}
