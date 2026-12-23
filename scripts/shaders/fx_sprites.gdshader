@@ -117,7 +117,8 @@ void fragment() {
 		if (kind == SMOKE) {
 			a *= smoothstep(-0.05, 0.4, wy - ground);
 		}
-		col = tint * mix(0.42, 1.12, shade);
+		// 웹은 어두운 색이 거의 검게 가라앉아서 조금 밝힌다
+		col = (OUTPUT_IS_SRGB ? pow(tint, vec3(0.72)) : tint) * mix(0.42, 1.12, shade);
 		col += vec3(1.0, 0.42, 0.10) * smoothstep(0.1, 0.3, tint.r - tint.b) * exp(-k * 14.0) * m * 0.9;   // 막 터졌을 때 안쪽이 달아오른다
 		col *= a;
 	}
