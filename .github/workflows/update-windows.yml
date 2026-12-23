@@ -1,0 +1,83 @@
+# 게임 안 업데이트를 진짜 Windows 에서 끝까지 해 본다 (한글·빈칸 폴더, 이름을 바꾼 exe).
+# 업데이트 기능이 망가진 채 나가면 플레이어가 다음 버전을 받을 길이 막히므로, 관련 파일이 바뀔 때 꼭 돌린다.
+name: 업데이트 점검 (Windows)
+
+on:
+  pull_request:
+    paths:
+      - "scripts/update/**"
+      - "tests/update_test.gd"
+      - "tools/write_version.gd"
+      - "export_presets.cfg"
+      - "project.godot"
+      - ".github/workflows/update-windows.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  export:
+    runs-on: ubuntu-latest
+    container:
+      image: barichello/godot-ci:4.7.2
+    steps:
+      - uses: actions/checkout@v4
+      - name: Windows 실행 파일 만들기
+        run: |
+          mkdir -p ~/.local/share/godot/export_templates/ build/windows
+          [ -d ~/.local/share/godot/export_templates/4.7.2.stable ] || mv /root/.local/share/godot/export_templates/4.7.2.stable ~/.local/share/godot/export_templates/
+          (command -v curl >/dev/null && command -v unzip >/dev/null && command -v zip >/dev/null) || (apt-get update -qq && apt-get install -y -qq curl unzip zip >/dev/null)
+          sh tools/get_webrtc.sh
+          godot --headless --import || true
+          sed -i 's/^config\/name=.*/&\nconfig\/version="1000000"/' project.godot
+          godot --headless --export-release "Windows Desktop" build/windows/BoundDuelist.exe
+          echo "새 글" > build/windows/CREDITS.txt
+          (cd build/windows && zip -qr ../../BoundDuelist-Windows.zip .)
+          NOTES="점검 (#1)" godot --headless -s res://tools/write_version.gd -- build=1000000 zip=BoundDuelist-Windows.zip out=version.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: update-test
+          path: |
+            BoundDuelist-Windows.zip
+            version.json
+          retention-days: 1
+
+  windows:
+    needs: export
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: update-test
+          path: srv
+      - name: 업데이트 끝까지 해 보기
+        shell: pwsh
+        run: |
+          $dir = Join-Path $env:RUNNER_TEMP "바운드 듀얼리스트"
+          Expand-Archive srv/BoundDuelist-Windows.zip $dir
+          $exe = Join-Path $dir "내 게임.exe"
+          Move-Item (Join-Path $dir "BoundDuelist.exe") $exe
+          Set-Content (Join-Path $dir "CREDITS.txt") "옛 글"
+          Set-Content (Join-Path $dir "내 파일.txt") "그대로"
+          (Get-Item $exe).LastWriteTime = Get-Date "2020-01-01"
+          Start-Process python -ArgumentList "-m http.server 9150 --bind 127.0.0.1 --directory srv" -NoNewWindow
+          Start-Sleep 3
+          Start-Process $exe -ArgumentList "--headless -- update_test=http://127.0.0.1:9150/"
+          $ok = $false
+          foreach ($i in 1..60) {
+            Start-Sleep 2
+            $p = Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -like "*듀얼리스트*" }
+            Write-Host "--- $($i * 2)s"; $p | ForEach-Object { Write-Host $_.ProcessId $_.CommandLine }
+            if (($p.CommandLine -match " updated") -and -not (Test-Path (Join-Path $dir "BoundDuelist_update"))) { $ok = $true; break }
+          }
+          Get-ChildItem -Recurse $dir | Format-Table FullName, Length, LastWriteTime
+          Get-Process | Where-Object { $_.Path -like "*듀얼리스트*" } | Stop-Process
+          Get-ChildItem "$env:APPDATA/Godot/app_userdata/Bound Duelist/logs" -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "=== $($_.Name)"; Get-Content $_ | Select-Object -Last 15 }
+          if (-not $ok) { throw "새 버전으로 다시 켜지지 않았거나 받은 파일이 남아 있음" }
+          if ((Get-Content (Join-Path $dir "CREDITS.txt")) -ne "새 글") { throw "파일이 안 바뀜" }
+          if ((Get-Item $exe).LastWriteTime.Year -eq 2020) { throw "exe 가 안 바뀜" }
+          if ((Get-Content (Join-Path $dir "내 파일.txt")) -ne "그대로") { throw "플레이어 파일이 바뀜" }
+          if ((Get-ChildItem -Recurse -File $dir).Count -ne 4) { throw "찌꺼기 파일이 남음" }
+          Write-Host "WINDOWS UPDATE => OK"

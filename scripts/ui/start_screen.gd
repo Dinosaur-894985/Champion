@@ -15,6 +15,7 @@ const C_STONE2 := Color(0.74, 0.69, 0.62)
 const C_ROCK := Color(0.52, 0.46, 0.42)
 const C_LEAF := Color(0.36, 0.60, 0.38)
 
+const UPDATE_CARD := preload("res://scripts/ui/update_card.gd")
 const LOGO := "res://assets/ui/logo.png"
 
 ## 캐릭터가 서는 자리 (화면 오른쪽에 오도록 카메라를 왼쪽으로 비켜 둔다)
@@ -45,6 +46,7 @@ var _motes: Control
 
 
 func _ready() -> void:
+	add_to_group("start_screen")   # 업데이트는 처음 화면에서만 게임을 다시 켠다 (GameUpdater)
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_STOP
@@ -182,6 +184,22 @@ func _ready() -> void:
 	slot_row.alignment = BoxContainer.ALIGNMENT_CENTER
 	slot_row.add_theme_constant_override("separation", 10)
 	right.add_child(slot_row)
+
+	# 왼쪽 아래: 버전 번호 (친구와 같은 버전인지 볼 때), 위쪽 가운데: 새 버전 알림 (Windows 앱만)
+	var ver := _label(GameUpdater.node.version_text(), 14, C_NAVY)
+	ver.add_theme_constant_override("outline_size", 0)
+	ver.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+	ver.offset_left = 24
+	ver.offset_top = -36
+	ver.offset_bottom = -14
+	ver.modulate.a = 0.7
+	add_child(ver)
+	var card := UPDATE_CARD.new()
+	card.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	card.offset_left = 620
+	card.offset_right = 1100
+	card.offset_top = 32
+	add_child(card)
 
 
 ## 오른쪽 위 닉네임 버튼 글자
