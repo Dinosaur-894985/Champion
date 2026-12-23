@@ -105,6 +105,13 @@ jobs:
           godot --headless --fixed-fps 60 -s res://tests/temple_motion_test.gd -- map=p 2>&1 | grep -vE 'Parameter "m" is null|mesh_get_surface_count' | tee balloonmotion.log
           grep -q "TEMPLE_MOTION => OK" balloonmotion.log
 
+      - name: 자동 점검 (AI 가 맵 장치를 타는지 - 맵 A~F)
+        run: |
+          for M in a b c d e f; do
+            godot --headless --fixed-fps 60 -s res://tests/ride_test.gd -- map=$M 2>&1 | grep -vE 'Parameter "m" is null|mesh_get_surface_count' | tee ride_$M.log
+            grep -q "RIDES => OK" ride_$M.log
+          done
+
       - name: 자동 점검 (달리기, 슬라이딩, 연속기 갈래, 상황별 공격, 상자, 기둥)
         run: |
           godot --headless --fixed-fps 60 -s res://tests/free_move_test.gd 2>&1 | grep -vE 'Parameter "m" is null|mesh_get_surface_count' | tee free.log

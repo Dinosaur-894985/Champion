@@ -190,6 +190,7 @@ func _ready() -> void:
 	ammo = ammo_max
 	skills = SkillKit.new(self, build)
 	vkit = VerticalKit.new(self)
+	rides = RideBrain.new(self)
 	# 기술 능력치가 높을수록 상대 공격 방향을 잘 읽는다
 	read_skill = clampf(0.45 + 0.05 * (float(build.stats.tec) - 5.0), 0.25, 0.8)
 	_apply_difficulty()
@@ -506,7 +507,12 @@ func _think() -> void:
 		return
 	if _think_swap() or _think_wall():
 		return
+	if rides.busy() and rides.think():
+		return
 	if _think_vertical():
+		return
+	if rides.consider():
+		sm.go("approach")
 		return
 	if not _direct:
 		# 상대가 다른 층(지붕, 기둥 위)에 있으면: 갈고리가 있으면 줄을 걸어 날아가고, 아니면 길을 찾아 올라간다
@@ -939,6 +945,9 @@ func _neutral_update(delta: float) -> void:
 		return
 	if is_instance_valid(_wall_goal) and not _wall_goal.broken:
 		_move = _to_wall()
+		return
+	if rides.busy():
+		_move = rides.step(delta)
 		return
 	if _needs_nav():
 		_move = _wall_steer(_nav_move(delta))
@@ -1413,6 +1422,7 @@ func _dash_update(_delta: float) -> void:
 
 func _stagger_enter(d: Dictionary) -> void:
 	_stagger_time = d.time
+	rides.stop()
 	rig.low = 0.0
 	_combo_left = 0
 	_grab_wait = 0.0
@@ -1983,6 +1993,7 @@ func _apply_damage(damage: int, dir: Vector3, big: bool, sound := "") -> void:
 
 
 func _die(dir: Vector3) -> void:
+	rides.stop()
 	Audio.loop_stop("zip_ai_%d" % get_instance_id())
 	skills.reset_toggles()
 	dead = true
@@ -2834,6 +2845,7 @@ func _use_rewind() -> void:
 # 공통 규칙은 scripts/combat/vertical_kit.gd. 플레이어와 같은 규칙을 쓴다.
 
 var vkit: VerticalKit
+var rides: RideBrain                 # 맵 장치 타기 (scripts/combat/ride_brain.gd)
 var _seek: ArenaPickup = null       # 노리는 아이템
 var _plunge_landed := false
 var _plunge_from := 0.0
@@ -2936,6 +2948,8 @@ func _seeking() -> bool:
 
 ## 길찾기 목표: 무너질 곳이면 안전한 곳, 아이템을 노리면 아이템, 아니면 상대
 func _nav_goal() -> Vector3:
+	if rides.walking():
+		return rides.goal()
 	if arena and arena.is_doomed(global_position):
 		return arena.safe_spawn(self)
 	if _seeking():
@@ -3263,6 +3277,8 @@ func _nav_special(wp: Dictionary, dir: Vector3, hd: float) -> Variant:
 
 func _vertical_tick(delta: float) -> void:
 	_hang_cd = maxf(_hang_cd - delta, 0.0)
+	rides.cooldown(delta)
+	rides.air_tick(delta)
 	if _zip_want >= 0:
 		_zip_want_t += delta
 		if not is_on_floor() and state != "zip" and arena:
@@ -3274,7 +3290,7 @@ func _vertical_tick(delta: float) -> void:
 		elif _zip_want_t > 0.4 and is_on_floor():
 			_zip_want = -1
 			_repath_t = 0.0
-	if active and not dead and arena:
+	if active and not dead and arena and not rides.busy():
 		_try_hang()
 	var f := vkit.tick(delta, is_on_floor())
 	if f == -1:
@@ -3283,6 +3299,9 @@ func _vertical_tick(delta: float) -> void:
 
 func _fall_into_void() -> void:
 	stats["void"] = stats.get("void", 0) + 1
+	if rides.busy():
+		stats["ride_void"] = stats.get("ride_void", 0) + 1
+		rides.stop()
 	if state == "zip":
 		_zip_leave(Vector3.ZERO)
 	global_position = arena.safe_spawn(self) if arena else Vector3(0, 0.1, 0)
