@@ -26,12 +26,16 @@ const KIT := {
 	"train": {"foot": ["crate", "urn", "bench"], "post": "brazier", "flags": ["coral", "gold", "teal"]},
 	"city": {"foot": ["cargo", "barrel", "bollard", "cargo", "bollard"], "post": "lightpole", "flags": []},
 	"garden": {"foot": ["stone_lantern", "pot", "bamboo", "pot"], "post": "paper_lantern", "flags": ["coral", "paper", "gold"]},
+	"rail": {"foot": [], "post": "", "flags": []},    # 열차·시계탑은 자기 조각(RailLayout, ClockLayout)이 직접 꾸민다
+	"clock": {"foot": [], "post": "", "flags": []},
 	"snow": {"foot": ["stone_lantern", "crate", "ice", "pot"], "post": "paper_lantern", "flags": ["coral", "gold", "teal", "paper"]},
 }
 
 
 static func dress(arena: Arena) -> void:
 	var kit: Dictionary = KIT.get(arena.theme, KIT.sky)
+	if (kit.foot as Array).is_empty():
+		return
 	var M: Dictionary = arena._mats
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash(arena.theme + "/" + arena.layout)

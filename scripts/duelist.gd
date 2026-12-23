@@ -419,7 +419,22 @@ func _apply_difficulty() -> void:
 		combo_chance *= _style("hard_combo")
 
 
+## 머리 위로 지나가는 것(낮은 신호판, 터널 천장)을 피해 잠깐 몸을 낮춘다 (RailMotion 이 부른다)
+var _duck_t := 0.0
+
+
+func duck(time: float) -> void:
+	_duck_t = maxf(_duck_t, time)
+
+
+func ducking() -> bool:
+	return _duck_t > 0.0
+
+
 func _process(delta: float) -> void:
+	if _duck_t > 0.0:
+		_duck_t -= delta
+		rig.low = 1.0 if _duck_t > 0.0 else 0.0
 	rig.airborne = not is_on_floor() and state not in ["climb", "grapple", "hang", "zip", "wallrun"]
 	rig.vy = velocity.y
 	rig.animate(delta * skills.time_mult(), global_transform.basis.inverse() * Vector3(velocity.x, 0, velocity.z))
@@ -1433,6 +1448,8 @@ func _check_direct() -> bool:
 		return false
 	if arena.area_of(global_position) != arena.area_of(target.global_position):
 		return false
+	if not arena.walk_clear(global_position, target.global_position):
+		return false   # 사이에 바닥이 끊겨 있다 (열차 칸 사이): 이음 통로로 돌아간다
 	_ray.from = global_position + Vector3.UP * 0.6
 	_ray.to = target.global_position + Vector3.UP * 0.6
 	var skip: Array[RID] = [get_rid(), target.get_rid()]
@@ -1450,6 +1467,8 @@ func _nav_move(delta: float) -> Vector3:
 	if _flying:
 		_repath_t = maxf(_repath_t, 0.3)   # 바람 발판으로 날아가는 중에도
 		_stuck_t = 0.0
+	if _path_i < _path.size() and _path[_path_i].kind == "hop" and not is_on_floor():
+		_repath_t = maxf(_repath_t, 0.2)   # 틈을 건너뛰는 중에도
 	if _repath_t <= 0.0 or _path_i >= _path.size():
 		_repath_t = 0.6
 		_path = arena.find_path(global_position, _nav_goal(), traits.get("wall_climb", false))
@@ -1491,6 +1510,11 @@ func _nav_move(delta: float) -> Vector3:
 			if dy > 0.4 and hd < 2.2 and is_on_floor():
 				velocity.y = 6.3
 				_dj_pending = skills.has("double_jump") and dy > 1.4
+		"hop":
+			# 틈 건너뛰기 (열차 지붕 ↔ 옆 화물차): 가장자리에서 뛰어 건너편까지 곧장 간다
+			if hd > 1.4 and is_on_floor():
+				velocity.y = 6.3
+			return dir * maxf(_speed(), 5.0)
 	return dir * _speed() * (1.15 if not _direct else 1.0)
 
 

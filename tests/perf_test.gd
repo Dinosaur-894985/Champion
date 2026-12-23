@@ -20,6 +20,8 @@ const SCENES := [
 	["b 1v3", "duel", "b", 3],
 	["c 1v3", "duel", "c", 3],
 	["d 1v3", "duel", "d", 3],
+	["e 1v3", "duel", "e", 3],
+	["f 1v3", "duel", "f", 3],
 	["practice", "practice", "", 0],
 ]
 

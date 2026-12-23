@@ -564,6 +564,12 @@ static func bush(p: Node3D, base: Vector3, size: Vector3, M: Dictionary, seed_v:
 static func obelisk(v: Node3D, s: Vector3, M: Dictionary) -> void:
 	var h := s.y
 	match str(M.get("deco", "a")):
+		"e":
+			RailLayout.mast(v, s, M)   # 신호 기둥 (사다리가 손잡이를 대신한다)
+			return
+		"f":
+			ClockLayout.longcase(v, s, M)   # 큰 괘종시계 (조각 장식이 손잡이를 대신한다)
+			return
 		"b":
 			if HarborKit.ok(M):
 				HarborKit.beacon(v, s, M)   # 작은 등대

@@ -56,7 +56,7 @@ func _run() -> void:
 
 func _check_mix(ar: Arena, tag: String, kinds: Dictionary) -> void:
 	var n := ar.mix_ids.size()
-	if n < 4 or n % 2 != 0:
+	if n < 2 * int(Arena.LAYOUTS[ar.layout].get("mix_min", 2)) or n % 2 != 0:   # 칸이 좁은 열차 맵은 한 쌍부터
 		_fail.append("%s: %d mix blocks" % [tag, n])
 	for b in ar._lay.blocks:
 		if not b.get("mix", false):
