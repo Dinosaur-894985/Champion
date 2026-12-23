@@ -101,6 +101,8 @@ main 에 합쳐질 때마다 웹 버전이 자동으로 올라갑니다: https:/
 - `scripts/main.gd` 연습장 (하늘, 바닥, 울타리, 나무, 허수아비 배치)
 - `scripts/player.gd` 플레이어 (아래 몸: 이동/시점, 위 몸: 행동 상태)
 - `scripts/duelist.gd` AI 결투사 (판단: 공격 고르기, 막기, 피하기, 반격)
+- `scripts/combat/ride_brain.gd` AI 가 맵 장치(떠다니는 돌판, 기중기, 그네, 등불, 톱니 승강기 등)를 고르고 타는 판단
+- `scripts/arena/ride_map.gd` 장치마다 언제 어디서 타고 내릴 수 있는지 적은 시간표
 - `scripts/combat/move_set.gd` **동작 표**: 모든 공격의 시간, 피해, 경직, 칼 자세. 새 기술/무기는 여기에 추가
 - `scripts/combat/weapon_kit.gd` 방패와 한손검·대낫·쌍부채의 고유 동작(방패 돌진, 낚아채기, 돌풍)과 필살기 효과
 - `scripts/combat/weapons.gd` **무기 표**: 무기마다 동작을 어떻게 바꾸는지, 필살기, AI 버릇, 무기 모양
