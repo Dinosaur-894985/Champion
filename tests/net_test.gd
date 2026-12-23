@@ -42,6 +42,9 @@ var _seen_slow := false   # 방장: 손님이 쓴 시간 감속에 내 캐릭터
 var _rw_used := false
 var _map := "b"
 var _weapon := ""          # weapon=무기: 새 무기의 고유 동작을 온라인에서 본다
+var _rules := []           # rules=vampire: 변칙 규칙을 켠 방. 방장이 때린 만큼 되찾는지 본다
+var _drained := 0
+var _round_rules := []
 var _step := 0
 var _hold_t := 0
 var _seen_moves := {}     # 상대 몸이 내 화면에서 한 동작
@@ -68,6 +71,8 @@ func _initialize() -> void:
 			_map = a.substr(4)
 		elif a.begins_with("weapon="):
 			_weapon = a.substr(7)
+		elif a.begins_with("rules="):
+			_rules = Array(a.substr(6).split(",", false))
 	seed(7 if _role == "host" else 11)
 	Game.record_results = false
 	Game.rounds_override = 2    # 2선승: 라운드가 넘어가는지까지 본다
@@ -104,12 +109,12 @@ func _initialize() -> void:
 				if t == "친구를 기다리는 중":
 					var f := FileAccess.open(_codefile, FileAccess.WRITE)
 					f.store_string(net.room_code))
-			net.host_room(b, {"map": _map, "wins": 2})
+			net.host_room(b, {"map": _map, "wins": 2, "rules": _rules, "rseed": 7})
 		else:
 			net.status_changed.connect(func(t: String): print("NET guest status: %s" % t))
 		_my_build = b
 	elif _role == "host":
-		err = net.host_enet(b, {"map": _map, "wins": 2}, _port)
+		err = net.host_enet(b, {"map": _map, "wins": 2, "rules": _rules, "rseed": 7}, _port)
 	else:
 		err = net.join_enet(b, "127.0.0.1", _port)
 	if err != OK:
@@ -167,6 +172,13 @@ func _on_new_round() -> void:
 	_blocks_left = 4
 	_puppet_start = Vector3.INF
 	_game.player.attack_received.connect(func(r: String): _results[r] = _results.get(r, 0) + 1)
+	_round_rules = PartyRules.active
+	if _role == "host" and "vampire" in _rules:
+		_game.player.hp = 60   # 되찾을 자리를 비워 둔다
+		var seen := [60]
+		_game.player.hp_changed.connect(func(v: int, _m: int):
+			_drained += maxi(v - seen[0], 0)
+			seen[0] = v)
 	print("NET %s round %d loaded (host=%s)" % [_role, Game.match_round, Net.is_host()])
 
 
@@ -325,6 +337,10 @@ func _finish() -> void:
 		_fail.append("too few hits judged here: %s" % [_results])
 	if got_guard < 1:
 		_fail.append("no guarded attacks judged here: %s" % [_results])
+	if PartyRules.clean(_rules) != _round_rules:
+		_fail.append("party rules here %s" % [_round_rules])
+	if _role == "host" and "vampire" in _rules and _drained <= 0:
+		_fail.append("vampire: nothing drained")
 	if _role == "guest" and not _seen_mark:
 		_fail.append("mark from host not received (used=%s)" % _skill_used)
 	if _role == "host" and not _seen_slow:

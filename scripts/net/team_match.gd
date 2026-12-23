@@ -271,6 +271,11 @@ func send_wall_hit(owner_body: Fighter, dmg: int) -> void:
 	_out({"t": "wh", "f": player.seat, "to": owner_body.seat, "d": dmg})
 
 
+## 흡혈(변칙 규칙): 이 컴퓨터의 몸 victim 이 맞은 만큼, 때린 by 가 자기 컴퓨터에서 체력을 되찾는다
+func send_drain(victim: Fighter, by: NetDuelist, dmg: int) -> void:
+	_out({"t": "drain", "f": victim.seat, "to": by.seat, "d": dmg})
+
+
 ## by 가 aim 과 자리를 바꾸자고 했다. aim 이 이 컴퓨터의 몸이면 정해서 답한다 (NetMatch._on_swap 과 같은 규칙)
 func _on_swap(m: Dictionary, by: NetDuelist, aim: Fighter) -> void:
 	var to := NetMatch.vec(m.get("p"))
@@ -390,6 +395,10 @@ func _on_msg(m: Dictionary) -> void:
 					_on_swap(m, by, aim)
 		"swr":
 			_on_swap_answer(m, by)
+		"drain":
+			var biter := body_at(m.get("to"))
+			if biter != null and acts(biter) and not biter.is_ally(by) and not game.round_over:
+				biter.drain(clampi(int(m.get("d", 0)), 0, 999))
 		"wh":
 			var own := body_at(m.get("to"))
 			if own != null and acts(own) and is_instance_valid(own.skill_wall):

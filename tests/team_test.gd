@@ -46,6 +46,8 @@ var _shot_names := {}
 var _early := false
 var _mode := "duel"             # zone: 점령전 (지킬 시간을 8초로 줄여서)
 var _ups := 0                   # 점령전: 다시 나온 몸 수
+var _rules := []                # 변칙 규칙 (rules=vampire,fling,...)
+var _drained := 0               # 흡혈로 되찾은 체력
 var _fall := false              # 첫 라운드에 일찍 쓰러진다 (우리 편 구경 화면을 보려고)
 
 
@@ -70,6 +72,7 @@ func _initialize() -> void:
 				_swap_leave = kv[1] == "2"
 			"shots": _shots = kv[1]
 			"mode": _mode = kv[1]
+			"rules": _rules = Array(kv[1].split(",", false))
 			"fall": _fall = kv[1] == "1"
 	seed(100 + _n)
 	if _mode == "zone":
@@ -207,7 +210,7 @@ func _lobby(now: int) -> bool:
 	_wait_ms = 0
 	if _phase == 1:
 		t.message.connect(_count_traffic)
-		t.start_match({"map": "b", "wins": 2, "mix": 7, "diff": "easy", "mode": _mode})
+		t.start_match({"map": "b", "wins": 2, "mix": 7, "diff": "easy", "mode": _mode, "rules": _rules, "rseed": 77})
 	else:
 		if _game.hud.menu_kind() != "team_lobby":
 			_fail.append("menu after match is %s" % _game.hud.menu_kind())
@@ -229,6 +232,8 @@ func _match(now: int) -> bool:
 	var tm := _game.team_match
 	if tm.started and _round_ms == 0:
 		_round_ms = now
+		if not _rules.is_empty() and _phase == 1:
+			_check_rules(tm)
 		if _swap_leave and Game.match_round == 2 and _phase == 1:
 			# 나간 자리는 벌써 AI 다. 한 화면에서만 쓰러져 있으면 서로 때릴 수 없어 라운드가 끝나지 않는다
 			for b in tm.bodies:
@@ -303,6 +308,20 @@ func _next_phase() -> void:
 	while is_instance_valid(g) and current_scene == g:
 		await process_frame
 	_phase += 1
+
+
+## 변칙 규칙: 모두 같은 규칙과 같은 무기를 쓰나 (결과 줄에 적어 스크립트가 견준다)
+func _check_rules(tm: TeamMatch) -> void:
+	var arms := []
+	for b in tm.bodies:
+		arms.append(b.weapon)
+	_rounds.append("[%s|%s]" % [",".join(PackedStringArray(PartyRules.active)), ",".join(PackedStringArray(arms))])
+	var me := _game.player
+	var seen := [me.hp]
+	me.hp_changed.connect(func(v: int, _m: int):
+		if v > seen[0]:
+			_drained += v - seen[0]
+		seen[0] = v)
 
 
 ## 점령전: 자리 규칙이 켜졌고, 쓰러진 몸은 체력이 찬 채 자기 진영에서 다시 나온다
