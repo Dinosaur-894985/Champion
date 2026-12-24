@@ -3,7 +3,8 @@ extends SceneTree
 ## 실행: godot --headless --fixed-fps 60 -s res://tests/boss_test.gd [-- only=map,attacks,...]
 
 const GAME := preload("res://scenes/main.tscn")
-const PARTS := ["map", "attacks", "props", "ride", "phases", "weapons", "shots", "end"]
+const HUD_SCRIPT := preload("res://scripts/hud.gd")
+const PARTS := ["intro", "map", "attacks", "props", "ride", "phases", "weapons", "shots", "end"]
 
 var _game: Game
 var p: Player
@@ -47,6 +48,7 @@ func _open(weapon := "sword") -> void:
 	Game.test_player_build.skills = ["wall", "double_jump"]
 	Game.next_mode = "boss"
 	Game.difficulty = "normal"
+	HUD_SCRIPT.loading_carry = true   # 진짜로 할 때처럼 불러오는 화면을 켠 채 시작한다
 	_game = GAME.instantiate()
 	root.add_child(_game)
 	await process_frame
@@ -105,6 +107,8 @@ func _try(kind: String, at: Vector3, dodge := Callable(), phase := 1, sec := 5.0
 
 
 func _run() -> void:
+	if _want("intro"):
+		await _intro()
 	await _open()
 	_check("보스전이 열린다", _game.mode == "boss" and _game.arena.layout == "boss" and b.active)
 	if _want("map"):
@@ -125,6 +129,33 @@ func _run() -> void:
 		await _end()
 	print("BOSS => OK" if _bad == 0 else "BOSS => FAIL %d" % _bad)
 	quit(0 if _bad == 0 else 1)
+
+
+## 등장 장면이 끝나면 숨어 있던 처음 화면·불러오는 화면이 다시 켜지지 않고, Esc 메뉴 버튼이 마우스로 눌린다
+func _intro() -> void:
+	print("[등장]")
+	BossFight.seen_intro = false
+	await _open()
+	var hud = _game.hud
+	_check("숨은 화면이 켜지지 않는다", not hud._start.visible and not hud.is_loading() and not hud._away_hint.visible)
+	_check("경기 화면은 돌아온다", hud._fight.visible and hud._crosshair.visible)
+	hud.show_menu("pause")
+	for i in 60:
+		await process_frame
+	var button: Button = hud._menu_buttons.get_child(0)
+	var got := [""]
+	hud.menu_choice.connect(func(c: String): got[0] = c)
+	var at: Vector2 = button.get_global_transform_with_canvas() * (button.size * 0.5)
+	for down in [true, false]:
+		var e := InputEventMouseButton.new()
+		e.button_index = MOUSE_BUTTON_LEFT
+		e.pressed = down
+		e.position = at
+		e.global_position = at
+		root.push_input(e, true)
+		await process_frame
+	_check("Esc 메뉴 버튼이 눌린다", got[0] != "", "%s -> %s" % [button.text, got[0]])
+	paused = false
 
 
 func _map() -> void:
