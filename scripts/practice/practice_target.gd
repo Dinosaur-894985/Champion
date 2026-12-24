@@ -38,6 +38,8 @@ var _caption_label: Label3D
 func _ready() -> void:
 	collision_layer = 2
 	collision_mask = 0
+	if kind != "button":
+		add_to_group("practice_targets")
 	_home = position
 	_t = randf() * period
 	_build()
@@ -117,6 +119,11 @@ func _build() -> void:
 	# 조각을 재질별로 합친다 (연습장엔 표적이 마흔 개쯤 있다). 표적 판(_face)은 통째로 뒤집히고 번쩍이니 그 안에서만 합친다
 	LowPoly.merge_children(self, false, [], true)
 	LowPoly.merge_children(_face, true, [], true)
+
+
+## 과녁 가운데
+func center() -> Vector3:
+	return _col.global_position
 
 
 func set_caption(t: String) -> void:

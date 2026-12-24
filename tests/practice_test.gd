@@ -12,6 +12,10 @@ extends SceneTree
 
 const GAME := preload("res://scenes/main.tscn")
 
+var _back_targets: Array = []      # 돌아오는 방패 점검용 표적 [길옆, 먼 것]
+var _back_shield: Projectile
+var _back_hit := false
+var _back_early := false
 var _fail := []
 var _game: Game
 var _f := 0
@@ -144,6 +148,28 @@ func _practice_part() -> void:
 		_check("단단한 허수아비 체력 1000", tough != null and tough.hp == 925, str(tough.hp if tough else -1))
 		_check("피해 측정", pg.hits == 3 and pg.best_hit == 45 and pg.combo_sum == 87, "hits=%d best=%d sum=%d" % [pg.hits, pg.best_hit, pg.combo_sum])
 		_check("오른쪽 위 기록", g.hud._stats.text.contains("87"), g.hud._stats.text.replace("\n", " / "))
+	if _f == 25 and pg:
+		# 던진 방패가 돌아오는 길: 갈 때 비껴간 표적을 스치면 맞고, 멀리 있는 표적은 안 맞는다
+		var me: Player = g.player
+		var fwd := -me.global_transform.basis.z
+		var side := me.global_transform.basis.x
+		for off in [0.8, -2.5]:
+			var pt := PracticeTarget.new()
+			g.add_child(pt)
+			pt.global_position = me.global_position + fwd * 5.0 + side * off
+			pt.rotation.y = me.rotation.y
+			_back_targets.append(pt)
+		_back_shield = Projectile.launch(g, me.global_position + Vector3.UP * 1.5 + fwd * 0.5, fwd, 25.0,
+				{"move": "charge", "damage": 20, "react": "flinch", "guard": "normal", "dir": "mid", "shot": "shield"}, me)
+	if _f > 25 and is_instance_valid(_back_shield) and _back_shield._returning and _back_targets[0].down and not _back_hit:
+		_back_hit = true
+	if _f > 25 and is_instance_valid(_back_shield) and not _back_shield._returning and _back_targets[0].down:
+		_back_early = true
+	if _f == 140 and pg:
+		_check("돌아오는 방패가 표적에 맞음", _back_hit and not _back_early and not _back_targets[1].down,
+				"hit=%s early=%s far=%s" % [_back_hit, _back_early, _back_targets[1].down])
+		for pt in _back_targets:
+			pt.queue_free()
 	if _f > 20 and _f < 620 and pg:
 		for d in pg.sparrers:
 			if not is_instance_valid(d):
