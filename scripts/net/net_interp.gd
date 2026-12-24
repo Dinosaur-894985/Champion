@@ -59,11 +59,16 @@ func push(sent: float, now: float, pos: Vector3, vel: Vector3, yaw: float) -> vo
 		_buf.pop_front()
 
 
+## 지금 그릴 때 (상대 시계)
+func clock(now: float) -> float:
+	return now - _base - delay_ms
+
+
 ## 지금 그릴 자리. {pos, vel, yaw}
 func sample(now: float) -> Dictionary:
 	if _buf.is_empty():
 		return {}
-	var t := now - _base - delay_ms   # 상대 시계로 몇 시의 모습을 그리나
+	var t := clock(now)   # 상대 시계로 몇 시의 모습을 그리나
 	var first: Dictionary = _buf[0]
 	if t <= float(first.t):
 		return {"pos": first.pos, "vel": first.vel, "yaw": first.yaw}

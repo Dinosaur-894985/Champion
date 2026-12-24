@@ -1,11 +1,13 @@
 extends SceneTree
 ## 보스전 난이도 재기: 바닥 표시를 보고 피하고 약점을 때리는 봇이 한 판을 끝까지 한다 (CI 에는 없음)
 ## 실행: godot --headless --fixed-fps 60 -s res://tests/boss_sim.gd -- diff=normal seed=1 weapon=sword skill=0.75
+## people=2~4: 함께 하는 보스전 흉내. 나머지 사람은 거상 둘레를 도는 허수아비이고, 봇이 준 만큼 똑같이 때린다 (사람 수 난이도 Colossus.PARTY)
+##   down=1 이면 쓰러져도 8초 뒤 반쯤 찬 체력으로 일어나고, 몇 번 쓰러졌는지 센다 (people 이 2 이상이면 늘)
 ## skill = 피할 공격을 제때 피하는 비율. 결과 한 줄: 이겼나, 걸린 시간, 단계, 남은 체력, 봉인·휘청임 횟수, 맞은 공격
 
 const GAME := preload("res://scenes/main.tscn")
 
-var _o := {"diff": "normal", "seed": "1", "weapon": "sword", "skill": "0.75", "limit": "600"}
+var _o := {"diff": "normal", "seed": "1", "weapon": "sword", "skill": "0.75", "limit": "600", "people": "1", "down": "0"}
 var _game: Game
 var p: Player
 var b: Colossus
@@ -36,6 +38,35 @@ func _initialize() -> void:
 	root.add_child(_game)
 
 
+class Friend extends BossGhost:
+	var net_puppet := true
+
+
+var _others := []
+var _downs := 0
+var _dead_t := 0.0
+
+
+func _add_people(n: int) -> void:
+	if n <= 1 and _o.down != "1":
+		return
+	for c in p.died.get_connections():
+		if (c.callable as Callable).get_object() == _game.boss_fight:
+			p.died.disconnect(c.callable)
+	p.died.connect(func(): _downs += 1)
+	b.set_party(n)
+	for i in n - 1:
+		var f := Friend.new()
+		_game.add_child(f)
+		_others.append(f)
+	_game.arena.set_fighters([p] + _others)
+	b.dealt.connect(func(amount: int):
+		var s := b.best_seal(p.camera.global_position, -p.camera.global_basis.z)
+		for i in n - 1:
+			if not b.dead:
+				b.net_hit(s.id if s else "", amount, false))
+
+
 func _hold(a: String, on: bool) -> void:
 	if on:
 		Input.action_press(a)
@@ -53,12 +84,25 @@ func _physics_process(delta: float) -> bool:
 		p = _game.player
 		b = _game.boss_fight.boss
 		b._rng.seed = int(_o.seed)
+		_add_people(int(_o.people))
 		p.hp_changed.connect(func(v: int, _m: int):
 			var k: String = b.attack if b.attack != "" else b.state
 			if v < int(_marks.get("hp", p.max_hp)):
 				_hits[k] = int(_hits.get(k, 0)) + int(_marks.get("hp", p.max_hp)) - v
 			_marks["hp"] = v)
 	_marks[b.phase] += delta
+	for i in _others.size():
+		var a := _game.boss_fight.time * 0.5 + TAU * (i + 1) / (_others.size() + 1)
+		_others[i].global_position = b.global_position + Vector3(sin(a), 0, cos(a)) * 5.0
+	if p.dead:
+		_dead_t += delta
+		if _dead_t > 8.0:
+			_dead_t = 0.0
+			p.revive(p.global_position, p.rotation.y)
+			p.hp = p.max_hp / 2
+			_marks["hp"] = p.hp
+			p.controls_enabled = true
+		return false
 	if _game.boss_fight.time > float(_o.limit):
 		_report()
 		return true
@@ -157,7 +201,7 @@ func _jump() -> void:
 
 
 func _report() -> void:
-	print("RESULT diff=%s weapon=%s skill=%s seed=%s  %s  %.0f초  %d단계  내 체력 %d  거상 %d/%d  봉인 %d 휘청 %d 탑 %d  단계별 %s  맞은 것 %s" % [_o.diff, _o.weapon, _o.skill, _o.seed,
+	print("RESULT people=%s downs=%d  diff=%s weapon=%s skill=%s seed=%s  %s  %.0f초  %d단계  내 체력 %d  거상 %d/%d  봉인 %d 휘청 %d 탑 %d  단계별 %s  맞은 것 %s" % [_o.people, _downs, _o.diff, _o.weapon, _o.skill, _o.seed,
 			"승" if b.dead else ("패" if p.dead else "시간"), _game.boss_fight.time, b.phase, p.hp, b.hp, b.max_hp, b.stats.seals, b.stats.topples, b.stats.lured,
 			[roundi(_marks[1]), roundi(_marks[2]), roundi(_marks[3])], _hits])
 	quit(0)

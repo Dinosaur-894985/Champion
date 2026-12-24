@@ -74,6 +74,11 @@ func _draw() -> void:
 		_slab(Rect2(x, py, w * full, 6), Color(pc, a))
 	if goal != "":
 		_text(goal, Vector2(mid, py + 30), 17, Color(1, 1, 1, 0.85 * a), _font)
+	if boss.net and boss.active and boss.target is Fighter:
+		var me: bool = boss.target is Player
+		var who := "나" if me else str(boss.target.get_meta("title", "친구"))
+		var tc := Color(1.0, 0.45, 0.35, (0.7 + 0.3 * sin(_t * 9.0)) * a) if me else Color(1, 1, 1, 0.7 * a)
+		_text("노리는 사람: " + who, Vector2(x + w - 70, TOP - 14), 17, tc, _font)
 	if _say_t > 0.0:
 		_text(_say, Vector2(mid, py + 68), 28, Color(_say_c, minf(_say_t / 0.3, 1.0) * a), _big)
 	if boss.active:

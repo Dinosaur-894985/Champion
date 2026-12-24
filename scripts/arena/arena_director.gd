@@ -104,6 +104,10 @@ func _spawn_pickup() -> void:
 	var spot: Dictionary = free[_rng.randi() % free.size()]
 	var kind: String = PICKUP_ORDER[_order_i % PICKUP_ORDER.size()]
 	_order_i += 1
+	put_pickup(kind, spot)
+
+
+func put_pickup(kind: String, spot: Dictionary) -> void:
 	var p := ArenaPickup.new()
 	p.setup(kind, spot)
 	arena.add_child(p)

@@ -12,6 +12,7 @@ extends Node
 
 signal message(m: Dictionary)
 signal snapshot(s: Array)          # ["q", 자리, ...위치·상태]
+signal boss_state(s: Array)        # ["b", 방장 시각, ...거상의 모습] (함께 하는 보스전, 손님만 받는다)
 signal seat_left(seat: int)        # 경기 도중 이 자리 사람이 나갔다
 signal ready_changed               # 누가 이번 라운드를 다 불러왔다 (방장)
 
@@ -168,7 +169,8 @@ func start_match(match_settings: Dictionary) -> void:
 	if not is_host() or in_match:
 		return
 	net.settings = match_settings.duplicate()
-	_seat_ai()
+	if not coop():
+		_seat_ai()
 	in_match = true
 	if net.room:
 		net.room.set_paused(true)
@@ -214,6 +216,11 @@ func _leave_match() -> void:
 	var g := get_tree().current_scene
 	if g is Game:
 		(g as Game).restart("")
+
+
+## 함께 하는 보스전: 모두 한편이고 AI 가 앉지 않는다
+func coop() -> bool:
+	return str(net.settings.get("mode", "")) == "boss"
 
 
 func _seat_ai() -> void:
@@ -265,7 +272,7 @@ func peer_out(id: int) -> void:
 		# 라운드가 바뀌는 참이면 손님이 먼저 새 라운드에 가 있을 수 있다: 어느 라운드에서 나간 것인지 함께 알린다
 		gone[s] = round_key
 		send_all({"t": "left", "f": s, "k": round_key})
-		seats[s] = _entry(HOST, "", e.build, true)
+		seats[s] = {} if coop() else _entry(HOST, "", e.build, true)
 		_send_roster("roster")
 		seat_left.emit(s)
 		ready_changed.emit()
@@ -364,6 +371,9 @@ func _route(m: Dictionary, from: int) -> void:
 
 func receive(id: int, v) -> void:
 	if v is Array:
+		if in_match and not is_host() and v.size() > 2 and v[0] is String and v[0] == "b":
+			boss_state.emit(v)
+			return
 		if in_match and v.size() >= 16 and v[0] is String and v[0] == "q" and v[1] is int:
 			var s: int = v[1]
 			if s < 0 or s >= SEATS or owns(s):
@@ -409,7 +419,7 @@ func _host_receive(id: int, m: Dictionary) -> void:
 		"ready":
 			_ready_at[id] = str(m.get("k", ""))
 			ready_changed.emit()
-		"start", "roster", "lobby", "left", "note", "no", "go", "round", "zone":
+		"start", "roster", "lobby", "left", "note", "no", "go", "round", "zone", "bev":
 			pass   # 방장만 보낼 수 있는 것들
 		_:
 			var f = m.get("f")

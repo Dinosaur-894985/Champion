@@ -910,12 +910,7 @@ func show_menu(kind: String) -> void:
 			_menu_title.text = "승리!" if kind == "win" else "패배"
 			_menu_sub.text = "우리 팀이 %s%s" % ["이겼어요" if kind == "win" else "졌어요", _score_text()]
 			_add_result_panel(kind == "win")
-			if Net.link().team.is_host():
-				_add_button("같은 팀으로 다시 대결", "team_again", true)
-				_add_button("대기방으로 (팀 · 맵 바꾸기)", "team_lobby")
-			else:
-				_add_note("방장이 '다시 대결'이나 '대기방으로'를 고르면 같이 넘어가요")
-			_add_button("방 나가기 (처음 화면)", "home")
+			_add_team_again("같은 팀으로 다시 대결", "대기방으로 (팀 · 맵 바꾸기)")
 		"team_lobby":
 			_team_lobby()
 		"online":
@@ -927,7 +922,7 @@ func show_menu(kind: String) -> void:
 			_add_button("빠른 대전  ·  실력 비슷한 사람과 바로", "online_quick", true)
 			_add_note("이기면 점수가 오르고 등급이 바뀌어요 (브론즈 · 실버 · 골드 · 다이아)  ·  3판 2선승, 경기장 랜덤")
 			_add_section("친구와 대결 (방 코드)")
-			_add_note("한 명이 방을 만들어 코드를 알려 주면 친구가 코드로 들어와요. 2대2 방은 넷까지, 빈자리는 AI가 채워요 (점수 없음)")
+			_add_note("한 명이 방을 만들어 코드를 알려 주면 친구가 코드로 들어와요. 2대2 방은 넷까지, 빈자리는 AI가 채워요. 보스전은 둘부터 넷까지 한편이에요")
 			_add_rounds_row()
 			_add_rules_row()
 			_add_arena_row()
@@ -983,23 +978,30 @@ func show_menu(kind: String) -> void:
 			_add_note(BOSS_INFO[Game.ai_difficulty()] + ("  ·  가장 빠른 승리 " + Records.clock(best) if best > 0.0 else ""))
 			_add_note("발목 봉인 → 내리친 팔을 타고 손목과 목덜미 → 드러난 심장")
 			_add_note("거상의 돌진을 탑으로 끌어들이면 탑에 깔려요. 던진 바위는 막는 순간을 맞추면 되돌아가요")
-			_add_button("싸우러 가기", "boss", true)
+			_add_button("혼자 싸우러 가기", "boss", true)
+			_add_button("친구와 함께  ·  방 만들기 (2~4명)", "team_open_boss")
 			_add_button("뒤로", "back")
 		"boss_win", "boss_lose":
 			var bw := kind == "boss_win"
 			_menu_title.text = "승리!" if bw else "패배"
-			_menu_sub.text = "거상을 쓰러뜨렸어요  ·  %s" % Duelist.DIFFICULTY_NAMES.get(Game.ai_difficulty(), "") if bw \
-					else "거상의 %d단계에서 쓰러졌어요  ·  %s" % [int(boss_result.get("phase", 1)), Duelist.DIFFICULTY_NAMES.get(Game.ai_difficulty(), "")]
+			var lv := str(boss_result.get("level", Game.ai_difficulty()))
+			_menu_sub.text = "거상을 쓰러뜨렸어요  ·  %s" % Duelist.DIFFICULTY_NAMES.get(lv, "") if bw \
+					else "거상의 %d단계에서 쓰러졌어요  ·  %s" % [int(boss_result.get("phase", 1)), Duelist.DIFFICULTY_NAMES.get(lv, "")]
 			_add_result_panel(bw)
-			if bw:
-				_add_note(("새 기록! " if boss_result.get("new", false) else "가장 빠른 승리  ") + Records.clock(float(boss_result.get("best", 0.0))))
+			if Net.online:
+				if not bw:
+					_add_note(BOSS_TIPS[int(boss_result.get("phase", 1))])
+				_add_team_again("같은 친구들과 다시 도전", "대기방으로 (난이도 바꾸기)")
 			else:
-				_add_note(BOSS_TIPS[int(boss_result.get("phase", 1))])
-				if Game.ai_difficulty() != "easy":
-					_add_note("너무 어렵다면 난이도를 낮춰 보세요")
-			_add_button("다시 도전", "retry", true)
-			_add_button("난이도 · 캐릭터 바꾸기", "boss_menu")
-			_add_button("처음 화면으로", "home")
+				if bw:
+					_add_note(("새 기록! " if boss_result.get("new", false) else "가장 빠른 승리  ") + Records.clock(float(boss_result.get("best", 0.0))))
+				else:
+					_add_note(BOSS_TIPS[int(boss_result.get("phase", 1))])
+					if Game.ai_difficulty() != "easy":
+						_add_note("너무 어렵다면 난이도를 낮춰 보세요")
+				_add_button("다시 도전", "retry", true)
+				_add_button("난이도 · 캐릭터 바꾸기", "boss_menu")
+				_add_button("처음 화면으로", "home")
 		"aim_done":
 			_menu_title.text = "에임 연습 끝!"
 			var r: Array = aim_result if aim_result.size() == 3 else [0, 0, false]
@@ -1135,7 +1137,7 @@ func _add_room_row() -> void:
 	var row := HBoxContainer.new()
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
 	row.add_theme_constant_override("separation", 8)
-	for it in [["1대1 방 만들기", "online_host"], ["2대2 방 만들기", "team_open"]]:
+	for it in [["1대1 방 만들기", "online_host"], ["2대2 방 만들기", "team_open"], ["보스전 방 만들기", "team_open_boss"]]:
 		var b := Button.new()
 		b.text = it[0]
 		b.custom_minimum_size = Vector2(230, 46)
@@ -1151,8 +1153,9 @@ func _add_room_row() -> void:
 func _team_lobby() -> void:
 	var net := Net.link()
 	var team := net.team
-	_menu_title.text = "2대2 대기방"
-	_menu_sub.text = "친구에게 코드를 알려 주세요. 넷이 안 모여도 시작할 수 있어요" if team.is_host() else "방장이 시작하면 바로 경기로 가요"
+	var coop := team.coop()
+	_menu_title.text = "보스전 대기방" if coop else "2대2 대기방"
+	_menu_sub.text = ("친구에게 코드를 알려 주세요. 둘부터 넷까지 함께 싸워요" if coop else "친구에게 코드를 알려 주세요. 넷이 안 모여도 시작할 수 있어요") if team.is_host() else "방장이 시작하면 바로 경기로 가요"
 	_add_room_code(true)
 	var seats := TeamLobby.new()
 	seats.setup(team)
@@ -1163,9 +1166,12 @@ func _team_lobby() -> void:
 		_add_team_mode_row()
 		_add_difficulty_row(false)
 		var diff_row := _menu_buttons.get_child(-1)
-		_add_rounds_row()
-		_join_row(diff_row)   # 모드 줄이 늘어난 만큼 난이도와 경기는 한 줄에
-		_add_arena_row()
+		if coop:
+			_add_note("거상의 체력은 사람 수에 맞춰져요  ·  쓰러진 친구 곁에 %d초 서 있으면 일으켜요  ·  모두 쓰러지면 져요" % int(BossMatch.SAVE_TIME))
+		else:
+			_add_rounds_row()
+			_join_row(diff_row)   # 모드 줄이 늘어난 만큼 난이도와 경기는 한 줄에
+			_add_arena_row()
 	else:
 		_add_note(TeamLobby.rules_text(net.settings))
 		var rules := PartyRules.names(net.settings.get("rules", []))
@@ -1175,9 +1181,19 @@ func _team_lobby() -> void:
 	_add_net_status()
 	if team.is_host():
 		var empty := TeamNet.SEATS - team.humans()
-		_add_button("경기 시작" + ("  ·  빈자리 %d개는 AI" % empty if empty > 0 else ""), "team_start", true)
+		_add_button(("%d명이서 거상과 싸우기" % team.humans() if team.humans() > 1 else "혼자서 시작하기") if coop else "경기 시작" + ("  ·  빈자리 %d개는 AI" % empty if empty > 0 else ""), "team_start", true)
 	_add_button("방 나가기", "team_leave")
 	_menu_buttons.get_child(-1).size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+
+
+## 친구들과의 경기가 끝난 뒤: 방장이 다음을 고른다
+func _add_team_again(again: String, lobby: String) -> void:
+	if Net.link().team and Net.link().team.is_host():
+		_add_button(again, "team_again", true)
+		_add_button(lobby, "team_lobby")
+	else:
+		_add_note("방장이 다음을 고르면 같이 넘어가요")
+	_add_button("방 나가기 (처음 화면)", "home")
 
 
 ## 2대2 모드: 쓰러뜨리기 / 점령전
@@ -1186,6 +1202,8 @@ func _add_team_mode_row() -> void:
 	for m in Game.TEAM_MODES:
 		items.append([Game.TEAM_MODES[m], "team_mode:" + m, m])
 	_choice_row("모드", items, Game.team_mode(), 160)
+	if Game.team_mode() == "boss":
+		return
 	_add_rules_row()
 	if Game.team_mode() == "zone":
 		_add_note("가운데 자리를 먼저 %d초 지키면 라운드 승리  ·  쓰러져도 %d초 뒤 다시 나와요" % [Conquest.need, Conquest.RESPAWN])
@@ -1440,6 +1458,8 @@ func _add_net_status() -> void:
 ## 일시정지 화면: "3판 2선승 · 2 라운드 · 1 : 0"
 func match_line() -> String:
 	var need := Game.wins_needed()
+	if Net.online and _mode == "boss":
+		return "친구와 거대 보스전 중  ·  핑 %dms" % int(Net.link().ping_ms)
 	if Net.online:
 		var head := ("2대2 대결 중" if Net.link().team else "친구와 대결 중") + "  ·  핑 %dms" % int(Net.link().ping_ms)
 		if not PartyRules.active.is_empty():
@@ -2176,6 +2196,16 @@ func set_team(foes: Array, mate: Duelist) -> void:
 			d.gauge_changed.connect(_on_focus_gauge.bind(d))
 
 
+## 함께 하는 보스전: 친구 카드와 쓰러진 친구 표시 (scripts/ui/boss_party.gd)
+func set_boss_party(friends: Array, link: BossMatch) -> void:
+	var strip := BossParty.new()
+	strip.members = friends
+	strip.link = link
+	strip.me = _player
+	_fight.add_child(strip)
+	_fight.move_child(strip, 0)
+
+
 ## 점령전: 지킨 시간 막대와 자리 표시 (scripts/ui/conquest_strip.gd). 상대 무기 글 자리에 카드를 올려 붙인다
 func set_conquest(c: Conquest) -> void:
 	var strip := ConquestStrip.new()
@@ -2204,6 +2234,11 @@ func end_spectating() -> void:
 
 
 ## 2대2: 내가 쓰러져 우리 편을 보는 중. 내 조준점과 스킬 칸은 치우고 누구를 보는지 알려 준다
+func set_spectating_name(text: String) -> void:
+	if is_instance_valid(_spec_label):
+		_spec_label.text = text
+
+
 func set_spectating(text: String) -> void:
 	_crosshair.visible = false
 	_dir_ind.visible = false

@@ -41,6 +41,7 @@ var player: Player
 var hud: CanvasLayer
 var boss: Colossus
 var bar: BossBar
+var coop := false
 var time := 0.0
 var running := false
 var over := false
@@ -49,16 +50,19 @@ var _cam: Camera3D
 var _end_t := -1.0
 var _won := false
 var _step := 0
+var _picks := 0
 
 
-func setup(g: Game, difficulty: String) -> void:
+## people: 함께 싸우는 사람 수. 온라인이면 coop (끝나는 때를 BossMatch 가 정한다)
+func setup(g: Game, difficulty: String, people := 1, with_friends := false) -> void:
+	coop = with_friends
 	game = g
 	arena = g.arena
 	player = g.player
 	hud = g.hud
 	boss = Colossus.new()
 	boss.name = "Boss"
-	boss.setup(arena, player, difficulty)
+	boss.setup(arena, player, difficulty, people)
 	boss.position = BOSS_AT
 	arena.add_child(boss)
 	bar = BossBar.new()
@@ -74,13 +78,11 @@ func setup(g: Game, difficulty: String) -> void:
 	boss.seal_broken.connect(func(_s: BossSeal): _heal(HEAL_SEAL))
 	boss.downed.connect(func(_s: float): bar.goal = "지금이다! 심장과 목덜미를 쳐라")
 	boss.died.connect(_end.bind(true))
-	var seen := [boss.hp]
-	boss.hp_changed.connect(func(v: int, _m: int):
-		if v < seen[0]:
-			game.stats.dealt += seen[0] - v
-			game.stats.hits += 1
-		seen[0] = v)
-	player.died.connect(_end.bind(false))
+	boss.dealt.connect(func(n: int):
+		game.stats.dealt += n
+		game.stats.hits += 1)
+	if not coop:
+		player.died.connect(_end.bind(false))
 	# 처음 그릴 때 멈칫하지 않게, 불러오는 화면 뒤에서 바닥 표시와 고리를 한 번 그려 둔다
 	BossMark.disc(arena, START + Vector3(0, 0, -4), 0.5, 0.4)
 	BossDebris.wave(arena, boss, BOSS_AT, 1.8, 0.5, 0)
@@ -91,7 +93,7 @@ func begin() -> void:
 	player.controls_enabled = false
 	Audio.music("arena", 0.8)
 	Audio.music_intensity(0.1)
-	var quick := seen_intro
+	var quick := Net.link().match_no > 1 if coop else seen_intro   # 함께면 모두 같은 길이로
 	seen_intro = true
 	if not quick:
 		_cam = Camera3D.new()
@@ -122,6 +124,8 @@ func begin() -> void:
 	player.controls_enabled = true
 	game.fighting = true
 	boss.active = true
+	if coop:
+		arena.director.fighters = [player]   # 아이템은 저마다 자기 화면에서 하나씩 줍는다
 	running = true
 	arena.director.collapse = false   # 바닥은 시간이 아니라 마지막 단계에 무너진다
 	arena.director.running = true
@@ -165,8 +169,42 @@ func _physics_process(delta: float) -> void:
 	_pick_t -= delta
 	if _pick_t <= 0.0:
 		_pick_t = PICKUP_EVERY
-		arena.director._spawn_pickup()
+		if not coop:
+			arena.director._spawn_pickup()
+		elif not boss.puppet:
+			_choose_pickup()
 	arena.director._check_pickups()
+
+
+## 함께: 방장이 자리와 종류를 정하고 모두의 화면에 같이 나온다. 오래 남은 것은 치운다
+func _choose_pickup() -> void:
+	var spots := arena.pickup_spots()
+	if spots.is_empty():
+		return
+	var kind: String = ArenaDirector.PICKUP_ORDER[_picks % ArenaDirector.PICKUP_ORDER.size()]
+	_picks += 1
+	var id := str(spots.pick_random().id)
+	boss.tell("pick", [kind, id])
+	put_pickup(kind, id)
+
+
+func put_pickup(kind: String, id: String) -> void:
+	var d := arena.director
+	var left: Array[ArenaPickup] = []
+	for p in d.pickups:
+		if is_instance_valid(p) and not p.taken:
+			left.append(p)
+	d.pickups = left
+	for p in left:
+		if str(p.spot.id) == id or left.size() >= ArenaDirector.PICKUP_MAX:
+			p.taken = true
+			p.queue_free()
+			left.erase(p)
+			break
+	for s in arena.pickup_spots():
+		if str(s.id) == id:
+			d.put_pickup(kind, s)
+			return
 
 
 func _process(delta: float) -> void:
@@ -178,6 +216,10 @@ func _process(delta: float) -> void:
 	if _end_t >= 0.0:
 		_end_t += delta / maxf(Engine.time_scale, 0.01)
 		_ending()
+
+
+func lose() -> void:
+	_end(false)
 
 
 func _end(won: bool) -> void:
