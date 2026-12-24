@@ -1744,6 +1744,7 @@ func _record_row(grid: GridContainer, title: String, rec: Array) -> void:
 # ---------------- 끝내기 연출 ----------------
 
 var _bars: Array[ColorRect] = []
+var _cine_hid: Array[CanvasItem] = []   # 연출하는 동안 숨긴 것 (끝나면 이것만 되돌린다)
 
 
 ## 결정타 연출: 위아래 검은 띠가 들어오고, 싸울 때 쓰던 막대와 조준점은 숨긴다
@@ -1759,11 +1760,19 @@ func cinematic(on: bool) -> void:
 			_root.add_child(b)
 			_root.move_child(b, _big_label.get_index())
 			_bars.append(b)
-	for c in _root.get_children():
-		if c == _big_label or c == _big_sub or c == _overlay or (c is ColorRect and c in _bars) or c == _vignette or c == _flash_rect or c == _match_fx:
-			continue
-		if c is CanvasItem:
-			c.visible = not on
+	if on:
+		for c in _root.get_children():
+			if c == _big_label or c == _big_sub or c == _overlay or (c is ColorRect and c in _bars) or c == _vignette or c == _flash_rect or c == _match_fx:
+				continue
+			if c is CanvasItem and c.visible:
+				c.visible = false
+				_cine_hid.append(c)
+	else:
+		# 원래 보이던 것만 되돌린다. 처음 화면이나 투명한 불러오는 화면까지 켜면 마우스를 가로막는다
+		for c in _cine_hid:
+			if is_instance_valid(c):
+				c.visible = c != _fight or _menu_kind == ""   # 그사이 메뉴를 열었으면 경기 화면은 숨긴 채로
+		_cine_hid.clear()
 	var h := view.y * 0.1 if on else 0.0
 	var tw := create_tween().set_parallel(true).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 	tw.set_speed_scale(1.0 / maxf(Engine.time_scale, 0.05))   # 느린 화면에서도 제 빠르기로
