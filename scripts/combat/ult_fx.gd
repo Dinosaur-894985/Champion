@@ -273,7 +273,11 @@ static func _dir(up := -0.3) -> Vector3:
 
 ## 사방으로 튀는 빛 조각
 static func _bits(s: Vfx.Sprites, n: int, pos: Vector3, along: Vector3, c: Color, v0: float, v1: float, o := {}) -> void:
-	var c2 := spark(c)   # 두 색짜리 숙련도 색이면 반은 두 번째 색
+	_bits2(s, n, pos, along, c, spark(c), v0, v1, o)   # 두 색짜리 숙련도 색이면 반은 두 번째 색
+
+
+## 두 색을 직접 정하는 빛 조각. 스킬은 이것을 쓴다: 앞사람의 숙련도 색이 묻지 않게
+static func _bits2(s: Vfx.Sprites, n: int, pos: Vector3, along: Vector3, c: Color, c2: Color, v0: float, v1: float, o := {}) -> void:
 	for i in Vfx.count(n):
 		var d := (_dir() + along).normalized()
 		var opt := {"size": 0.075, "size2": 0.018, "life": Vfx.rand(0.2, 0.5), "stretch": 0.32, "grav": 10.0, "drag": 2.2, "bright": 3.6}

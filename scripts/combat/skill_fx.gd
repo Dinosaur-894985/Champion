@@ -411,7 +411,7 @@ static func burst(world: Node, pos: Vector3, color: Color, size := 1.0, light :=
 	var s := Vfx.Sprites.new()
 	s.add(Vfx.T_STAR, Vfx.GLOW, pos, Vector3.ZERO, color, {"size": 1.1 * size, "size2": 0.3 * size, "life": 0.18, "rot": 0.0, "bright": 2.0})
 	s.add(Vfx.pick(Vfx.T_BURST), Vfx.GLOW, pos, Vector3.ZERO, color, {"size": 0.35 * size, "size2": 1.2 * size, "life": 0.2, "bright": 1.6})
-	UltFx._bits(s, int(10 + 10 * size), pos, Vector3.ZERO, color, 3.0, 9.0)
+	UltFx._bits2(s, int(10 + 10 * size), pos, Vector3.ZERO, color, color, 3.0, 9.0)
 	s.play(world, -1000.0, false, 3)
 	ring(world, pos, color, 1.4 * size, 0.32, Vector3.UP)
 	if light:

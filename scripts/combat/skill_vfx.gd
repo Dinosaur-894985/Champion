@@ -32,6 +32,10 @@ const DUST := UltFx.DUST
 
 # ---------------- 공용 ----------------
 
+static func _bits(s: Vfx.Sprites, n: int, pos: Vector3, along: Vector3, c: Color, v0: float, v1: float, o := {}) -> void:
+	UltFx._bits2(s, n, pos, along, c, c, v0, v1, o)
+
+
 static func _star(s: Vfx.Sprites, pos: Vector3, c: Color, size: float, life := 0.18, x := false) -> void:
 	s.add(Vfx.T_STAR_X if x else Vfx.T_STAR, Vfx.GLOW, pos, Vector3.ZERO, c, {"size": size, "size2": size * 0.25, "life": life, "rot": 0.0, "bright": 2.0})
 
@@ -104,7 +108,7 @@ static func blink(world: Node, from: Vector3, to: Vector3, fp := false) -> void:
 		# 닿은 자리: 앞으로 터져 나온다
 		_star(s, b, BLINK, 1.25)
 		s.add(Vfx.pick(Vfx.T_BURST), Vfx.GLOW, b, Vector3.ZERO, BLINK, {"size": 0.3, "size2": 1.2, "life": 0.2, "bright": 1.5})
-		UltFx._bits(s, 16, b, dir * 1.3, BLINK, 3.0, 9.0)
+		_bits(s, 16, b, dir * 1.3, BLINK, 3.0, 9.0)
 		SkillFx.ring(world, b, BLINK, 1.35, 0.3, dir)
 		Vfx.shock(world, b, 1.5, 0.28, 0.03)
 	else:
@@ -143,8 +147,8 @@ static func iron(world: Node, feet: Vector3, fp := false) -> void:
 	UltFx.ring_wave(world, feet, IRON, 0.5, 2.0, 0.75, 0.4)
 	UltFx.crack(world, feet, IRON, 1.5, 1.6)
 	var s := Vfx.Sprites.new()
-	UltFx._dust_ring(s, feet, UltFx.style("bulwark").deep, 1.8, 10)
-	UltFx._bits(s, 20, feet + Vector3.UP * 0.2, Vector3.UP * 1.0, IRON, 3.0, 8.0)
+	UltFx._dust_ring(s, feet, UltFx.STYLE.bulwark.deep, 1.8, 10)
+	_bits(s, 20, feet + Vector3.UP * 0.2, Vector3.UP * 1.0, IRON, 3.0, 8.0)
 	if not fp:
 		_star(s, feet + Vector3.UP * 1.2, IRON, 1.5, 0.16, true)
 	s.play(world, feet.y, false, 1)
@@ -163,7 +167,7 @@ static func decoy_split(world: Node, feet: Vector3) -> void:
 	var s := Vfx.Sprites.new()
 	UltFx._smoke(s, 13, feet + Vector3.UP * 0.55, Vector3.UP * 0.15, MIST, 1.05, 2.6, {"life": Vfx.rand(0.5, 0.8), "bright": 1.0})
 	UltFx._dust_ring(s, feet, MIST, 1.7, 8)
-	UltFx._bits(s, 16, feet + Vector3.UP, Vector3.ZERO, DECOY, 3.0, 8.0)
+	_bits(s, 16, feet + Vector3.UP, Vector3.ZERO, DECOY, 3.0, 8.0)
 	s.play(world, feet.y, false, 1)
 	SkillFx.ring(world, feet + Vector3.UP * 0.08, DECOY, 1.4, 0.4)
 	SkillFx.flash_light(world, feet + Vector3.UP, DECOY, 1.8, 4.0, 0.25)
@@ -178,7 +182,7 @@ static func decoy_pop(world: Node, feet: Vector3, hit: bool) -> void:
 	if hit:
 		_star(s, at, DECOY, 1.7, 0.2, true)
 		s.add(Vfx.pick(Vfx.T_BURST), Vfx.GLOW, at, Vector3.ZERO, DECOY, {"size": 0.5, "size2": 1.7, "life": 0.22, "bright": 1.6})
-		UltFx._bits(s, 30, at, Vector3.ZERO, DECOY, 4.0, 12.0)
+		_bits(s, 30, at, Vector3.ZERO, DECOY, 4.0, 12.0)
 		_shards(world, at, 26, Color(0.62, 0.70, 0.95), 6.5)
 		SkillFx.ring(world, at, DECOY, 1.7, 0.35)
 		Vfx.shock(world, at, 1.8, 0.3, 0.035)
@@ -242,7 +246,7 @@ static func reflect_hit(world: Node, at: Vector3, out: Vector3, broke: bool) -> 
 		return
 	var s := Vfx.Sprites.new()
 	_star(s, at, REFLECT, 1.2 if broke else 0.95, 0.17, true)
-	UltFx._bits(s, 24 if broke else 16, at, out * 1.4, REFLECT, 4.0, 12.0)
+	_bits(s, 24 if broke else 16, at, out * 1.4, REFLECT, 4.0, 12.0)
 	if broke:
 		UltFx._smoke(s, 4, at, out, MIST, 0.7, 2.2, {"bright": 0.7, "life": 0.4})
 		_shards(world, at, 22, Color(0.45, 0.80, 0.95), 6.0, out * 0.9)
@@ -322,7 +326,7 @@ static func mark_burst(world: Node, at: Vector3) -> void:
 	s.add(Vfx.pick(Vfx.T_BURST), Vfx.GLOW, at, Vector3.ZERO, MARK, {"size": 0.5, "size2": 1.8, "life": 0.22, "bright": 1.6})
 	UltFx._flames(s, 6, at, Vector3.UP * 0.3, MARK, 0.95, 3.0)
 	UltFx._smoke(s, 6, at, Vector3.UP * 0.4, Color(0.24, 0.05, 0.06), 1.0, 2.6, {"delay": 0.05, "bright": 0.8})
-	UltFx._bits(s, 30, at, Vector3.ZERO, MARK, 5.0, 13.0)
+	_bits(s, 30, at, Vector3.ZERO, MARK, 5.0, 13.0)
 	s.play(world, -1000.0, false, 3)
 	SkillFx.ring(world, at, MARK, 1.9, 0.38)
 	Vfx.shock(world, at, 2.0, 0.3, 0.04)
@@ -338,7 +342,7 @@ static func sprint_on(world: Node, feet: Vector3, back: Vector3, fp := false) ->
 	UltFx._smoke(s, 4, feet + Vector3.UP * 0.2, back * 1.4, DUST, 0.7, 2.6, {"bright": 0.65})
 	UltFx._dust_ring(s, feet, DUST, 1.5, 5)
 	UltFx._flames(s, 11, feet + Vector3.UP * 0.25, back * 1.7 + Vector3.UP * 0.3, SPRINT, 0.68, 3.0, {"life": Vfx.rand(0.3, 0.45)})
-	UltFx._bits(s, 24, feet + Vector3.UP * 0.3, back + Vector3.UP * 0.8, SPRINT, 3.0, 9.0)
+	_bits(s, 24, feet + Vector3.UP * 0.3, back + Vector3.UP * 0.8, SPRINT, 3.0, 9.0)
 	if fp:
 		_rush(s, 28, feet, -back, SPRINT)
 	s.play(world, feet.y, false, 1)
@@ -386,7 +390,7 @@ static func swap(world: Node, pa: Vector3, pb: Vector3) -> void:
 		if not near:
 			UltFx.ring_wave(world, at, c, 0.95, 0.5, 3.0, 0.5)   # 몸을 감싸는 빛기둥
 			_star(s, at + Vector3.UP * 1.1, c, 1.6, 0.2)
-			UltFx._bits(s, 16, at + Vector3.UP * 1.1, Vector3.ZERO, c, 3.0, 9.0)
+			_bits(s, 16, at + Vector3.UP * 1.1, Vector3.ZERO, c, 3.0, 9.0)
 			Vfx.shock(world, at + Vector3.UP, 1.7, 0.3, 0.035)
 		s.play(world, at.y, false, 1)
 	# 두 빛이 엇갈려 지나간다
@@ -412,7 +416,7 @@ static func wall_rise(world: Node, xf: Transform3D, size: Vector3) -> void:
 		var p := xf * Vector3(u * size.x * 1.05, 0.1, out * size.z * 0.55)
 		var d := (xf.basis.z * out).normalized()
 		UltFx._smoke(s, 2, p, d * 0.9 + Vector3.UP * 0.9, DUST.lerp(UltFx.ROCK, Vfx.rand(0.0, 0.5)), 0.95, 2.6, {"life": Vfx.rand(0.6, 1.1), "bright": 0.72})
-		UltFx._bits(s, 1, p, Vector3.UP * 1.5, IRON, 3.0, 7.0)
+		_bits(s, 1, p, Vector3.UP * 1.5, IRON, 3.0, 7.0)
 		for j in Vfx.count(2):
 			rocks.add(p, d * Vfx.rand(0.6, 2.6) + Vector3.UP * Vfx.rand(2.5, 6.5), Vfx.rand(0.04, 0.13), UltFx.ROCK.lerp(DUST, Vfx.rand(0.0, 0.7)), Vfx.rand(1.1, 2.0), 0.0, Vfx.rand(0.0, 0.5))
 	s.add(Vfx.T_SMOKE_RING, Vfx.FLAT, feet + Vector3.UP * 0.12, Vector3.ZERO, DUST, {"size": 0.6, "size2": maxf(size.x, size.z) * 0.95, "life": 0.6, "bright": 0.6})
@@ -428,7 +432,7 @@ static func wall_chip(world: Node, at: Vector3, out: Vector3) -> void:
 		return
 	var s := Vfx.Sprites.new()
 	UltFx._smoke(s, 4, at, out, DUST, 0.65, 2.4, {"bright": 0.7, "life": 0.5})
-	UltFx._bits(s, 8, at, out, IRON, 3.0, 8.0)
+	_bits(s, 8, at, out, IRON, 3.0, 8.0)
 	s.add(Vfx.pick(Vfx.T_DIRT), Vfx.SMOKE, at, out * 0.5, UltFx.ROCK, {"size": 0.2, "size2": 0.7, "life": 0.3, "bright": 0.8})
 	s.play(world, -1000.0, false, 1)
 	_shards(world, at, 9, UltFx.ROCK, 4.5, out, 0.08)
@@ -444,7 +448,7 @@ static func wall_fall(world: Node, xf: Transform3D, size: Vector3, dir: Vector3,
 		var p := xf * Vector3(Vfx.rand(-0.5, 0.5) * size.x, Vfx.rand(0.1, 0.9 if hard else 0.3) * size.y, Vfx.rand(-0.5, 0.5) * size.z)
 		UltFx._smoke(s, 1, p, dir * 1.2 + Vector3.UP * 0.2, DUST.lerp(UltFx.ROCK, Vfx.rand(0.0, 0.6)), 1.15, 2.4 * k, {"life": Vfx.rand(0.7, 1.3), "delay": Vfx.rand(0.0, 0.2), "bright": 0.7})
 		if hard:
-			UltFx._bits(s, 1, p, dir, IRON, 3.0, 9.0)
+			_bits(s, 1, p, dir, IRON, 3.0, 9.0)
 	s.play(world, xf.origin.y, false, 0)
 	if hard:
 		var rocks := Vfx.Rocks.new()
@@ -466,7 +470,7 @@ static func steal(world: Node, from: Vector3, to: Vector3, fp := false) -> void:
 	UltFx.beam(world, a, b, STEAL, 0.5, 0.35, true)
 	var s := Vfx.Sprites.new()
 	s.add(Vfx.pick(Vfx.T_BURST), Vfx.GLOW, a, Vector3.ZERO, STEAL, {"size": 0.4, "size2": 1.3, "life": 0.2, "bright": 1.5})
-	UltFx._bits(s, 14, a, (b - a).normalized(), STEAL, 3.0, 8.0)
+	_bits(s, 14, a, (b - a).normalized(), STEAL, 3.0, 8.0)
 	for i in Vfx.count(26):
 		var life := Vfx.rand(0.3, 0.5)
 		var p := a + UltFx._dir(-1.0) * 0.55
@@ -497,7 +501,7 @@ static func hook_hit(world: Node, at: Vector3, normal: Vector3) -> void:
 	var s := Vfx.Sprites.new()
 	_star(s, at + normal * 0.08, HOOK, 0.75, 0.18)
 	UltFx._smoke(s, 4, at + normal * 0.1, normal, DUST, 0.5, 2.0, {"bright": 0.65, "life": 0.5})
-	UltFx._bits(s, 14, at, normal * 1.2, HOOK, 3.0, 8.0)
+	_bits(s, 14, at, normal * 1.2, HOOK, 3.0, 8.0)
 	s.play(world, -1000.0, false, 1)
 	SkillFx.ring(world, at + normal * 0.05, HOOK, 0.95, 0.35, normal)
 	_shards(world, at, 6, UltFx.ROCK, 3.5, normal, 0.06)
@@ -525,5 +529,5 @@ static func wall_puff(world: Node, at: Vector3, normal: Vector3) -> void:
 		return
 	var s := Vfx.Sprites.new()
 	UltFx._smoke(s, 2, at, normal * 0.8, DUST.lerp(MIST, 0.4), 0.34, 1.3, {"bright": 0.6, "life": 0.4})
-	UltFx._bits(s, 2, at, normal, AIR, 1.5, 4.0)
+	_bits(s, 2, at, normal, AIR, 1.5, 4.0)
 	s.play(world, -1000.0, false, 0)
