@@ -119,11 +119,40 @@ func _process(_delta: float) -> bool:
 			h.show_menu("records")
 			_check("전적 화면", h._menu_kind == "records" and h._menu_title.text == "전적")
 		_shot("result%d_menu" % _part)
-	if _f == 665 and _part == 2:
-		_shot("result3_records")
-	if _f == 670:
+	if _part == 2:
+		_records_scroll()
+	if _f == (710 if _part == 2 else 670):
 		_next()
 	return false
+
+
+## 전적 줄이 화면보다 길어도 제목과 '뒤로'가 화면 안에 있고, 마우스 휠로 맨 아래까지 내려간다
+func _records_scroll() -> void:
+	if _f == 661:
+		root.size = Vector2i(1600, 900)   # 화면 없이 돌리면 창이 정사각형이라 실제 화면 비율로 맞춘다
+	if _f < 662 or _f > 700:
+		return
+	var h := _game.hud
+	var sc := h._menu_buttons.find_children("*", "ScrollContainer", true, false)[0] as ScrollContainer
+	if _f == 680:
+		_shot("result3_records")
+		var view := root.get_visible_rect()
+		var back := h._menu_buttons.get_child(-1) as Control
+		_check("전적: 제목과 뒤로 버튼이 화면 안", view.encloses(h._menu_title.get_global_rect()) and view.encloses(back.get_global_rect()),
+			"%s %s" % [h._menu_title.get_global_rect(), back.get_global_rect()])
+	if _f > 680 and _f < 698:
+		for down in [true, false]:
+			var e := InputEventMouseButton.new()
+			e.button_index = MOUSE_BUTTON_WHEEL_DOWN
+			e.pressed = down
+			e.position = sc.get_global_rect().get_center()
+			e.global_position = e.position
+			root.push_input(e, true)
+	if _f == 700:
+		var bar := sc.get_v_scroll_bar()
+		_check("전적: 휠로 맨 아래까지", sc.scroll_vertical > 0 and sc.scroll_vertical >= int(bar.max_value - bar.page) - 1,
+			"%d / %d" % [sc.scroll_vertical, int(bar.max_value - bar.page)])
+		_shot("result3_records_bottom")
 
 
 ## 4부: 3판 2선승. 라운드마다 장면이 새로 불러와지니 current_scene 을 본다
