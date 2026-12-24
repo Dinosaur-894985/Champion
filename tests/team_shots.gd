@@ -6,6 +6,7 @@ var _dir := "/tmp/team_shots"
 var _only := ""
 var _mode := "duel"         # zone: 점령전 화면 (자리, 다투기, 쓰러졌을 때)
 var _map := "b"
+var _rules := []            # rules=moon,fling: 변칙 규칙을 켠 경기
 
 
 func _initialize() -> void:
@@ -13,11 +14,13 @@ func _initialize() -> void:
 		if a.begins_with("shots="):
 			_dir = a.substr(6)
 		elif a.begins_with("only="):
-			_only = a.substr(5)     # lobby: 대기방까지만
+			_only = a.substr(5)     # lobby: 대기방까지만, start: 경기 시작 화면만
 		elif a.begins_with("mode="):
 			_mode = a.substr(5)
 		elif a.begins_with("map="):
 			_map = a.substr(4)
+		elif a.begins_with("rules="):
+			_rules = Array(a.substr(6).split(",", false))
 	DirAccess.make_dir_recursive_absolute(_dir)
 	seed(5)
 	Game.record_results = false
@@ -61,14 +64,8 @@ func _run() -> void:
 	var b := CharacterBuild.preset("탱커")
 	t.seats[2] = TeamNet._entry(2, "달토끼", Net.build_to_dict(b))
 	t.seats[3] = TeamNet._entry(3, "초코우유", Net.build_to_dict(CharacterBuild.preset("암살자")))
-	g.hud.show_menu("team_lobby")
-	await _wait(25)
-	await _shot("2_lobby_host")
-	t.role = "guest"
-	t.my_seat = 2
-	g.hud.show_menu("team_lobby")
-	await _wait(5)
-	await _shot("3_lobby_guest")
+	if _only != "start":
+		await _lobby_shots(g, t)
 	if _only == "lobby":
 		quit()
 		return
@@ -76,7 +73,7 @@ func _run() -> void:
 	t.my_seat = 0
 	t.seats[2] = {}
 	t.seats[3] = {}
-	t.start_match({"map": _map, "wins": 1, "mix": 7, "diff": "easy", "mode": _mode})
+	t.start_match({"map": _map, "wins": 1, "mix": 7, "diff": "easy", "mode": _mode, "rules": _rules, "rseed": 3})
 	while current_scene == g:
 		await process_frame
 	g = await _scene()
@@ -92,6 +89,9 @@ func _run() -> void:
 		await process_frame
 	await _wait(12)
 	await _shot("5_fight_start")
+	if _only == "start":
+		quit()
+		return
 	if _mode == "zone":
 		await _zone_shots(g)
 		quit()
@@ -120,6 +120,29 @@ func _run() -> void:
 	await _wait(25)
 	await _shot("9_result")
 	quit()
+
+
+## 대기방(방장), 변칙 규칙 고르기, 규칙을 고른 대기방, 손님이 보는 대기방
+func _lobby_shots(g: Game, t: TeamNet) -> void:
+	var net := Net.link()
+	g.hud.show_menu("team_lobby")
+	await _wait(25)
+	await _shot("2_lobby_host")
+	for r in ["moon", "fling", "vampire"]:
+		if not r in PartyRules.chosen():
+			PartyRules.toggle(r)
+	g._on_menu_choice("rules_open")
+	await _wait(25)
+	await _shot("2b_rules")
+	g._on_menu_choice("rules_done")
+	await _wait(25)
+	await _shot("2c_lobby_rules")
+	net.settings.rules = PartyRules.chosen()
+	t.role = "guest"
+	t.my_seat = 2
+	g.hud.show_menu("team_lobby")
+	await _wait(5)
+	await _shot("3_lobby_guest")
 
 
 func _face(g: Game) -> void:
