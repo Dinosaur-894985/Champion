@@ -8,7 +8,6 @@ const DIST := 3.0
 var _p: Player
 var _rig: BodyRig
 var _cam: Camera3D
-var _hidden: Array = []
 var _yaw := 0.35
 var _pitch := 0.08
 var _t := 0.0
@@ -26,10 +25,7 @@ static func begin(p: Player, id: String) -> EmoteStage:
 	s.add_child(s._rig)
 	s._rig.set_pose(MoveSet.BODY_POSES.guard, 30.0)
 	s._rig.play_emote(id)
-	for c in p.camera.get_children():
-		if c is Node3D and c.visible:
-			s._hidden.append(c)
-			c.visible = false
+	p.camera.visible = false   # 1인칭 무기·팔째
 	s._cam = Camera3D.new()
 	s._cam.fov = 62.0
 	s.add_child(s._cam)
@@ -62,9 +58,7 @@ func _place() -> void:
 
 ## 1인칭으로 돌아간다 (다른 연출이 이미 화면을 가져갔으면 화면은 그대로 둔다)
 func finish() -> void:
-	for c in _hidden:
-		if is_instance_valid(c):
-			c.visible = true
 	if _cam.current and is_instance_valid(_p):
+		_p.camera.visible = true
 		_p.camera.current = true
 	queue_free()

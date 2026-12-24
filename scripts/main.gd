@@ -727,10 +727,7 @@ func on_team_up() -> void:
 		_spec_cam.queue_free()
 		_spec_cam = null
 		hud.end_spectating()
-		for c in _fp_hidden:
-			if is_instance_valid(c):
-				c.visible = true
-		_fp_hidden.clear()
+		player.camera.visible = true
 	player.camera.current = true
 	_update_focus(true)
 
@@ -767,15 +764,10 @@ func _spectate_update(delta: float) -> void:
 		_spec_cam.global_basis = Basis(_spec_cam.global_basis.get_rotation_quaternion().slerp(to, k))
 
 
-var _fp_hidden := []            # 숨긴 1인칭 조각들 (점령전에서 다시 나오면 되돌린다)
-
-
-## 1인칭 무기·팔·손은 눈앞에만 붙어 있는 것이라 다른 카메라에 비치지 않게 숨긴다
+## 1인칭 무기·팔·손은 눈앞에만 붙어 있는 것이라 다른 카메라에 비치지 않게 숨긴다.
+## 조각을 하나씩 끄면 필살기가 끝나며 무기를 다시 켜서 팔·무기가 두 벌로 보이므로, 부모인 카메라째 숨긴다
 func _hide_first_person() -> void:
-	for c in player.camera.get_children():
-		if c is Node3D and c.visible:
-			_fp_hidden.append(c)
-			c.visible = false
+	player.camera.visible = false
 
 
 ## 온라인: 둘 다 준비되면 NetMatch 가 부른다
@@ -1164,19 +1156,71 @@ var _pose_holder: Node3D
 var _pose_cam_t := 0.0
 
 
+## 내 캐릭터 몸을 내 자리에 세운다. 카메라가 내 눈에서 빠져나온 동안에만 쓴다
+func _stand_my_body() -> void:
+	# 몸은 자기 위치를 매 화면 스스로 움직이므로(흔들림·발 디딤) 자리 잡는 받침 노드 밑에 둔다
+	_pose_holder = Node3D.new()
+	add_child(_pose_holder)
+	_pose_holder.global_transform = Transform3D(Basis(Vector3.UP, player.rotation.y), player.global_position)
+	_pose_rig = BodyRig.new()
+	_pose_rig.build = player.build.duplicate_build()
+	_pose_rig.weapon = player.weapon
+	_pose_holder.add_child(_pose_rig)
+	_pose_rig.set_pose(MoveSet.BODY_POSES.guard, 30.0)
+
+
+## 승리 포즈를 설 자리: 뛰어오른 채 이겼으면 발밑 바닥 (바닥이 없으면 그 자리)
+func _pose_spot() -> Vector3:
+	var at := player.global_position
+	if player.is_on_floor():
+		return at
+	var q := PhysicsRayQueryParameters3D.create(at + Vector3.UP * 0.5, at + Vector3.DOWN * 30.0, 1, [player.get_rid()])
+	var hit := get_world_3d().direct_space_state.intersect_ray(q)
+	return at if hit.is_empty() else hit.position
+
+
+## 포즈하는 쪽을 앞에서 비출 방향. 벽에 막히면 카메라가 몸에 파묻히거나 몸이 가려 안 보이므로 트인 쪽으로 돌린다
+func _pose_facing(chest: Vector3, fwd: Vector3) -> Vector3:
+	const FULL := 3.4
+	var best := fwd
+	var best_len := -1.0
+	for deg in [0.0, 40.0, -40.0, 80.0, -80.0, 125.0, -125.0, 180.0]:
+		var f := fwd.rotated(Vector3.UP, deg_to_rad(deg))
+		# 카메라가 처음 서는 곳과 천천히 돌아간 뒤의 곳 모두 몸이 보여야 한다
+		var len := minf(_pose_open(chest, _pose_cam_spot(chest, f)),
+				_pose_open(chest, _pose_cam_spot(chest, f.rotated(Vector3.UP, -0.35))))
+		if len > best_len + 0.05:
+			best_len = len
+			best = f
+		if len >= FULL:
+			break
+	return best
+
+
+## 가슴에서 카메라 자리까지 트인 거리 (몸이 벽 조각 안에 걸쳐 있으면 0 에 가깝게)
+func _pose_open(chest: Vector3, cam: Vector3) -> float:
+	var space := get_world_3d().direct_space_state
+	var out := space.intersect_ray(PhysicsRayQueryParameters3D.create(chest, cam, 1, [player.get_rid()]))
+	if not out.is_empty():
+		return chest.distance_to(out.position)
+	var back := space.intersect_ray(PhysicsRayQueryParameters3D.create(cam, chest, 1, [player.get_rid()]))
+	return chest.distance_to(cam) if back.is_empty() else 0.0
+
+
+func _pose_cam_spot(chest: Vector3, fwd: Vector3) -> Vector3:
+	return chest + fwd * 3.3 + Vector3(-fwd.z, 0.0, fwd.x) * 0.9 + Vector3.UP * 0.1
+
+
 ## 이긴 쪽 앞으로 카메라를 옮기고 승리 동작(세 가지 중 하나)을 시킨다
 func _start_pose() -> void:
 	var at := player.global_position
 	var face_from := player.camera.global_position
 	if _cine_won:
-		# 몸은 자기 위치를 매 화면 스스로 움직이므로(흔들림·발 디딤) 자리 잡는 받침 노드 밑에 둔다
-		_pose_holder = Node3D.new()
-		add_child(_pose_holder)
+		at = _pose_spot()
+		if _pose_rig == null:
+			_stand_my_body()
 		_pose_holder.global_position = at
-		_pose_rig = BodyRig.new()
-		_pose_rig.build = player.build.duplicate_build()
-		_pose_rig.weapon = player.weapon
-		_pose_holder.add_child(_pose_rig)
+		_pose_holder.visible = true
 		_pose_target = _pose_rig
 		if is_instance_valid(duelist):
 			face_from = duelist.global_position
@@ -1194,9 +1238,10 @@ func _start_pose() -> void:
 	var fwd := face_from - at
 	fwd.y = 0.0
 	fwd = fwd.normalized() if fwd.length() > 0.01 else Vector3.FORWARD
+	var chest := at + Vector3.UP * 1.1
+	fwd = _pose_facing(chest, fwd)
 	if _pose_rig:
 		_pose_holder.look_at(at + fwd, Vector3.UP)   # 몸 앞(-Z)이 카메라 쪽을 보게
-		_pose_rig.set_pose(MoveSet.BODY_POSES.guard, 30.0)
 		_pose_rig.celebrate()
 	if _cine_cam == null:
 		_cine_cam = Camera3D.new()
@@ -1205,9 +1250,8 @@ func _start_pose() -> void:
 	_cine_cam.current = true
 	_hide_first_person()
 	var side := Vector3(-fwd.z, 0.0, fwd.x)
-	var chest := at + Vector3.UP * 1.1
 	var space := get_world_3d().direct_space_state
-	var want := chest + fwd * 3.3 + side * 0.9 + Vector3.UP * 0.1
+	var want := _pose_cam_spot(chest, fwd)
 	var hit := space.intersect_ray(PhysicsRayQueryParameters3D.create(chest, want, 1))
 	_cine_from = want if hit.is_empty() else chest.lerp(hit.position, 0.85)
 	# 몸 조금 위·옆을 보아 몸이 화면 오른쪽 아래에 서고, 가운데 위 글자("승리!")와 안 겹치게
@@ -1241,7 +1285,10 @@ func _start_kill_cam() -> void:
 	add_child(_cine_cam)
 	_cine_cam.global_transform = cam.global_transform
 	_cine_cam.current = true
-	player._weapon_root.visible = false   # 1인칭 칼은 내 눈 앞에만 그려 두는 것이라 숨긴다
+	_hide_first_person()   # 1인칭 무기·방패·팔은 내 눈 앞에만 그려 두는 것이라 숨긴다
+	if not player.dead:
+		_stand_my_body()
+		_pose_holder.visible = false   # 카메라가 아직 내 머리 안이다 (_kill_cam_body 가 켠다)
 	_cine_from = cam.global_position
 	var target := _cine_spot() + Vector3.UP
 	var dir := target - _cine_from
@@ -1265,6 +1312,16 @@ func _start_kill_cam() -> void:
 	_cine_to = best
 
 
+## 끝내기 연출 중 내 몸: 나를 따라 움직이고, 카메라가 머리 밖으로 나오면 보인다
+func _kill_cam_body() -> void:
+	if _pose_rig == null:
+		return
+	_pose_holder.global_position = player.global_position
+	_pose_rig.animate(get_process_delta_time(), Vector3.ZERO)
+	var head := player.global_position + Vector3.UP * 1.6
+	_pose_holder.visible = _cine_cam.global_position.distance_to(head) > 1.2
+
+
 ## 끝내기 연출이 비추는 곳: 마지막에 쓰러진 상대, 점령전이면 지켜 낸 자리
 func _cine_spot() -> Vector3:
 	return Vector3.ZERO if Conquest.on() else duelist.rig.global_position
@@ -1283,7 +1340,7 @@ func _cine_update() -> void:
 		Engine.time_scale = lerpf(slow, 1.0, clampf((_cine_t - SLOW) / BACK, 0.0, 1.0))
 	if _cine_t >= SLOW:
 		hud.calm()
-	if _pose_rig != null or _pose_target != null:
+	if _pose_target != null:
 		_pose_update()
 	elif _cine_cam and is_instance_valid(duelist):
 		var k := clampf(_cine_t / (SLOW + BACK), 0.0, 1.0)
@@ -1292,12 +1349,14 @@ func _cine_update() -> void:
 		_cine_cam.global_position = _cine_from.lerp(_cine_to, k)
 		if _cine_cam.global_position.distance_to(look) > 0.2:
 			_cine_cam.look_at(look)
+		_kill_cam_body()
 	if _cine_step == 0 and _cine_t >= SLOW + 0.15:
 		_cine_step = 1
 		var col := Color(1.0, 0.85, 0.3) if _cine_won else Color(1.0, 0.35, 0.3)
-		if _match_over:
-			_start_pose()   # 경기 끝: 이긴 쪽을 앞에서 비추며 승리 포즈
+		if _match_over or _cine_won:
+			_start_pose()   # 이긴 쪽을 앞에서 비추며 승리 포즈 (라운드만 이겨도 내 모습이 나온다)
 			Audio.play("pose")
+		if _match_over:
 			hud.show_big("승리!" if _cine_won else "패배", col, 2.2)
 			Audio.stinger("victory" if _cine_won else "defeat", "menu")
 		else:
