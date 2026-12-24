@@ -1162,7 +1162,7 @@ static func warmup(who: Node3D, pos: Vector3) -> void:
 	box.scale = Vector3.ONE * 0.03
 	var c := color("vow")
 	for pair in [[_shield_mesh(), SHIELD], [disc_mesh(), SPIN], [tube_mesh(0.86), TUBE], [tube_mesh(0.22, 0.7), TUBE], [tube_mesh(0.45, 0.6), TUBE],
-			[_moon_mesh(), SLASH], [arc_mesh(150.0, 0.45), SLASH]]:
+			[_moon_mesh(), SLASH], [arc_mesh(150.0, 0.45), SLASH], [SkillFx.mirror_mesh(), SkillFx.MIRROR_SHADER]]:
 		Vfx.plane(box, pair[0], pair[1], c)
 	beam(world, pos, pos + Vector3.UP * 0.1, c, 0.02, 0.3)
 	box.create_tween().tween_callback(box.queue_free).set_delay(0.3)

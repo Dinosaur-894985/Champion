@@ -285,7 +285,7 @@ func _physics_process(delta: float) -> void:
 		if skills.try_double_jump(5.6):
 			_play("double_jump")
 			rig.flip()
-			SkillFx.ring(get_parent(), global_position + Vector3.UP * 0.1, Color(0.85, 0.9, 1.0), 1.3, 0.35)
+			SkillVfx.air_jump(get_parent(), global_position + Vector3.UP * 0.1)
 	skills.tick(delta)
 	_regen(delta)
 	_ammo_tick(delta)
@@ -1883,6 +1883,7 @@ func _take_hit(info: Dictionary, dir: Vector3) -> String:
 		return "dodged"
 	if skills.barrier_up() and (-global_transform.basis.z).dot(-dir) > 0.1 and info.guard != "grab":
 		_barrier_flash = 1.0
+		SkillVfx.reflect_hit(get_parent(), global_position + Vector3.UP * 1.15 - dir * 0.8, -dir, not info.get("projectile", false))
 		if info.get("projectile", false):
 			combat_event.emit("상대가 반사했다!", Color(0.55, 0.9, 1.0))
 			_play("parry")
@@ -1898,7 +1899,7 @@ func _take_hit(info: Dictionary, dir: Vector3) -> String:
 		combat_event.emit("상대 철벽!", Color(1.0, 0.85, 0.4))
 		_push = dir * 1.5
 		_iron_flash = 1.0
-		Fx.sparks(get_parent(), global_position + Vector3.UP * 1.2 - dir * 0.9, -dir, 22, SkillFx.C_IRON)
+		UltFx.block(get_parent(), "bulwark", global_position + Vector3.UP * 1.2 - dir * 1.0, -dir)
 		return "blocked"
 	var facing := -global_transform.basis.z
 	facing.y = 0
@@ -2142,11 +2143,8 @@ func _blink(dir: Vector3, dist: float) -> void:
 			flat.y = 0
 			dist = minf(dist, flat.length() - 0.6)
 	dist = maxf(dist, 0.0)
-	var c := Color(1.0, 0.55, 0.4)
 	var start := global_position
-	Fx.sparks(get_parent(), global_position + Vector3.UP, -dir, 18, c)
 	global_position += dir * dist
-	Fx.sparks(get_parent(), global_position + Vector3.UP, dir, 18, c)
 	SkillFx.blink_smear(get_parent(), rig, start, global_position)
 	_iframes = 0.3
 	_play("blink")
@@ -2223,8 +2221,7 @@ func _grapple_enter(d: Dictionary) -> void:
 func _web_shot_fx(at: Vector3) -> void:
 	_cast_hand(0.5)
 	_rope.fire(_rope_hand(), at, Vector3.ZERO)
-	SkillFx.ring(get_parent(), at, SkillFx.C_WEB, 0.8, 0.3, (global_position + Vector3.UP - at).normalized())
-	Fx.sparks(get_parent(), at, (global_position - at).normalized(), 10, SkillFx.C_WEB)
+	SkillVfx.hook_hit(get_parent(), at, (global_position + Vector3.UP - at).normalized())
 
 
 func _grapple_target() -> Vector3:
@@ -2280,11 +2277,10 @@ func _use_iron() -> void:
 func _iron_enter(_d: Dictionary) -> void:
 	rig.set_pose(MoveSet.BODY_POSES.block, 22.0)
 	rig.glow(Color(1.0, 0.85, 0.35), 2.5)
-	SkillFx.body_ghost(get_parent(), rig, SkillFx.C_IRON, 0.45, 1.2, 0.0, 1.0, 0.0, 0.12)
-	SkillFx.ring(get_parent(), global_position + Vector3.UP * 0.1, SkillFx.C_IRON, 1.6, 0.4)
-	SkillFx.sigil(get_parent(), global_position, SkillFx.C_IRON, 1.5,
+	SkillFx.body_ghost(get_parent(), rig, SkillVfx.IRON, 0.45, 1.2, 0.0, 1.0, 0.0, 0.12)
+	SkillVfx.iron(get_parent(), global_position)
+	SkillFx.sigil(get_parent(), global_position, SkillVfx.IRON, 1.5,
 			float(CharacterBuild.SKILLS.iron_guard.duration) + 0.2, 1, self)
-	SkillFx.flash_light(get_parent(), global_position + Vector3.UP * 1.2, SkillFx.C_IRON, 2.0, 4.0, 0.3)
 	_iron_flash = 1.0
 
 
@@ -2333,11 +2329,10 @@ var _iron_flash := 0.0
 
 
 func _build_skill_fx() -> void:
-	_barrier = SkillFx.make_barrier(self, Vector3(0, 1.15, -0.72), 1.55)
-	_barrier.rotation.y = PI   # 막이 바깥(앞)을 보게
+	_barrier = SkillFx.make_barrier(self, Vector3(0, 1.15, -0.85), 1.75)
 	_mark_fx = SkillFx.make_mark(self, 2.25)
 	_slow_dial = SkillFx.make_slow_dial(self)
-	_iron_dome = SkillFx.make_dome(self, SkillFx.C_IRON, 1.15, 1.0)
+	_iron_dome = SkillFx.make_dome(self, SkillVfx.IRON, 1.15, 1.0)
 	_iron_dome.position = Vector3(0, 1.0, 0)
 	_iron_dome.scale = Vector3(1.0, 1.05, 1.0)
 	_sprint_trail = SkillFx.attach_sprint_trail(self)
@@ -2348,11 +2343,11 @@ func _skill_visuals(delta: float) -> void:
 	var world := get_parent()
 	# 분신: 사라질 때 몸이 빛 조각으로 흩어지며 위로 녹아 없어지고, 나타날 때 번쩍
 	if cloak and not _was_cloak:
-		SkillFx.body_ghost(world, rig, SkillFx.C_DECOY, 0.55, 1.3, 1.0, 1.0, 0.5, 0.06)
+		SkillFx.body_ghost(world, rig, SkillVfx.DECOY, 0.55, 1.3, 1.0, 1.0, 0.5, 0.06)
 	elif _was_cloak and not cloak and not dead:
 		rig.visible = true
-		SkillFx.body_ghost(world, rig, SkillFx.C_DECOY, 0.3, 1.4, 0.0, 1.0, 0.0, 0.1)
-		Fx.sparks(world, global_position + Vector3.UP, Vector3.UP, 14, SkillFx.C_DECOY)
+		SkillFx.body_ghost(world, rig, SkillVfx.DECOY, 0.3, 1.4, 0.0, 1.0, 0.0, 0.1)
+		SkillVfx.decoy_pop(world, global_position, false)
 	_was_cloak = cloak
 	rig.visible = not cloak
 	if cloak:
@@ -2360,7 +2355,7 @@ func _skill_visuals(delta: float) -> void:
 		_shimmer_t -= delta
 		if _shimmer_t <= 0.0:
 			_shimmer_t = 0.35
-			Fx.sparks(get_parent(), global_position + Vector3.UP * SkillFx.rng.randf_range(0.6, 1.6), Vector3.UP, 3, SkillFx.C_DECOY)
+			SkillVfx.shimmer(world, global_position + Vector3.UP * SkillFx.rng.randf_range(0.6, 1.6))
 	var t_now := Time.get_ticks_msec() * 0.001
 	SkillFx.set_slow_dial(_slow_dial, skills.slowed() and skills.slow_kind == "time" and not dead, t_now)
 	_iron_flash = maxf(_iron_flash - delta * 5.0, 0.0)
@@ -2385,24 +2380,18 @@ func _skill_visuals(delta: float) -> void:
 	SkillFx.animate_mark(_mark_fx, skills.is_marked() and not dead, Time.get_ticks_msec() * 0.001, 2.25)
 	var marked := skills.is_marked() and not dead
 	if marked and not _was_marked:
-		# 표식이 붙는 순간: 붙인 쪽 눈에서 붉은 빛줄기가 날아와 머리 위에서 고리가 터진다
+		# 표식이 붙는 순간: 머리 위에서 고리가 퍼진다 (날아오는 빛줄기는 붙인 쪽이 낸다)
 		var head := global_position + Vector3.UP * 2.25
-		if target != null and is_instance_valid(target):
-			var eye: Vector3 = target.global_position + Vector3.UP * 1.6
-			SkillFx.beam(world, eye, head, SkillFx.C_MARK, 0.09, 0.35)
-		SkillFx.ring(world, head, SkillFx.C_MARK, 0.9, 0.4, Vector3.UP)
+		SkillFx.ring(world, head, SkillVfx.MARK, 0.9, 0.4, Vector3.UP)
 		_mark_fx.scale = Vector3.ONE * 2.2
 		_mark_fx.create_tween().tween_property(_mark_fx, "scale", Vector3.ONE, 0.3).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	_was_marked = marked
 	_barrier_flash = maxf(_barrier_flash - delta * 4.0, 0.0)
 	var bar := skills.barrier_up() and not dead
 	if bar and not _was_barrier:
-		# 방벽이 튀어나오듯 펼쳐진다
-		_barrier.scale = Vector3(0.2, 0.2, 1)
-		_barrier.create_tween().tween_property(_barrier, "scale", Vector3.ONE, 0.16).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+		SkillVfx.reflect_open(world, _barrier.global_position, -global_basis.z)
 	elif _was_barrier and not bar:
-		# 사라질 때 육각 조각이 흩어진다
-		Fx.sparks(world, _barrier.global_position, -global_transform.basis.z, 22, Color(0.55, 0.9, 1.0))
+		SkillVfx.reflect_fade(world, _barrier.global_position, -global_basis.z, 0.9)
 	_was_barrier = bar
 	SkillFx.set_barrier(_barrier, bar,
 			skills.barrier_t / float(CharacterBuild.SKILLS.reflect.duration), _barrier_flash)
@@ -2438,13 +2427,15 @@ func _ghosts(delta: float, cloak: bool) -> void:
 	var hv := Vector2(velocity.x, velocity.z).length()
 	if skills.slowed() and skills.slow_kind == "time":
 		_ghost_t = 0.14
-		SkillFx.body_ghost(get_parent(), rig, SkillFx.C_SLOW, 0.6, 0.55, 1.0, -1.0)
+		SkillFx.body_ghost(get_parent(), rig, SkillVfx.SLOW, 0.6, 0.55, 1.0, -1.0)
 	elif skills.sprint_on and hv > 3.0:
 		_ghost_t = 0.11
-		SkillFx.body_ghost(get_parent(), rig, SkillFx.C_SPRINT, 0.26, 0.6)
+		SkillFx.body_ghost(get_parent(), rig, SkillVfx.SPRINT, 0.26, 0.6)
+		SkillVfx.wake(get_parent(), "sprint", global_position, velocity)
 	elif skills.haste_active() and hv > 3.0:
 		_ghost_t = 0.13
-		SkillFx.body_ghost(get_parent(), rig, SkillFx.C_HASTE, 0.24, 0.5)
+		SkillFx.body_ghost(get_parent(), rig, SkillVfx.HASTE, 0.24, 0.5)
+		SkillVfx.wake(get_parent(), "haste", global_position, velocity)
 	elif ms == "wallrun":
 		_ghost_t = 0.12
 		SkillFx.body_ghost(get_parent(), rig, C_WALLRUN, 0.22, 0.4)
@@ -2455,7 +2446,7 @@ func _ghosts(delta: float, cloak: bool) -> void:
 
 func _haste_fx() -> void:
 	rig.glow(Color(0.5, 1.0, 0.7), 1.2)
-	SkillFx.ring(get_parent(), global_position + Vector3.UP * 0.1, SkillFx.C_HASTE, 1.5, 0.35)
+	SkillVfx.haste(get_parent(), global_position)
 	Audio.play("haste", self)
 
 
@@ -2477,7 +2468,8 @@ func _rewind_begin_fx(dest: Vector3) -> void:
 	if is_instance_valid(_rw_dial):
 		_rw_dial.queue_free()
 	_rw_dial = SkillFx.make_dial(get_parent(), dest)
-	SkillFx.body_ghost(get_parent(), rig, SkillFx.C_REWIND, 0.6, 1.3, 1.0, 1.0)
+	SkillVfx.rewind_start(get_parent(), global_position)
+	SkillFx.body_ghost(get_parent(), rig, SkillVfx.REWIND, 0.6, 1.3, 1.0, 1.0)
 	Audio.play("rewind", self)
 	# 무기가 손에서 떨어져 그 자리에 남았다가, 감기는 시간에 끌려 손으로 돌아온다
 	if is_instance_valid(_rw_weapon):
@@ -2498,7 +2490,7 @@ func _rewind_visuals(delta: float) -> void:
 	_ghost_t -= delta
 	if _ghost_t <= 0.0:
 		_ghost_t = 0.05
-		SkillFx.body_ghost(get_parent(), rig, SkillFx.C_REWIND if SkillFx.rng.randf() < 0.7 else SkillFx.C_REWIND2,
+		SkillFx.body_ghost(get_parent(), rig, SkillVfx.REWIND if SkillFx.rng.randf() < 0.7 else SkillVfx.SWAP_B,
 				0.45, 0.5 + 0.4 * spd / 1.5, 1.0, 1.0)
 	if _rw_vis_t <= 0.0:
 		_rw_vis_t = 0.0
@@ -2507,9 +2499,8 @@ func _rewind_visuals(delta: float) -> void:
 		_rw_weapon = null
 		SkillFx.fade_dial(_rw_dial, _rw_spin)
 		_rw_dial = null
-		SkillFx.ring(get_parent(), global_position + Vector3.UP * 0.1, SkillFx.C_REWIND2, 1.8, 0.4)
-		SkillFx.body_ghost(get_parent(), rig, SkillFx.C_REWIND2, 0.35, 1.5, 0.0, 1.0, 0.0, 0.1)
-		Fx.sparks(get_parent(), global_position + Vector3.UP, Vector3.UP, 26, SkillFx.C_REWIND)
+		SkillVfx.rewind_end(get_parent(), global_position)
+		SkillFx.body_ghost(get_parent(), rig, SkillVfx.REWIND, 0.35, 1.5, 0.0, 1.0, 0.0, 0.1)
 		Audio.play("rewind_end", self)
 
 
@@ -2590,8 +2581,7 @@ func _after_skill_hit(r: String) -> void:
 ## 표식이 터졌다: 붉은 빛 구가 터지며 고리와 불꽃, 머리 위 문양이 조각나 흩어진다
 func _mark_burst() -> void:
 	var at := global_position + Vector3.UP * 1.3
-	SkillFx.burst(get_parent(), at, SkillFx.C_MARK, 1.3)
-	Fx.sparks(get_parent(), global_position + Vector3.UP * 2.25, Vector3.UP, 20, SkillFx.C_MARK)
+	SkillVfx.mark_burst(get_parent(), at)
 	Audio.play("mark_burst", self)
 
 
@@ -2659,8 +2649,8 @@ func _toggle_sprint() -> void:
 
 func _sprint_on_fx() -> void:
 	Audio.play("sprint_on", self)
-	SkillFx.ring(get_parent(), global_position + Vector3.UP * 0.1, SkillFx.C_SPRINT, 1.5, 0.35)
-	SkillFx.body_ghost(get_parent(), rig, SkillFx.C_SPRINT, 0.35, 1.2, 0.0, 1.0, 0.0, 0.1)
+	SkillVfx.sprint_on(get_parent(), global_position, global_basis.z)
+	SkillFx.body_ghost(get_parent(), rig, SkillVfx.SPRINT, 0.35, 1.2, 0.0, 1.0, 0.0, 0.1)
 
 
 func _use_mark() -> void:
@@ -2675,7 +2665,7 @@ func _use_mark() -> void:
 func _mark_cast_fx() -> void:
 	_cast_hand(0.4)
 	if target != null and is_instance_valid(target):
-		SkillFx.beam(get_parent(), global_position + Vector3.UP * 1.6, target.global_position + Vector3.UP * 1.3, SkillFx.C_MARK, 0.09, 0.4)
+		SkillVfx.mark_cast(get_parent(), global_position + Vector3.UP * 1.6, target.global_position + Vector3.UP * 1.3)
 	Audio.play("mark", self)
 
 
@@ -2691,8 +2681,7 @@ func _time_slow_fx(live := false) -> void:
 	var d: Dictionary = CharacterBuild.SKILLS.time_slow
 	TimeField.cast(get_parent(), self, global_position, float(d.range), float(d.get("area", 7.0)),
 			float(d.duration), float(d.slow), live)
-	Fx.sparks(get_parent(), global_position + Vector3.UP, Vector3.UP, 30, SkillFx.C_SLOW)
-	SkillFx.body_ghost(get_parent(), rig, SkillFx.C_SLOW, 0.5, 1.1, 1.0, -1.0, 0.0, 0.08)
+	SkillFx.body_ghost(get_parent(), rig, SkillVfx.SLOW, 0.5, 1.1, 1.0, -1.0, 0.0, 0.08)
 	_cast_hand(0.5)
 	Audio.play("time_slow", self)
 
@@ -2860,10 +2849,9 @@ func _hit_wall(data: Dictionary) -> bool:
 func _steal_fx() -> void:
 	combat_event.emit("상대가 스킬을 훔쳤다!", SkillFx.C_STEAL)
 	stats["skill_steal"] = stats.get("skill_steal", 0) + 1
-	SkillFx.ring(get_parent(), global_position + Vector3.UP * 0.1, SkillFx.C_STEAL, 1.4, 0.35)
-	SkillFx.body_ghost(get_parent(), rig, SkillFx.C_STEAL, 0.4, 1.0, 0.0, 1.0, 0.0, 0.1)
+	SkillFx.body_ghost(get_parent(), rig, SkillVfx.STEAL, 0.4, 1.0, 0.0, 1.0, 0.0, 0.1)
 	if target != null and is_instance_valid(target):
-		SkillFx.beam(get_parent(), target.global_position + Vector3.UP * 1.3, global_position + Vector3.UP * 1.3, SkillFx.C_STEAL, 0.07, 0.35)
+		SkillVfx.steal(get_parent(), target.global_position, global_position)
 	_play("steal")
 
 

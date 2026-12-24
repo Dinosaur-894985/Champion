@@ -839,8 +839,7 @@ func _physics_process(delta: float) -> void:
 		if _coyote <= 0.0 and _jump_released and skills.try_double_jump(JUMP_VELOCITY * 0.95):
 			_jump_buffer = 0.0
 			_play("double_jump")
-			Fx.sparks(get_parent(), global_position, Vector3.DOWN, 10, Color(0.85, 0.9, 1.0))
-			SkillFx.ring(get_parent(), global_position + Vector3.UP * 0.05, Color(0.85, 0.9, 1.0), 1.3, 0.35)
+			SkillVfx.air_jump(get_parent(), global_position)
 			_flourish_t = 0.0
 	if _jump_buffer > 0.0 and _coyote > 0.0 and stamina >= JUMP_COST * 0.5:
 		velocity.y = JUMP_VELOCITY
@@ -1667,7 +1666,7 @@ func _enter_active(data: Dictionary) -> void:
 		if _move == "heavy" and hop > 0.0 and not is_on_floor() and not _gust_hopped:
 			_gust_hopped = true
 			velocity.y = maxf(velocity.y, hop)
-			SkillFx.ring(get_parent(), global_position + Vector3.UP * 0.05, UltKit.C_TEMPEST, 1.5, 0.35)
+			SkillVfx.air_jump(get_parent(), global_position, UltKit.C_TEMPEST, true)
 	if data.has("hook_away"):
 		var ahead := -camera.global_transform.basis.z
 		WeaponKit.hook_fx(get_parent(), camera.global_position + Vector3.DOWN * 0.35, ahead, float(data.reach), float(data.active) * 1.4)
@@ -2121,6 +2120,8 @@ func _resolve_attack(info: Dictionary, attacker: Node3D) -> String:
 	if skills.barrier_up() and facing.normalized().dot(to_attacker.normalized()) > 0.1 and info.guard != "grab":
 		_barrier_flash = 1.0
 		_shake = maxf(_shake, 0.25)
+		var out := to_attacker.normalized()
+		SkillVfx.reflect_hit(get_parent(), camera.global_position + out * 1.5 + Vector3.DOWN * 0.25, out, not info.get("projectile", false))
 		if info.get("projectile", false):
 			# 반사 방벽: 날아온 것을 던진 사람에게 되돌려 보낸다
 			combat_event.emit("반사!", Color(0.55, 0.9, 1.0))
@@ -2130,12 +2131,11 @@ func _resolve_attack(info: Dictionary, attacker: Node3D) -> String:
 		skills.break_barrier()
 		combat_event.emit("방벽으로 막음!", Color(0.55, 0.9, 1.0))
 		_play(_wsnd("clash"), 1.1)
-		Fx.sparks(get_parent(), global_position + Vector3.UP * 1.3 + facing.normalized() * 0.7, to_attacker.normalized(), 30, Color(0.55, 0.9, 1.0))
 		return "blocked"
 	if sm.state == "iron":
 		# 철벽: 어느 방향이든, 어떤 공격이든 막는다. 기력도 줄지 않는다.
 		_play(_wsnd("clash"), 0.85)
-		Fx.sparks(get_parent(), _blade_tip.global_position, to_attacker.normalized(), 24, Color(1.0, 0.85, 0.4))
+		UltFx.block(get_parent(), "bulwark", camera.global_position + to_attacker.normalized() * 1.4 + Vector3.DOWN * 0.25, to_attacker.normalized())
 		combat_event.emit("철벽!", Color(1.0, 0.85, 0.4))
 		_shake = 0.3
 		_iron_flash = 1.0
@@ -2201,7 +2201,7 @@ func _after_skill_hit(result: String) -> void:
 	if skills.is_marked():
 		skills.consume_mark()
 		combat_event.emit("표식 폭발!", SkillFx.C_MARK)
-		SkillFx.ring(get_parent(), global_position + Vector3.UP * 1.2, SkillFx.C_MARK, 2.0, 0.4)
+		SkillFx.ring(get_parent(), global_position + Vector3.UP * 0.1, SkillVfx.MARK, 2.0, 0.45)
 		_play("mark_burst")
 		_shake = maxf(_shake, 0.35)
 	if skills.sprint_on:
@@ -2749,6 +2749,7 @@ func use_skill(skill: String) -> bool:
 			_play("haste")
 			camera.fov += 6.0
 			_scr_pulse = 0.6
+			SkillVfx.haste(get_parent(), global_position, -global_basis.z)
 		"iron_guard":
 			skills.use(skill)
 			_cancel_action()
@@ -2765,6 +2766,7 @@ func use_skill(skill: String) -> bool:
 		"reflect":
 			skills.use(skill)
 			_barrier_flash = 1.0
+			SkillVfx.reflect_open(get_parent(), camera.global_position - camera.global_basis.z * 1.6, -camera.global_basis.z)
 			combat_event.emit("반사 방벽!", Color(0.55, 0.9, 1.0))
 			_play("reflect")
 			_fp_cast(0.35)
@@ -2779,8 +2781,7 @@ func use_skill(skill: String) -> bool:
 			(foe.get("skills") as SkillKit).set_mark(float(CharacterBuild.SKILLS.mark.duration))
 			combat_event.emit("표식!", SkillFx.C_MARK)
 			var head := foe.global_position + Vector3.UP * 2.1 * _body_scale(foe)
-			Fx.sparks(get_parent(), head, Vector3.UP, 18, SkillFx.C_MARK)
-			SkillFx.beam(get_parent(), _rope_hand(), head, SkillFx.C_MARK, 0.06, 0.3)
+			SkillVfx.mark_cast(get_parent(), _rope_hand(), head)
 			_play("mark")
 			_fp_cast(0.35)
 		"swap":
@@ -2804,6 +2805,7 @@ func use_skill(skill: String) -> bool:
 			_play("sprint_on")
 			camera.fov += 7.0
 			_shake = maxf(_shake, 0.2)
+			SkillVfx.sprint_on(get_parent(), global_position, global_basis.z, true)
 	return true
 
 
@@ -2830,9 +2832,8 @@ var _cast_kind := ""
 
 
 func _build_skill_fx() -> void:
-	_barrier = SkillFx.make_barrier(camera, Vector3(0, -0.12, -0.95), 1.25)
-	_iron_shield = SkillFx.make_barrier(camera, Vector3(0, -0.1, -1.1), 1.05)
-	(_iron_shield.material_override as ShaderMaterial).set_shader_parameter("tint", SkillFx.C_IRON)
+	_barrier = SkillFx.make_barrier(camera, Vector3(0, -0.12, -1.15), 1.75, false, 0.75)
+	_iron_shield = SkillFx.make_barrier(camera, Vector3(0, -0.1, -1.2), 1.7, true, 0.8)
 	_screen = SkillFx.make_screen(self)
 	_cast_node = Node3D.new()
 	_cast_node.top_level = true
@@ -2846,11 +2847,8 @@ func _skill_fx_tick(delta: float) -> void:
 	_barrier_flash = maxf(_barrier_flash - delta * 4.0, 0.0)
 	var bt := float(CharacterBuild.SKILLS.reflect.duration)
 	var bar := skills.barrier_up() and not dead
-	if bar and not _was_barrier:
-		_barrier.scale = Vector3(0.25, 0.25, 1)
-		_barrier.create_tween().tween_property(_barrier, "scale", Vector3.ONE, 0.15).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-	elif _was_barrier and not bar:
-		Fx.sparks(get_parent(), _barrier.global_position, -camera.global_transform.basis.z, 22, Color(0.55, 0.9, 1.0))
+	if _was_barrier and not bar:
+		SkillVfx.reflect_fade(get_parent(), _barrier.global_position, -camera.global_basis.z, 0.9)
 	_was_barrier = bar
 	SkillFx.set_barrier(_barrier, bar, skills.barrier_t / bt, _barrier_flash)
 	_iron_flash = maxf(_iron_flash - delta * 5.0, 0.0)
@@ -2859,7 +2857,7 @@ func _skill_fx_tick(delta: float) -> void:
 	var shield := iron and _iron_flash > 0.03
 	SkillFx.set_barrier(_iron_shield, shield, 0.0, _iron_flash)
 	if shield:
-		(_iron_shield.material_override as ShaderMaterial).set_shader_parameter("strength", _iron_flash * 0.5)
+		(_iron_shield.material_override as ShaderMaterial).set_shader_parameter("amount", minf(_iron_flash * 1.2, 0.8))
 	_screen_tick(delta)
 	# 질주 모드: 무기가 금빛으로 달아오른다
 	var want := 1.0 if skills.sprint_on else 0.0
@@ -2996,7 +2994,8 @@ func _do_steal() -> bool:
 	if ok:
 		combat_event.emit("훔친 스킬: %s!" % CharacterBuild.SKILLS[s].name, SkillFx.C_STEAL)
 		_play("steal")
-		SkillFx.ring(get_parent(), global_position + Vector3.UP * 0.1, SkillFx.C_STEAL, 1.4, 0.35)
+		if opponent != null and is_instance_valid(opponent):
+			SkillVfx.steal(get_parent(), opponent.global_position, global_position, true)
 	return ok
 
 
@@ -3034,7 +3033,6 @@ func _do_time_slow() -> void:
 			float(d.duration), float(d.slow), true)
 	combat_event.emit("시간 감속!" + ("  %d명" % n if n > 1 else ""), SkillFx.C_SLOW)
 	_slow_cast_pulse = 1.0
-	Fx.sparks(get_parent(), global_position + Vector3.UP, Vector3.UP, 30, SkillFx.C_SLOW)
 	_play("time_slow")
 	_fp_cast(0.45)
 	camera.fov -= 6.0
@@ -3059,6 +3057,7 @@ func _do_rewind() -> void:
 	var heal := rewind_run.heal_amount()
 	combat_event.emit("되감기!" + ("  체력 +%d" % heal if heal > 0 else ""), SkillFx.C_REWIND)
 	_play("rewind")
+	SkillVfx.rewind_start(get_parent(), global_position, true)
 	camera.fov -= 8.0
 	# 무기가 손에서 떨어져 그 자리에 남았다가, 감기는 시간에 끌려 손으로 돌아온다
 	_rw_weapon = LooseWeapon.drop(get_parent(), _fp_weapon_nodes(), rewind_run.time,
@@ -3093,8 +3092,7 @@ func _rewind_step(delta: float) -> void:
 		_roll = 0.0
 		camera.fov += 14.0
 		_scr.blink = 0.7
-		Fx.sparks(get_parent(), global_position + Vector3.UP, Vector3.UP, 26, SkillFx.C_REWIND)
-		SkillFx.ring(get_parent(), global_position + Vector3.UP * 0.05, SkillFx.C_REWIND2, 1.8, 0.4)
+		SkillVfx.rewind_end(get_parent(), global_position, true)
 		_play("rewind_end")
 
 
@@ -3202,7 +3200,7 @@ func blink_toward(dir: Vector3) -> void:
 			hp_flat.y = 0
 			dist = minf(dist, hp_flat.length() - 0.55)
 	dist = maxf(dist, 0.0)
-	var start := global_position + Vector3.UP * 1.0
+	var start := global_position
 	global_position += dir * dist
 	velocity.x = dir.x * 7.0
 	velocity.z = dir.z * 7.0
@@ -3211,13 +3209,10 @@ func blink_toward(dir: Vector3) -> void:
 	_iframes = 0.3
 	_since_dash = 0.0
 	_counter_used = false
-	var c := Color(0.6, 0.75, 1.0)
-	Fx.sparks(get_parent(), start, -dir, 18, c)
-	Fx.sparks(get_parent(), global_position + Vector3.UP * 1.0, dir, 18, c)
 	camera.fov += 14.0
 	_roll = -signf(input_side(dir)) * deg_to_rad(6.0)
 	_scr.blink = 1.0
-	SkillFx.beam(get_parent(), start, global_position + Vector3.UP * 1.0, SkillFx.C_BLINK, 0.09, 0.25)
+	SkillVfx.blink(get_parent(), start, global_position, true)
 	_play("blink")
 
 
@@ -3387,8 +3382,7 @@ func _grapple_enter(d: Dictionary) -> void:
 		var flat := Vector3(to.x, 0, to.z).normalized()
 		velocity += flat * 4.0 + Vector3.UP * 3.5 if is_on_floor() else flat * 2.0
 	if not _hooking:
-		SkillFx.ring(get_parent(), _grap_point, SkillFx.C_WEB, 0.8, 0.3, d.get("normal", Vector3.UP))
-		Fx.sparks(get_parent(), _grap_point, d.get("normal", Vector3.UP), 10, SkillFx.C_WEB)
+		SkillVfx.hook_hit(get_parent(), _grap_point, d.get("normal", Vector3.UP))
 	_pose_to(Weapons.fp_pose(weapon, "wallrun"), 0.1)
 	_play("grapple")
 	_update_rope()
@@ -3648,8 +3642,7 @@ func _super_jump() -> void:
 	velocity = keep + Vector3.UP * GRAPPLE_SUPER_JUMP
 	_flying = keep.length() > 6.0
 	_fly_grace = 0.25
-	SkillFx.ring(get_parent(), global_position + Vector3.UP * 0.05, SkillFx.C_WEB, 1.3, 0.35)
-	Fx.sparks(get_parent(), global_position + Vector3.UP * 0.1, Vector3.UP, 14, SkillFx.C_WEB)
+	SkillVfx.air_jump(get_parent(), global_position + Vector3.UP * 0.05, SkillVfx.HOOK, true)
 	_play("jump")
 	_orbit = false
 	sm.go("free")
@@ -3688,12 +3681,10 @@ func _iron_enter(_d: Dictionary) -> void:
 	combat_event.emit("철벽!", Color(1.0, 0.85, 0.4))
 	_play("iron")
 	# 발밑 육각 고리 + 눈앞 금빛 육각 방패가 '쾅' 하고 펼쳐진다
-	SkillFx.sigil(get_parent(), global_position, SkillFx.C_IRON, 1.5,
+	SkillFx.sigil(get_parent(), global_position, SkillVfx.IRON, 1.5,
 			float(CharacterBuild.SKILLS.iron_guard.duration) + 0.2, 1, self)
-	SkillFx.flash_light(get_parent(), global_position + Vector3.UP * 1.2, SkillFx.C_IRON, 2.0, 4.0, 0.3)
+	SkillVfx.iron(get_parent(), global_position, true)
 	_iron_flash = 1.0
-	_iron_shield.scale = Vector3(0.3, 0.3, 1)
-	_iron_shield.create_tween().tween_property(_iron_shield, "scale", Vector3.ONE, 0.14).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	_shake = maxf(_shake, 0.2)
 
 

@@ -3,7 +3,7 @@ extends RefCounted
 ## 새 특수 스킬(분신, 시간 감속, 반사 방벽, 되감기, 표식, 질주 모드)의 눈에 보이는 효과.
 ## 플레이어와 AI 가 같이 쓴다. 수치는 CharacterBuild.SKILLS, 지속 상태는 SkillKit.
 
-const BARRIER_SHADER := preload("res://scripts/shaders/barrier.gdshader")
+const MIRROR_SHADER := preload("res://scripts/shaders/fx_mirror.gdshader")
 const GHOST_SHADER := preload("res://scripts/shaders/ghost.gdshader")
 const DIAL_SHADER := preload("res://scripts/shaders/clock_dial.gdshader")
 const SCREEN_SHADER := preload("res://scripts/shaders/skill_screen.gdshader")
@@ -19,7 +19,7 @@ static var rng := RandomNumberGenerator.new()
 
 ## 벽타기: 손발이 벽을 차는 자리에 작은 먼지·빛 부스러기
 static func wall_puff(world: Node, pos: Vector3, normal: Vector3) -> void:
-	Fx.sparks(world, pos, normal, 5, Color(0.92, 0.95, 1.0))
+	SkillVfx.wall_puff(world, pos, normal)
 
 
 ## 갈고리 줄: 가늘고 살짝 빛나는 하얀 줄 (거미줄처럼). 사슬낫 사슬은 따로 (ChainFx)
@@ -31,7 +31,7 @@ static func web_material() -> StandardMaterial3D:
 	return m
 
 
-## 점멸: 출발점에서 도착점까지 몸 모양 잔상이 늘어서며 빠르게 사라지고, 가운데로 빛줄기 두 가닥
+## 점멸: 출발점에서 도착점까지 몸 모양 잔상이 늘어서며 빠르게 사라진다 + SkillVfx.blink
 static func blink_smear(world: Node, rig: Node3D, from: Vector3, to: Vector3) -> void:
 	if world == null or rig == null:
 		return
@@ -42,12 +42,10 @@ static func blink_smear(world: Node, rig: Node3D, from: Vector3, to: Vector3) ->
 	for i in 4:
 		var k := float(i) / 4.0
 		rig.global_position = from + off * k
-		SkillFx.body_ghost(world, rig, C_BLINK.lerp(Color.WHITE, k * 0.5), 0.18 + 0.08 * k, 0.45 + 0.5 * k, 1.0, -1.0)
+		SkillFx.body_ghost(world, rig, SkillVfx.BLINK, 0.2 + 0.1 * k, 0.55 + 0.5 * k, 1.0, -1.0)
 	rig.global_position = keep
-	var side := off.normalized().cross(Vector3.UP).normalized() * 0.18
-	beam(world, from + Vector3.UP * 1.2 + side, to + Vector3.UP * 1.2 + side, C_BLINK, 0.05, 0.22)
-	beam(world, from + Vector3.UP * 0.7 - side, to + Vector3.UP * 0.7 - side, Color.WHITE, 0.04, 0.18)
-	ring(world, to + Vector3.UP * 1.0, C_BLINK, 1.4, 0.25, off.normalized())
+	SkillVfx.blink(world, from, to)
+
 const C_SLOW := Color(0.45, 0.7, 1.0)
 const C_MARK := Color(1.0, 0.3, 0.25)
 const C_SPRINT := Color(1.0, 0.72, 0.25)
@@ -56,31 +54,47 @@ const C_DECOY := Color(0.75, 0.9, 1.0)
 const C_STEAL := Color(0.72, 1.0, 0.35)
 
 
-## 반사 방벽: 둥근 육각 무늬 막. parent 앞쪽에 붙인다. 보이고 숨기는 것은 부르는 쪽이.
-static func make_barrier(parent: Node3D, local_pos: Vector3, size: float) -> MeshInstance3D:
-	var mi := MeshInstance3D.new()
-	var q := QuadMesh.new()
-	q.size = Vector2(size, size * 1.15)
-	mi.mesh = q
-	var m := ShaderMaterial.new()
-	m.shader = BARRIER_SHADER
-	mi.material_override = m
-	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+## 눈앞의 막. parent 앞쪽(-Z)에 붙인다. 보이고 숨기는 것은 부르는 쪽이.
+## shield = false 반사 방벽(조각 거울), true 철벽(금빛 육각 방패). clear = 1 이면 가운데를 비운다 (1인칭)
+static func make_barrier(parent: Node3D, local_pos: Vector3, size: float, shield := false, clear := 0.0) -> MeshInstance3D:
+	var mi := Vfx.plane(parent, UltFx._shield_mesh() if shield else mirror_mesh(), UltFx.SHIELD if shield else MIRROR_SHADER,
+			SkillVfx.IRON if shield else SkillVfx.REFLECT, 2)
+	mi.scale = Vector3(size, size * 1.1, size) * 0.5
 	mi.position = local_pos
 	mi.visible = false
-	parent.add_child(mi)
+	UltFx._vals(mi, {"amount": 0.0, "flash": 0.0, "open": 0.0, "clear": clear})
 	return mi
 
 
-## 방벽 밝기 (t: 남은 비율, flash: 막는 순간 번쩍)
+## 살짝 오목한 둥근 거울 (앞 = -Z). UV2 = -1~1
+static func mirror_mesh() -> Mesh:
+	return UltFx._mesh("mirror", func():
+		var st := SurfaceTool.new()
+		st.begin(Mesh.PRIMITIVE_TRIANGLES)
+		var rings := 5
+		var n := 28
+		for r in rings:
+			for i in n:
+				for t in [[r, i], [r + 1, i], [r + 1, i + 1], [r, i], [r + 1, i + 1], [r, i + 1]]:
+					var a := TAU * float(t[1]) / float(n)
+					var p := Vector2(cos(a), sin(a)) * float(t[0]) / float(rings)
+					st.set_uv2(p)
+					st.add_vertex(Vector3(p.x, p.y, 0.42 * p.length_squared()))
+		return st.commit())
+
+
+## 방벽 밝기 (left_ratio: 남은 비율, flash: 막는 순간 번쩍). 켜지면 가운데서부터 조각이 맞춰진다
 static func set_barrier(mi: MeshInstance3D, on: bool, left_ratio: float, flash: float) -> void:
 	if mi == null:
 		return
-	mi.visible = on
+	var m := mi.material_override as ShaderMaterial
+	if on != mi.visible:
+		mi.visible = on
+		m.set_shader_parameter("open", 0.0)
 	if not on:
 		return
-	var m := mi.material_override as ShaderMaterial
-	m.set_shader_parameter("strength", clampf(0.55 + left_ratio * 0.6, 0.0, 1.2))
+	m.set_shader_parameter("open", minf(float(m.get_shader_parameter("open")) + mi.get_process_delta_time() * 7.0, 1.0))
+	m.set_shader_parameter("amount", clampf(0.55 + left_ratio * 0.6, 0.0, 1.0))
 	m.set_shader_parameter("flash", flash)
 
 
@@ -92,7 +106,7 @@ static func make_mark(parent: Node3D, height: float) -> MeshInstance3D:
 	mi.mesh = q
 	var m := ShaderMaterial.new()
 	m.shader = SIGIL_TOP_SHADER
-	m.set_shader_parameter("tint", C_MARK)
+	m.set_shader_parameter("tint", SkillVfx.MARK)
 	m.set_shader_parameter("tint2", Color(1.0, 0.92, 0.85))
 	m.set_shader_parameter("style", 2)
 	m.set_shader_parameter("billboard", true)
@@ -207,7 +221,7 @@ static func make_dial(world: Node, pos: Vector3, radius := 1.15) -> MeshInstance
 	mi.mesh = q
 	var m := ShaderMaterial.new()
 	m.shader = DIAL_SHADER
-	m.set_shader_parameter("tint", C_REWIND)
+	m.set_shader_parameter("tint", SkillVfx.REWIND)
 	m.set_shader_parameter("tint2", C_REWIND2)
 	m.set_shader_parameter("amount", 0.0)
 	mi.material_override = m
@@ -246,84 +260,37 @@ static func fade_dial(mi: MeshInstance3D, spin: float) -> void:
 static func ring(world: Node, pos: Vector3, color: Color, radius := 1.6, life := 0.4, normal := Vector3.UP) -> void:
 	if world == null:
 		return
-	var mi := MeshInstance3D.new()
-	var t := TorusMesh.new()
-	t.inner_radius = 0.86
-	t.outer_radius = 1.0
-	t.rings = 24
-	t.ring_segments = 6
-	mi.mesh = t
-	var m := StandardMaterial3D.new()
-	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	m.albedo_color = Color(color, 0.85)
-	m.disable_fog = true
-	mi.material_override = m
-	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	world.add_child(mi)
+	var mi := UltFx.spin_disc(world, color, 0.2, {"arms": 3.0, "band": 0.86, "band_w": 0.13, "tail": 1.1, "fill": 0.35, "twist": 5.0}, 1)
 	mi.global_position = pos
 	if absf(normal.normalized().dot(Vector3.UP)) < 0.99:
 		mi.global_basis = Basis(Quaternion(Vector3.UP, normal.normalized()))
-	mi.scale = Vector3(0.15, 0.4, 0.15) * radius
-	var tw := mi.create_tween()
-	tw.tween_property(mi, "scale", Vector3(1.0, 0.15, 1.0) * radius, life).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_CUBIC)
-	tw.parallel().tween_property(m, "albedo_color:a", 0.0, life).set_ease(Tween.EASE_IN)
-	tw.tween_callback(mi.queue_free)
-
+	mi.scale = Vector3.ONE * radius * 0.2
+	var m := mi.material_override as ShaderMaterial
+	var tw := mi.create_tween().set_parallel(true)
+	tw.tween_property(mi, "scale", Vector3.ONE * radius, life).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_CUBIC)
+	tw.tween_property(m, "shader_parameter/phase", 5.0, life).from(0.0).set_ease(Tween.EASE_OUT)
+	tw.tween_property(m, "shader_parameter/amount", 0.0, life).from(1.0).set_ease(Tween.EASE_IN)
+	tw.chain().tween_callback(mi.queue_free)
 
 ## 둥글게 퍼지는 빛 막 (시간 감속: 시전자에서 퍼져 나가는 파동)
 static func wave(world: Node, pos: Vector3, color: Color, radius := 6.0, life := 0.6) -> void:
 	if world == null:
 		return
-	var mi := MeshInstance3D.new()
-	var sm := SphereMesh.new()
-	sm.radius = 1.0
-	sm.height = 2.0
-	sm.radial_segments = 32
-	sm.rings = 16
-	mi.mesh = sm
-	var m := ShaderMaterial.new()
-	m.shader = GHOST_SHADER
-	m.set_shader_parameter("tint", color)
-	m.set_shader_parameter("fade", 1.2)
-	m.set_shader_parameter("lines", 0.6)
-	m.set_shader_parameter("flow", -0.5)
-	mi.material_override = m
-	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	world.add_child(mi)
+	var mi := make_dome(world, color, 1.0)
 	mi.global_position = pos
 	mi.scale = Vector3.ONE * 0.3
+	var m := mi.material_override as ShaderMaterial
+	m.set_shader_parameter("foot", 1.0)
+	m.set_shader_parameter("base", 0.0)
+	set_dome(mi, 1.0, 0.3)
 	var tw := mi.create_tween()
 	tw.tween_property(mi, "scale", Vector3.ONE * radius, life).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_CUBIC)
-	tw.parallel().tween_property(m, "shader_parameter/fade", 0.0, life).set_ease(Tween.EASE_IN)
+	tw.parallel().tween_property(m, "shader_parameter/fade", 0.0, life).from(1.0).set_ease(Tween.EASE_IN)
 	tw.tween_callback(mi.queue_free)
-
 
 ## a 에서 b 로 쏘아지는 가는 빛줄기 (표식: 눈에서 상대에게, 점멸: 출발점과 도착점 사이)
 static func beam(world: Node, a: Vector3, b: Vector3, color: Color, width := 0.09, life := 0.35) -> void:
-	if world == null or a.distance_to(b) < 0.05:
-		return
-	var mi := MeshInstance3D.new()
-	var bx := BoxMesh.new()
-	bx.size = Vector3(width, width, 1.0)
-	mi.mesh = bx
-	var m := StandardMaterial3D.new()
-	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	m.albedo_color = Color(color, 0.9)
-	m.disable_fog = true
-	mi.material_override = m
-	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	world.add_child(mi)
-	var up := Vector3.UP if absf((b - a).normalized().y) < 0.98 else Vector3.RIGHT
-	mi.global_transform = Transform3D(Basis.looking_at(b - a, up), (a + b) * 0.5)
-	var len := a.distance_to(b)
-	mi.scale = Vector3(1, 1, len)
-	var tw := mi.create_tween()
-	tw.tween_property(mi, "scale", Vector3(0.1, 0.1, len), life).set_ease(Tween.EASE_IN)
-	tw.parallel().tween_property(m, "albedo_color:a", 0.0, life)
-	tw.tween_callback(mi.queue_free)
-
+	UltFx.beam(world, a, b, color, width * 3.0, life, false, true)
 
 ## ---------------- 1인칭 화면 효과 ----------------
 
@@ -354,38 +321,6 @@ static func set_screen(r: ColorRect, vals: Dictionary) -> void:
 		if k != "spin" and float(vals[k]) > 0.002:
 			any = true
 	r.visible = any
-
-
-## 되감기: 지나온 길에 희미한 잔상이 남았다가 사라진다
-static func rewind_trail(world: Node, path: Array, color := C_REWIND) -> void:
-	if world == null or path.size() < 2:
-		return
-	var n := mini(path.size(), 7)
-	for i in n:
-		var p: Vector3 = path[int(float(i) / float(n - 1) * float(path.size() - 1))] if n > 1 else path[0]
-		var mi := MeshInstance3D.new()
-		var cap := CapsuleMesh.new()
-		cap.radius = 0.32
-		cap.height = 1.75
-		cap.radial_segments = 10
-		cap.rings = 3
-		mi.mesh = cap
-		var m := StandardMaterial3D.new()
-		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		m.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
-		var a := 0.12 + 0.28 * float(i) / float(maxi(n - 1, 1))
-		m.albedo_color = Color(color, a)
-		m.disable_fog = true
-		mi.material_override = m
-		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		world.add_child(mi)
-		mi.global_position = p + Vector3.UP * 0.9
-		var tw := mi.create_tween()
-		tw.tween_interval(0.05 * float(n - i))
-		tw.tween_property(m, "albedo_color:a", 0.0, 0.45)
-		tw.tween_callback(mi.queue_free)
-	Fx.sparks(world, (path[0] as Vector3) + Vector3.UP, Vector3.UP, 26, color)
 
 
 ## 질주 모드: 몸 뒤로 남는 금빛 자취 (머리 높이와 허리 높이 사이 띠). 상대가 보고 읽을 수 있게.
@@ -473,66 +408,14 @@ static func flash_light(world: Node, pos: Vector3, color: Color, energy := 3.0, 
 static func burst(world: Node, pos: Vector3, color: Color, size := 1.0, light := true) -> void:
 	if world == null:
 		return
-	var mi := MeshInstance3D.new()
-	var sm := SphereMesh.new()
-	sm.radius = 1.0
-	sm.height = 2.0
-	sm.radial_segments = 16
-	sm.rings = 8
-	mi.mesh = sm
-	var m := ShaderMaterial.new()
-	m.shader = DOME_SHADER
-	m.set_shader_parameter("tint", color)
-	m.set_shader_parameter("fade", 1.0)
-	m.set_shader_parameter("flash", 1.0)
-	m.set_shader_parameter("flow", 0.0)
-	mi.material_override = m
-	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	world.add_child(mi)
-	mi.global_position = pos
-	mi.scale = Vector3.ONE * 0.15 * size
-	var tw := mi.create_tween()
-	tw.tween_property(mi, "scale", Vector3.ONE * 0.85 * size, 0.2).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_CUBIC)
-	tw.parallel().tween_property(m, "shader_parameter/fade", 0.0, 0.22).set_ease(Tween.EASE_IN)
-	tw.tween_callback(mi.queue_free)
+	var s := Vfx.Sprites.new()
+	s.add(Vfx.T_STAR, Vfx.GLOW, pos, Vector3.ZERO, color, {"size": 1.1 * size, "size2": 0.3 * size, "life": 0.18, "rot": 0.0, "bright": 2.0})
+	s.add(Vfx.pick(Vfx.T_BURST), Vfx.GLOW, pos, Vector3.ZERO, color, {"size": 0.35 * size, "size2": 1.2 * size, "life": 0.2, "bright": 1.6})
+	UltFx._bits(s, int(10 + 10 * size), pos, Vector3.ZERO, color, 3.0, 9.0)
+	s.play(world, -1000.0, false, 3)
 	ring(world, pos, color, 1.4 * size, 0.32, Vector3.UP)
-	Fx.sparks(world, pos, Vector3.UP, int(14 + 10 * size), color.lerp(Color.WHITE, 0.35))
 	if light:
 		flash_light(world, pos, color, 2.2 + size, 4.0 + 2.5 * size, 0.25)
-
-
-## 바닥에서 솟는 빛기둥 (필살기 발동). 줄무늬가 위로 흐르고 위가 옅다.
-static func pillar(world: Node, pos: Vector3, color: Color, height := 4.0, radius := 0.75, life := 0.6) -> void:
-	if world == null:
-		return
-	var mi := MeshInstance3D.new()
-	var cm := CylinderMesh.new()
-	cm.top_radius = radius * 0.55
-	cm.bottom_radius = radius
-	cm.height = 1.0
-	cm.radial_segments = 20
-	cm.rings = 1
-	cm.cap_top = false
-	cm.cap_bottom = false
-	mi.mesh = cm
-	var m := ShaderMaterial.new()
-	m.shader = GHOST_SHADER
-	m.set_shader_parameter("tint", color)
-	m.set_shader_parameter("fade", 1.3)
-	m.set_shader_parameter("lines", 0.8)
-	m.set_shader_parameter("flow", 2.0)
-	mi.material_override = m
-	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	world.add_child(mi)
-	mi.global_position = pos + Vector3.UP * height * 0.5
-	mi.scale = Vector3(0.3, height * 0.2, 0.3)
-	var tw := mi.create_tween()
-	tw.tween_property(mi, "scale", Vector3(1.0, height, 1.0), life * 0.3).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_CUBIC)
-	tw.parallel().tween_property(mi, "position:y", mi.position.y + height * 0.0, life * 0.3)
-	tw.tween_property(mi, "scale", Vector3(0.05, height * 1.15, 0.05), life * 0.7).set_ease(Tween.EASE_IN).set_trans(Tween.TRANS_QUAD)
-	tw.parallel().tween_property(m, "shader_parameter/fade", 0.0, life * 0.7)
-	tw.tween_callback(mi.queue_free)
-
 
 ## 둥근 막 하나 (시간 감속 구역, 철벽 껍데기). 보이고 사라지는 것은 부르는 쪽이 fade 로.
 static func make_dome(parent: Node, color: Color, radius := 1.0, hex := 0.0) -> MeshInstance3D:
@@ -574,7 +457,7 @@ static func make_slow_dial(parent: Node3D, radius := 0.85) -> MeshInstance3D:
 	mi.mesh = q
 	var m := ShaderMaterial.new()
 	m.shader = DIAL_SHADER
-	m.set_shader_parameter("tint", C_SLOW)
+	m.set_shader_parameter("tint", SkillVfx.SLOW)
 	m.set_shader_parameter("tint2", Color(0.85, 0.95, 1.0))
 	m.set_shader_parameter("amount", 0.0)
 	mi.material_override = m

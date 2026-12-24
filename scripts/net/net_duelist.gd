@@ -364,8 +364,8 @@ func net_skill(skill: String, m: Dictionary) -> void:
 			skills._haste_t = float(CharacterBuild.SKILLS.haste.duration)
 			_haste_fx()
 		"iron_guard":
-			SkillFx.body_ghost(get_parent(), rig, SkillFx.C_IRON, 0.45, 1.2, 0.0, 1.0, 0.0, 0.12)
-			SkillFx.ring(get_parent(), global_position + Vector3.UP * 0.1, SkillFx.C_IRON, 1.6, 0.4)
+			SkillFx.body_ghost(get_parent(), rig, SkillVfx.IRON, 0.45, 1.2, 0.0, 1.0, 0.0, 0.12)
+			SkillVfx.iron(get_parent(), global_position)
 		"cloak_off":
 			skills.cloak_t = 0.0
 
@@ -477,6 +477,7 @@ func take_hit(info: Dictionary, _from: Vector3, attacker: Node3D = null) -> Stri
 		return "pending"
 	if info.get("projectile", false) and skills.barrier_up():
 		_barrier_flash = 1.0
+		SkillVfx.reflect_hit(get_parent(), _barrier.global_position, -global_basis.z, false)
 		return "blocked"   # 상대 방벽 (되돌아오는 것은 상대 컴퓨터가 정해서 보낸다)
 	if Weapons.move(w, mv).has("projectile") or (mv == "special" and str(Weapons.move(w, "special").get("effect", "")) in ["storm", "volley"]):
 		return "none"

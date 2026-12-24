@@ -64,8 +64,11 @@ void vertex() {
 	} else if (INSTANCE_CUSTOM.y > 0.001) {
 		// 날아가는 쪽으로 길쭉한 불티
 		vec3 v = (VIEW_MATRIX * vec4(vel * slow + vec3(0.0, -INSTANCE_CUSTOM.z * t, 0.0), 0.0)).xyz;
-		vec2 ax = length(v.xy) > 0.001 ? normalize(v.xy) : vec2(0.0, 1.0);
-		vp.xy += ax * q.y * size * (1.0 + INSTANCE_CUSTOM.y * length(v.xy)) + vec2(ax.y, -ax.x) * q.x * size;
+		// 화면에서 보이는 방향: 나에게 다가오는 것은 가운데에서 바깥으로 뻗는다
+		vec2 seen = v.xy + vp.xy * v.z / max(-vp.z, 0.5);
+		float run = length(seen);
+		vec2 ax = run > 0.001 ? seen / run : vec2(0.0, 1.0);
+		vp.xy += ax * q.y * size * (1.0 + INSTANCE_CUSTOM.y * min(run, length(v))) + vec2(ax.y, -ax.x) * q.x * size;
 	} else {
 		vec2 o = r * q * size;
 		vp.xy += o;
