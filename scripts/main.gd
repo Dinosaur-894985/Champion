@@ -61,6 +61,8 @@ var tutorial: Tutorial
 var practice_ground: PracticeGround
 ## 에임 연습 (mode "aim")
 var aim: AimChallenge
+## 보스전 (mode "boss")
+var boss_fight: BossFight
 var hud: CanvasLayer
 var hits := 0
 var knockdowns := 0
@@ -125,7 +127,7 @@ func _ready() -> void:
 	# 앞 장면에서 불러오는 화면을 켜고 왔으면 그대로 켠 채 시작한다 (준비가 끝나면 _reveal 이 걷는다)
 	if HUD_SCRIPT.loading_carry:
 		var m: Dictionary = Arena.MAPS.get(arena_map(), {}) if mode in ["duel", "aim"] else {}
-		hud.show_loading(str(m.get("name", "")))
+		hud.show_loading("거상의 제단" if mode == "boss" else str(m.get("name", "")))
 	elif first_launch and OS.has_feature("web"):
 		# 웹은 처음 켤 때도 그림 재료를 준비하느라 몇 초 멈춘다 → 페이지 쪽 움직이는 줄이 이어지게 불러오는 화면으로 시작
 		hud.show_loading("")
@@ -137,6 +139,8 @@ func _ready() -> void:
 		_setup_tutorial()
 	elif mode == "aim":
 		_setup_aim()
+	elif mode == "boss":
+		_setup_boss()
 	else:
 		_setup_practice()
 	_setup_arena_events()
@@ -147,7 +151,7 @@ func _ready() -> void:
 	if first_launch or mode in ["practice", "tutorial", "aim"]:
 		Audio.music("menu")
 	# 경기장 배경 소리 (바람·새·물결). 처음 화면에선 끈다. 협곡 훈련장은 하늘 경기장의 바람 소리
-	Audio.ambience("" if first_launch else ("sky" if theme == "train" else theme))
+	Audio.ambience("" if first_launch else ("sky" if theme in ["train", "altar"] else theme))
 	if first_launch:
 		hud.show_menu("start")
 		_settle_rank_pending()
@@ -164,6 +168,8 @@ func _ready() -> void:
 			_countdown()   # 온라인은 둘 다 준비되면 NetMatch 가 시작한다
 		elif mode == "aim":
 			_aim_countdown()
+		elif mode == "boss":
+			_boss_intro()
 
 
 func _setup_practice() -> void:
@@ -212,6 +218,41 @@ func _setup_aim() -> void:
 		Audio.stinger("victory", "menu")
 		hud.aim_result = [score, best, new_best]
 		get_tree().create_timer(1.8, false).timeout.connect(func(): hud.show_menu("aim_done")))
+
+
+## 보스전: 전용 맵(거상의 제단)에서 거상 하나와 싸운다 (scripts/boss)
+func _setup_boss() -> void:
+	player.position = arena.place(BossFight.START)
+	player.rotation.y = arena.yaw(0.0)
+	hud.set_mode("boss")
+	boss_fight = BossFight.new()
+	boss_fight.name = "BossFight"
+	add_child(boss_fight)
+	boss_fight.setup(self, ai_difficulty())
+	boss_fight.finished.connect(_on_boss_end)
+	_count_stats()
+
+
+func _boss_intro() -> void:
+	player.controls_enabled = false
+	if _revealing:
+		await revealed
+	while hud.is_loading() or hud.is_covered():
+		await get_tree().process_frame
+	boss_fight.begin()
+
+
+## 보스전이 끝났다: 가장 빠른 기록과 무기 숙련도를 남기고 결과 화면으로
+func _on_boss_end(won: bool) -> void:
+	hud.result = {"stats": stats.duplicate(), "time": boss_fight.time, "record": {}}
+	hud.boss_result = {"best": BossFight.best_time(ai_difficulty()), "new": false, "phase": boss_fight.boss.phase}
+	if record_results:
+		var had := WeaponMastery.xp(player.weapon)
+		hud.result.mastery = WeaponMastery.add_match(player.weapon, boss_fight.boss.phase, won, had)
+		if won:
+			hud.boss_result.new = BossFight.save_time(ai_difficulty(), boss_fight.time)
+			hud.boss_result.best = BossFight.best_time(ai_difficulty())
+	hud.show_menu("boss_win" if won else "boss_lose")
 
 
 func _aim_countdown() -> void:
@@ -773,12 +814,16 @@ static func practice_map_on() -> bool:
 static func arena_theme() -> String:
 	if practice_map_on():
 		return "train"   # 연습장 전용 맵 (협곡 훈련장)
+	if next_mode == "boss":
+		return "altar"   # 보스전 전용 맵 (거상의 제단)
 	return str(Arena.MAPS[arena_map()].theme)
 
 
 static func arena_layout() -> String:
 	if practice_map_on():
 		return "p"
+	if next_mode == "boss":
+		return "boss"
 	return str(Arena.MAPS[arena_map()].layout)
 
 
@@ -802,7 +847,7 @@ static func set_mix_choice(c: String) -> void:
 static func arena_mix_seed(for_mode: String, real_game := true) -> int:
 	if mix_override >= 0:
 		return mix_override
-	if for_mode in ["tutorial", "practice", "aim"] or not real_game:
+	if for_mode in ["tutorial", "practice", "aim", "boss"] or not real_game:
 		return 0
 	var base := 0
 	if Net.online:
@@ -1290,6 +1335,8 @@ func _on_menu_choice(choice: String) -> void:
 	match choice:
 		"opponent":
 			hud.show_menu("opponent")
+		"boss_menu":
+			hud.show_menu("boss")
 		"presets":
 			hud.show_menu("presets")
 		"settings":
@@ -1341,9 +1388,9 @@ func _on_menu_choice(choice: String) -> void:
 				hud.show_menu("start")   # 아직 아무것도 시작 안 했다: 다시 불러올 것 없이 처음 화면
 			else:
 				restart("")
-		"practice", "duel", "tutorial":
+		"practice", "duel", "tutorial", "boss":
 			# 연습장은 전용 맵이라 처음 화면(고른 맵이 뒤에 보인다)에서 고르면 새로 불러온다
-			if choice == mode and next_mode == "" and not round_over and choice != "practice":
+			if choice == mode and next_mode == "" and not round_over and not choice in ["practice", "boss"]:
 				# 처음 켠 화면에서 지금 모드를 고른 경우: 그대로 시작
 				next_mode = mode
 				hud.hide_menu()
@@ -1375,7 +1422,7 @@ func _show_setup_menu() -> void:
 			Net.link().team.set_info(_team_info())   # 대기방 친구들 화면에도 바로 보인다
 		hud.show_menu("rules")
 		return
-	hud.show_menu("online" if kind == "online" else "opponent")
+	hud.show_menu(kind if kind in ["online", "boss"] else "opponent")
 
 
 func _team_info() -> Dictionary:

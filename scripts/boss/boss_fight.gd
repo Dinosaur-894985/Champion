@@ -1,0 +1,229 @@
+class_name BossFight
+extends Node
+## 보스전 한 판: 등장 → 세 단계 싸움 → 끝. 거상(Colossus)과 경기장, 화면(BossBar), 음악을 잇는다.
+## 결투와 다른 점: 라운드가 없는 한 판이고, 아이템은 거상이 부순 자리가 아니라 제단 둘레에 나오며,
+## 단계를 넘길 때마다 체력을 조금 돌려받는다. 바깥 바닥은 시간이 아니라 마지막 단계에서 무너진다.
+
+signal finished(won: bool)
+
+const HEAL := 0.35               # 단계를 넘기면 돌려받는 체력
+const HEAL_SEAL := 0.15          # 봉인을 하나 부수면 (파고든 보람)
+const PICKUP_EVERY := 13.0
+const START := Vector3(0, 0.1, 21.0)
+const BOSS_AT := Vector3(0, 0, -7.0)
+const INTENSITY := {1: 0.35, 2: 0.7, 3: 1.0}
+const GOALS := {
+	1: "발목의 빛나는 봉인을 부숴라",
+	2: "내리친 주먹의 손목 봉인을 부숴라  ·  팔을 타고 올라 목덜미도",
+	3: "드러난 심장을 쳐라  ·  무너지는 바깥 바닥 조심",
+}
+
+## 다시 할 때는 등장 장면을 짧게
+static var seen_intro := false
+
+## 난이도마다 가장 빨리 이긴 시간 (초, 없으면 0)
+static func best_time(level: String) -> float:
+	return float(Progress.get_value("boss", "best_" + level, 0.0))
+
+
+## 이긴 시간을 남긴다. 예전 기록을 깼으면 true
+static func save_time(level: String, sec: float) -> bool:
+	var was := best_time(level)
+	if was > 0.0 and sec >= was:
+		return false
+	Progress.set_value("boss", "best_" + level, snappedf(sec, 0.1))
+	return was > 0.0
+
+
+var game: Game
+var arena: Arena
+var player: Player
+var hud: CanvasLayer
+var boss: Colossus
+var bar: BossBar
+var time := 0.0
+var running := false
+var over := false
+var _pick_t := 10.0
+var _cam: Camera3D
+var _end_t := -1.0
+var _won := false
+var _step := 0
+
+
+func setup(g: Game, difficulty: String) -> void:
+	game = g
+	arena = g.arena
+	player = g.player
+	hud = g.hud
+	boss = Colossus.new()
+	boss.name = "Boss"
+	boss.setup(arena, player, difficulty)
+	boss.position = BOSS_AT
+	arena.add_child(boss)
+	bar = BossBar.new()
+	bar.boss = boss
+	bar.camera = player.camera
+	hud.add_boss_bar(bar)
+	boss.announce.connect(func(text: String, color: Color, big: bool):
+		if big:
+			hud.show_big(text, color, 0.9)
+		else:
+			bar.say(text, color))
+	boss.phase_changed.connect(_on_phase)
+	boss.seal_broken.connect(func(_s: BossSeal): _heal(HEAL_SEAL))
+	boss.downed.connect(func(_s: float): bar.goal = "지금이다! 심장과 목덜미를 쳐라")
+	boss.died.connect(_end.bind(true))
+	var seen := [boss.hp]
+	boss.hp_changed.connect(func(v: int, _m: int):
+		if v < seen[0]:
+			game.stats.dealt += seen[0] - v
+			game.stats.hits += 1
+		seen[0] = v)
+	player.died.connect(_end.bind(false))
+	# 처음 그릴 때 멈칫하지 않게, 불러오는 화면 뒤에서 바닥 표시와 고리를 한 번 그려 둔다
+	BossMark.disc(arena, START + Vector3(0, 0, -4), 0.5, 0.4)
+	BossDebris.wave(arena, boss, BOSS_AT, 1.8, 0.5, 0)
+
+
+## 등장: 묶인 거상을 올려다보다가, 사슬을 끊고 포효하면 내 눈으로 돌아온다
+func begin() -> void:
+	player.controls_enabled = false
+	Audio.music("arena", 0.8)
+	Audio.music_intensity(0.1)
+	var quick := seen_intro
+	seen_intro = true
+	if not quick:
+		_cam = Camera3D.new()
+		_cam.fov = 62.0
+		add_child(_cam)
+		_cam.global_position = BOSS_AT + Vector3(-4.6, 1.0, 9.5)
+		_cam.look_at(BOSS_AT + Vector3(0, 4.0, 0))
+		_cam.make_current()
+		player.head.visible = false
+		hud.cinematic(true)
+		var tw := create_tween().set_parallel(true)
+		tw.tween_property(_cam, "global_position", BOSS_AT + Vector3(-2.4, 1.7, 12.5), 4.0).set_trans(Tween.TRANS_SINE)
+		tw.tween_method(func(y: float): _cam.look_at(BOSS_AT + Vector3(0, y, 0)), 3.6, 5.6, 3.0).set_trans(Tween.TRANS_SINE)
+		await get_tree().create_timer(0.7, false).timeout
+	boss.awaken()
+	await get_tree().create_timer(2.3 if quick else 2.0, false).timeout
+	hud.show_big(Colossus.NAME, Color(1.0, 0.78, 0.42), 1.0)
+	await get_tree().create_timer(0.7 if quick else 1.3, false).timeout
+	if is_instance_valid(_cam):
+		_cam.queue_free()
+		player.camera.make_current()
+		player.head.visible = true
+		hud.cinematic(false)
+	hud.fight()
+	Audio.ui("fight")
+	Audio.music_intensity(INTENSITY[1])
+	bar.goal = GOALS[1]
+	player.controls_enabled = true
+	game.fighting = true
+	boss.active = true
+	running = true
+	arena.director.collapse = false   # 바닥은 시간이 아니라 마지막 단계에 무너진다
+	arena.director.running = true
+
+
+func _on_phase(p: int) -> void:
+	bar.goal = GOALS[p]
+	Audio.music_intensity(INTENSITY[p])
+	_heal(HEAL)
+	hud.show_big("%d단계" % p, Color(1.0, 0.78, 0.42), 0.9)
+	if p == 3:
+		_drop_edge()
+
+
+func _heal(part: float) -> void:
+	if player.dead or over:
+		return
+	var n := roundi(player.max_hp * part)
+	player.hp = mini(player.max_hp, player.hp + n)
+	player.hp_changed.emit(player.hp, player.max_hp)
+	hud.show_event("봉인의 힘이 흘러든다! 체력 +%d" % n, Color(0.55, 1.0, 0.7))
+
+
+## 마지막 단계: 바깥 바닥이 무너진다 (5초 먼저 알린다)
+func _drop_edge() -> void:
+	arena.warn_ring(3)
+	arena.director._drop_pickups_in(3)
+	Audio.play("floor_warn")
+	bar.say("바깥 바닥이 무너진다! 가운데로!", Color(1.0, 0.45, 0.3), 3.0)
+	await get_tree().create_timer(5.0, false).timeout
+	if over:
+		return
+	arena.collapse_ring(3)
+	Audio.play("floor_collapse")
+
+
+func _physics_process(delta: float) -> void:
+	if not running or over:
+		return
+	time += delta
+	_pick_t -= delta
+	if _pick_t <= 0.0:
+		_pick_t = PICKUP_EVERY
+		arena.director._spawn_pickup()
+	arena.director._check_pickups()
+
+
+func _process(delta: float) -> void:
+	if running and not over:
+		var cam := player.camera
+		player.opponent = boss.best_seal(cam.global_position, -cam.global_basis.z)
+		if bar.goal.begins_with("지금이다") and boss.state != "down":
+			bar.goal = GOALS[boss.phase]
+	if _end_t >= 0.0:
+		_end_t += delta / maxf(Engine.time_scale, 0.01)
+		_ending()
+
+
+func _end(won: bool) -> void:
+	if over:
+		return
+	over = true
+	running = false
+	_won = won
+	game.round_over = true
+	game.round_time = time
+	boss.active = false
+	arena.director.running = false
+	player.controls_enabled = false
+	player.opponent = null
+	hud.cinematic(true)
+	hud.finisher(won)
+	Audio.music("", 0.8)
+	Audio.ui("ko")
+	_end_t = 0.0
+	if won:
+		# 무너지는 거상을 내 쪽에서 올려다본다
+		_cam = Camera3D.new()
+		_cam.fov = 60.0
+		add_child(_cam)
+		var side := player.global_position - boss.global_position
+		side.y = 0
+		side = side.normalized() if side.length() > 0.5 else boss.global_basis.z
+		_cam.global_position = boss.global_position + side.rotated(Vector3.UP, 0.5) * 13.5 + Vector3.UP * 2.6
+		_cam.look_at(boss.global_position + Vector3.UP * 3.2)
+		_cam.make_current()
+		player.head.visible = false
+
+
+## 끝: 잠깐 느리게 → 큰 글자 → 결과 화면
+func _ending() -> void:
+	Engine.time_scale = 0.05 if _end_t < 0.12 else (0.35 if _end_t < 1.3 else 1.0)
+	if _won and is_instance_valid(_cam):
+		_cam.global_position += _cam.global_basis.x * get_process_delta_time() * 0.5
+		_cam.look_at(boss.global_position + Vector3.UP * lerpf(3.2, 1.4, clampf(_end_t / 4.0, 0.0, 1.0)))
+	if _step == 0 and _end_t > (2.6 if _won else 1.5):
+		_step = 1
+		hud.calm()
+		hud.show_big("거상을 쓰러뜨렸다!" if _won else "패배", Color(1.0, 0.85, 0.3) if _won else Color(1.0, 0.35, 0.3), 2.0)
+		Audio.stinger("victory" if _won else "defeat", "menu")
+	elif _step == 1 and _end_t > (5.4 if _won else 3.4):
+		_step = 2
+		_end_t = -1.0
+		Engine.time_scale = 1.0
+		finished.emit(_won)

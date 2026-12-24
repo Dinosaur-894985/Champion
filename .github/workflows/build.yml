@@ -132,6 +132,12 @@ jobs:
           godot --headless --fixed-fps 60 -s res://tests/ult_sound_test.gd 2>&1 | grep -vE 'Parameter "m" is null|mesh_get_surface_count' | tee ultsound.log
           grep -q "ULTSOUND => OK" ultsound.log
 
+      - name: "자동 점검 (보스전: 거상의 공격과 피하는 법, 부서지는 기물, 봉인과 단계, 올라타기, 무기마다)"
+        run: |
+          godot --headless --fixed-fps 60 -s res://tests/boss_test.gd 2>&1 | grep -vE 'Parameter "m" is null|mesh_get_surface_count' | tee boss.log
+          grep -q "BOSS => OK" boss.log
+          ! grep -q "SCRIPT ERROR" boss.log
+
       - name: "자동 점검 (설정: 마우스 감도, 키 바꾸기, 화질, 저장)"
         run: |
           godot --headless --fixed-fps 60 -s res://tests/settings_test.gd 2>&1 | grep -vE 'Parameter "m" is null|mesh_get_surface_count' | tee settings.log

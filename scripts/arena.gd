@@ -338,6 +338,8 @@ const LAYOUTS := {
 	"f": ClockLayout.LAYOUT,   # 거대한 시계탑 안 (scripts/arena/clock_layout.gd)
 	# 연습장 전용 (scripts/arena/practice_layout.gd). 맵 고르기에는 나오지 않는다
 	"p": PracticeLayout.LAYOUT,
+	# 보스전 전용 (scripts/arena/colossus_layout.gd). 역시 맵 고르기에는 나오지 않는다
+	"boss": ColossusLayout.LAYOUT,
 }
 
 # ---------------- 맵 ----------------
@@ -363,6 +365,7 @@ const MAP_ORDER := ["a", "b", "c", "d", "e", "f"]
 ##          구조물 윗면에 눈이 쌓여 있다. 붉은 옻칠 나무와 석등 (노을 정원과 같은 사원 모양).
 ## "rail"   달리는 열차: 맑은 아침 푸른 초원의 높은 다리 위를 달리는 거대 특급 열차 지붕 (E 맵, RailLayout).
 ## "clock"  거대 시계탑: 톱니바퀴와 빛나는 시계판으로 둘러싸인 탑 안 (F 맵, ClockLayout).
+## "altar"  거상의 제단: 옥빛 분화구 호수 위의 넓은 제단 (보스전 전용, ColossusLayout).
 ## 색 이름은 역할 이름이다 (teal = 첫째 강조색, coral = 둘째, navy = 짙은 색, gold = 반짝이 장식).
 const THEMES := {
 	# 하늘 유적 색: 따뜻한 상아색 돌 + 녹슨 구리(녹청) 하나를 주인공으로, 금속은 바랜 청동, 붉은 흙색은 길 표시에만.
@@ -382,6 +385,7 @@ const THEMES := {
 	"train": TRAIN_THEME,
 	"rail": RailLayout.THEME,
 	"clock": ClockLayout.THEME,
+	"altar": ColossusLayout.THEME,
 	"snow": {"name": "설산 사원", "turn": 3,
 		"pal": {"floor_a": Color(0.80, 0.81, 0.85), "floor_b": Color(0.75, 0.76, 0.81), "grout": Color(0.56, 0.57, 0.64),
 			"teal": Color(0.22, 0.44, 0.64), "coral": Color(0.80, 0.22, 0.20), "navy": Color(0.16, 0.18, 0.28),
@@ -409,6 +413,7 @@ const THEME_ORDER := ["sky", "city", "garden", "snow", "rail", "clock"]
 const ENV := {
 	"rail": RailLayout.ENV,
 	"clock": ClockLayout.ENV,
+	"altar": ColossusLayout.ENV,
 	# 하늘 결투 신전: 늦은 오후. 낮은 해의 따뜻한 빛과 긴 그림자, 그늘은 푸르게 (밝은 곳과 어두운 곳의 차이)
 	"sky": {"top": Color(0.30, 0.55, 0.80), "horizon": Color(1.0, 0.84, 0.66), "ground_h": Color(0.99, 0.86, 0.76),
 		"ground_b": Color(0.74, 0.68, 0.82), "ambient": Color(0.72, 0.74, 0.86), "fog": Color(0.98, 0.87, 0.78),
@@ -451,6 +456,7 @@ var director: ArenaDirector
 var lifts: Array[ArenaLift] = []
 var pads: Array[LaunchPad] = []
 var ziplines: Array[Zipline] = []
+var props: Array[AltarProp] = []  # 거상이 부수는 기물 (보스전 맵만)
 var breakables := {}            # id -> BreakablePillar
 var alive_ring := 3             # 이 번호까지의 고리가 남아 있다 (경고가 뜬 고리는 이미 빠진다)
 
@@ -496,6 +502,7 @@ func _ready() -> void:
 		_cur = ring_node(block_ring(b), b.c.y)
 		_build_block(b)
 	_fill_slots()
+	ColossusLayout.build_props(self)
 	for r in _lay.ramps:
 		_cur = ring_node(ring_at(r.from), r.from.z)
 		_build_ramp(r)
@@ -662,6 +669,7 @@ func _setup_theme() -> void:
 		"safe_spots": safe, "jump_links": lay.jump_links, "top_links": lay.top_links, "ice": ice,
 		"updrafts": drafts, "ferries": lay.get("ferries", []), "cranes": cranes, "belts": belts,
 		"swings": swings, "mushrooms": shrooms, "lanterns": lanterns, "floors": floors})
+	_lay.props = lay.get("props", [])
 	if lay.has("sky_ring"):
 		_lay.sky_ring = lay.sky_ring
 	if mix_seed != 0:
@@ -910,7 +918,7 @@ func _make_materials() -> void:
 	# 바닥 타일: 옅은 대리석 결 (판 이음매가 타일 줄눈과 맞게 4m)
 	_mats.floor = RenderStyle.surface((_mats.vcolor as StandardMaterial3D).duplicate(), "marble", 4.0)
 	# 구조물 모양(ArenaDeco)이 쓰는 재질. 배치마다 모양이 다르다 (a 고대 유적, b 미래, c 수정 숲)
-	_mats.deco = "a" if layout == "p" else layout   # 연습장은 돌 유적 모양에 협곡 색
+	_mats.deco = "a" if layout in ["p", "boss"] else layout   # 연습장·보스전 맵은 돌 유적 모양에 자기 색
 	_mats.theme = theme
 	var garden := theme == "garden"
 	_mats.carve = LowPoly.mat(_pal.stone2.darkened(0.18), 0.95)
@@ -986,6 +994,8 @@ func _make_materials() -> void:
 		RailMotion.setup_mats(_mats)
 	elif theme == "clock":
 		ClockLayout.setup_mats(_mats)
+	elif theme == "altar":
+		ColossusLayout.setup_mats(_mats)
 	var warn := StandardMaterial3D.new()
 	warn.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	warn.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
@@ -1183,6 +1193,9 @@ func _build_floor() -> void:
 	if theme == "clock":
 		ClockLayout.paint_floor(self, sts)
 		n = 0
+	elif theme == "altar":
+		ColossusLayout.paint_floor(self, sts)
+		n = 0
 	for ix in n:
 		for iz in n:
 			var x0 := -edge_half + ix * tile
@@ -1238,9 +1251,7 @@ func _build_floor() -> void:
 	_quad(edge, Vector3(o - 0.35, 0.012, -o), Vector3(o, 0.012, o), edge_c)
 	# 가운데 결투 원
 	var core: SurfaceTool = sts[0]
-	if temple:
-		pass
-	else:
+	if not temple and theme != "altar":
 		_paint_core(core)
 
 	for r in rings.size():
@@ -1390,6 +1401,9 @@ func _floor_tail() -> void:
 	if theme == "clock":
 		ClockLayout.floor_tail(self)
 		return
+	if theme == "altar":
+		ColossusLayout.floor_tail(self)
+		return
 	# 가운데 밑의 큰 바위 기둥 (바깥이 다 무너진 뒤에 보인다)
 	if theme == "city":
 		# 미래 항구: 바위 대신 매끈한 하얀 받침 기둥과 빛나는 띠, 맨 밑 뜨게 하는 푸른 빛
@@ -1509,6 +1523,8 @@ func _build_block(b: Dictionary) -> void:
 	if theme == "rail" and RailLayout.block(self, center, size, b):
 		return
 	if theme == "clock" and ClockLayout.block(self, center, size, b):
+		return
+	if theme == "altar" and ColossusLayout.block(self, center, size, b):
 		return
 	if CanyonKit.ok(_mats) and _canyon_block(center, size, b):
 		return
@@ -2073,6 +2089,9 @@ func _build_backdrop() -> void:
 	if theme == "clock":
 		ClockLayout.build_backdrop(self)
 		return
+	if theme == "altar":
+		ColossusLayout.build_backdrop(self)
+		return
 	if theme == "city":
 		_build_harbor()
 		return
@@ -2133,7 +2152,7 @@ func _build_backdrop() -> void:
 ## 하늘 풍경: 경기장 둘레를 천천히 도는 열기구와 둥실 떠 있는 바위섬.
 ## 싸우다 고개를 들거나 높이 날아오를 때 '하늘 위 경기장'이라는 느낌이 나게 한다. 충돌은 없다.
 func _build_sky_life() -> void:
-	if theme in ["rail", "clock"]:
+	if theme in ["rail", "clock", "altar"]:
 		return
 	if theme == "city":
 		_build_skyway()
