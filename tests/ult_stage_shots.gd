@@ -3,12 +3,12 @@ extends SceneTree
 ## 실행: VK_ICD_FILENAMES=/opt/lavapipe/lvp_icd.json xvfb-run -a -s "-screen 0 1600x900x24" \
 ##        godot --fixed-fps 60 --resolution 1600x900 -s res://tests/ult_stage_shots.gd -- shots=폴더 [weapon=greatsword]
 ##        [view=side|fp] [q=high] [map=a] [gap=5] [at=-0.4,0.05,0.2,0.5,1.2]   (at = 휘두른 뒤 초, 음수 = 그 전)
-## view=side 는 AI 가 쓰는 것을 옆에서, view=fp 는 내가 쓰는 것을 1인칭으로. hold = 모으는 시간(초)
+## view=side 는 AI 가 쓰는 것을 옆에서, view=fp 는 내가 쓰는 것을 1인칭으로. hold = 모으는 시간(초). paint=jade 처럼 주면 숙련도 색으로
 
 const GAME := preload("res://scenes/main.tscn")
 
 var _o := {"shots": "user://ult_stage", "weapon": "greatsword", "view": "side", "q": "high", "map": "a", "gap": "5",
-		"at": "-0.35,0.05,0.2,0.5,1.2", "hold": "1.6"}
+		"at": "-0.35,0.05,0.2,0.5,1.2", "hold": "1.6", "paint": ""}
 var _game: Node
 var _f := 0
 var _cam: Camera3D
@@ -35,6 +35,8 @@ func _initialize() -> void:
 	Game.test_player_build.weapon = _o.weapon if fp else "sword"
 	Game.current_opponent = CharacterBuild.preset("검객")
 	Game.current_opponent.weapon = "sword" if fp else _o.weapon
+	for b in [Game.test_player_build, Game.current_opponent]:
+		b.paint = WeaponMastery.clean({"trail": _o.paint, "fx": _o.paint})
 	Game.opponent_mode = "preset"
 	Game.next_mode = "duel"
 	Game.map_choice = _o.map

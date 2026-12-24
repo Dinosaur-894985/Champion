@@ -148,7 +148,8 @@ func _make_tail() -> void:
 		style = "orb_tail"
 		a.position.y = 0.07
 		b.position.y = -0.07
-	_tail = SwingTrail.attach(null, get_parent(), a, b, style)
+	var by = thrower.get("build") if is_instance_valid(thrower) else null
+	_tail = SwingTrail.attach(null, get_parent(), a, b, style, by.paint.trail if by is CharacterBuild else "")
 	_tail.auto_free = true
 	_tail.emitting = true
 

@@ -162,10 +162,13 @@ class Rocks extends Batch:
 		_push(pos, vel, Vector3(size, Vfx.rand(0.0, TAU), Vfx.rand(-14.0, 14.0)), Vector3(life, delay, 0),
 				Color(color.r, color.g, color.b, hot), Color(0, 0, 0, 0), size + vel.length() * 0.9)
 
-	func play(world: Node) -> Rocks:
+	## hot = 막 튀어 오른 돌에 남은 열기의 색
+	func play(world: Node, hot := Color(1.0, 0.45, 0.1)) -> Rocks:
 		if _mesh == null:
 			_mesh = _make_rock()
 		_start(world, _mesh, ROCK_SHADER)
+		if _mat:
+			_mat.set_shader_parameter("hot", hot)
 		return self
 
 	## 모난 돌 하나 (면 16개쯤)

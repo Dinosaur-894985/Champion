@@ -878,6 +878,7 @@ static func make_opponent(how: String, mine: CharacterBuild) -> CharacterBuild:
 		"mirror":
 			var b := mine.duplicate_build()
 			b.name = "거울"
+			b.paint = WeaponMastery.clean({})   # 숙련도 색은 나만: 누구 이펙트인지 헷갈리지 않게
 			return b
 		"preset":
 			return CharacterBuild.preset(opponent_preset)
@@ -907,6 +908,7 @@ func _warmup() -> void:
 		if d is TrainingDummy:
 			d.warmup(p)
 	DamageNumber.warmup(self, p)
+	UltFx.use(null)
 	GiantFx.warmup(player, p)
 	UltFx.warmup(player, p)
 
@@ -1018,10 +1020,13 @@ func _on_round_end(player_won: bool) -> void:
 	hud.set_match(match_wins, need, match_round)
 	if _match_over:
 		var rec := {}
+		var had := WeaponMastery.xp(player.weapon)   # 전적을 더하기 전에 재 둔다
 		if record_results and not Net.online:
 			rec = Records.add_result(player.weapon, ai_difficulty(), player_won, match_time,
 					-1 if test_player_build else CharacterBuild.active_slot(), player.build.skills, duelists.size())
 		hud.result = {"stats": match_stats.duplicate(), "time": match_time, "record": rec}
+		if record_results:
+			hud.result.mastery = WeaponMastery.add_match(player.weapon, match_wins[0] + match_wins[1], player_won, had)
 		if _ranked and Net.online:
 			hud.result.rank = Rank.record(player_won, _their_rating)   # 빠른 대전 점수
 			_ranked = false

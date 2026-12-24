@@ -1515,9 +1515,38 @@ func _add_result_panel(won: bool) -> void:
 		l.add_theme_font_size_override("font_size", 18)
 		l.add_theme_color_override("font_color", Color(1.0, 0.85, 0.45) if won else Color(1, 1, 1, 0.85))
 		_menu_buttons.add_child(l)
+	if result.has("mastery"):
+		_menu_buttons.add_child(_mastery_line(result.mastery))
 	var gap := Control.new()
 	gap.custom_minimum_size = Vector2(0, 4)
 	_menu_buttons.add_child(gap)
+
+
+## 결과 화면: 무기 숙련도가 얼마나 찼나, 이번에 열린 색
+func _mastery_line(m: Dictionary) -> Control:
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", 4)
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 12)
+	row.add_child(MasteryRow.level_box(m.weapon, int(m.xp), true))
+	var gain := Label.new()
+	gain.text = "+%d" % m.gain
+	gain.add_theme_font_size_override("font_size", 17)
+	gain.add_theme_color_override("font_color", UiStyle.GOLD)
+	row.add_child(gain)
+	col.add_child(row)
+	if m.up:
+		var names := []
+		for o in m.opened:
+			names.append("%s '%s'" % [WeaponMastery.KIND_NAMES[o[0]], WeaponMastery.COLORS[o[1]].name])
+		var l := Label.new()
+		l.text = "숙련도 %d!  %s 색이 열렸어요. 캐릭터 만들기에서 고르세요" % [m.level, ", ".join(names)]
+		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		l.add_theme_font_size_override("font_size", 18)
+		l.add_theme_color_override("font_color", UiStyle.GOLD)
+		col.add_child(l)
+	return col
 
 
 ## 결과 카드 한 장: 남색 판 + 먹색 그림자 + 위쪽 색 띠
@@ -1585,7 +1614,7 @@ func _add_records() -> void:
 			gap0.custom_minimum_size = Vector2(0, 10)
 			grid.add_child(gap0)
 	for w in Weapons.ORDER:
-		_record_row(grid, Weapons.display_name(w), r.weapons.get(w, [0, 0]))
+		_record_row(grid, "%s  (숙련도 %d)" % [Weapons.display_name(w), WeaponMastery.level(w)], r.weapons.get(w, [0, 0]))
 	for i in 3:
 		var gap := Control.new()
 		gap.custom_minimum_size = Vector2(0, 10)

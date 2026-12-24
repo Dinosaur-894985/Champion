@@ -83,11 +83,11 @@ var _im := ImmediateMesh.new()
 
 
 ## 자취를 만들어 붙인다. space 가 null 이면 owner_node 아래에 세계 기준으로 둔다.
-static func attach(space: Node3D, owner_node: Node, tip_node: Node3D, base_node: Node3D, weapon: String) -> SwingTrail:
+static func attach(space: Node3D, owner_node: Node, tip_node: Node3D, base_node: Node3D, weapon: String, paint := "") -> SwingTrail:
 	var t := SwingTrail.new()
 	t.tip = tip_node
 	t.base = base_node
-	t.style = STYLES.get(weapon, STYLES.sword)
+	t.style = look(weapon, paint)
 	if space != null:
 		space.add_child(t)
 	else:
@@ -95,6 +95,16 @@ static func attach(space: Node3D, owner_node: Node, tip_node: Node3D, base_node:
 		owner_node.add_child(t)
 		t.global_transform = Transform3D.IDENTITY
 	return t
+
+
+## 이 무기의 자취 모양. paint 가 있으면 색만 숙련도로 연 색으로 바꾼다 (WeaponMastery.COLORS)
+static func look(weapon: String, paint := "") -> Dictionary:
+	var st: Dictionary = STYLES.get(weapon, STYLES.sword)
+	if WeaponMastery.COLORS.has(paint):
+		st = st.duplicate()
+		st.head = WeaponMastery.COLORS[paint].head
+		st.tail = WeaponMastery.COLORS[paint].tail
+	return st
 
 
 ## 손잡이 쪽 점을 무기 끝과 같은 부모 안에 만든다 (style.base 만큼 손잡이 쪽으로)

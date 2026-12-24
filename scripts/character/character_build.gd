@@ -196,6 +196,8 @@ var color := 0
 var skin := 1
 var hair := 0
 var body := 0
+## 숙련도로 연 칼빛·이펙트 색 (WeaponMastery). 빈 글자 = 기본 색. 보이는 것만 바뀐다
+var paint := {"trail": "", "fx": ""}
 var parts := {"head": "helm", "torso": "guard", "arms": "guard", "legs": "guard", "feet": "guard", "back": "cape"}   # 새 캐릭터: 하늘 근위대
 
 
@@ -331,6 +333,7 @@ func duplicate_build() -> CharacterBuild:
 	b.hair = hair
 	b.body = body
 	b.parts = parts.duplicate()
+	b.paint = paint.duplicate()
 	return b
 
 
@@ -584,6 +587,7 @@ static func _read(cfg: ConfigFile, sec: String, look_sec: String) -> CharacterBu
 		for p in PART_ORDER:
 			if valid_part(p, str(pt.get(p, ""))):
 				cand.parts[p] = str(pt[p])
+	cand.paint = WeaponMastery.picks(cand.weapon)
 	return cand if cand.is_valid() else null
 
 
@@ -661,4 +665,5 @@ static func load_saved() -> CharacterBuild:
 	if b == null:
 		b = CharacterBuild.new()
 		b.name = default_name(slot)
+		b.paint = WeaponMastery.picks(b.weapon)
 	return b
