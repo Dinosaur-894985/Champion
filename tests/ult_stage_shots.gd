@@ -29,6 +29,7 @@ func _initialize() -> void:
 	DirAccess.make_dir_recursive_absolute(_o.shots)
 	GameSettings.ensure_loaded()
 	GameSettings.quality = "low"
+	root.disable_3d = true
 	var fp: bool = _o.view == "fp"
 	Game.test_player_build = CharacterBuild.new()
 	Game.test_player_build.weapon = _o.weapon if fp else "sword"
@@ -41,8 +42,9 @@ func _initialize() -> void:
 	root.add_child(_game)
 
 
-## 찍지 않는 동안은 낮은 화질로 (CPU 로 그리는 클라우드에서 몇 배 빠르다)
+## 찍지 않는 동안은 3D 를 아예 그리지 않는다 (CPU 로 그리는 클라우드에서 몇 배 빠르다)
 func _draw(on: bool) -> void:
+	root.disable_3d = not on
 	GameSettings.quality = _o.q if on else "low"
 	GameSettings.apply_graphics()
 	GameSettings.quality = _o.q   # 이펙트 조각 수는 늘 찍을 화질대로

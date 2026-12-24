@@ -192,7 +192,7 @@ static func release(who: Node3D, feet: Vector3, fwd: Vector3, length: float, k: 
 	var seed := Vfx.rand(0.0, 40.0)
 	_fissure(world, pts, ok, side, length, 0.95 + 0.55 * k, seed)
 	_wave(world, pts, ok, side, fwd, length, 1.5 + 1.5 * k, seed)
-	_slash(world, feet, fwd, 2.7 + 1.5 * k, seed)
+	overhead(world, feet, fwd, 2.7 + 1.5 * k, GOLD, seed)
 	_debris(world, pts, ok, side, fwd, length, k)
 	Vfx.shock(world, feet + fwd * 1.6 + Vector3.UP * 0.7, 2.6 + 1.6 * k, 0.38, 0.03 + 0.02 * k)
 	_run_light(world, pts, fwd, k)
@@ -253,10 +253,10 @@ static func _wave(world: Node, pts: PackedVector3Array, ok: PackedFloat32Array, 
 
 
 ## 머리 위에서 바닥까지 내려벤 호
-static func _slash(world: Node, feet: Vector3, fwd: Vector3, radius: float, seed: float) -> void:
+static func overhead(world: Node, feet: Vector3, fwd: Vector3, radius: float, color := GOLD, seed := 0.0) -> void:
 	if _slash_mesh == null:
 		_slash_mesh = _make_slash_mesh()
-	var mi := Vfx.plane(world, _slash_mesh, SLASH, GOLD, 1)
+	var mi := Vfx.plane(world, _slash_mesh, SLASH, color, 1)
 	# 살짝 비스듬히: 1인칭에서도 칼이 지나간 면이 보인다
 	var b := Basis.looking_at(fwd, Vector3.UP) * Basis(Vector3.FORWARD, deg_to_rad(14.0))
 	mi.top_level = true
@@ -413,7 +413,7 @@ static func warmup(who: Node3D, pos: Vector3) -> void:
 	var ok := PackedFloat32Array([1.0, 1.0])
 	_fissure(world, pts, ok, Vector3.RIGHT, 0.2, 0.1, 0.0)
 	_wave(world, pts, ok, Vector3.RIGHT, Vector3.FORWARD, 0.2, 0.1, 0.0)
-	_slash(world, pos, Vector3.FORWARD, 0.1, 0.0)
+	overhead(world, pos, Vector3.FORWARD, 0.1)
 	Vfx.shock(world, pos, 0.1)
 	var s := Vfx.Sprites.new()
 	s.add(Vfx.T_DOT, Vfx.GLOW, pos, Vector3.ZERO, GOLD, {"size": 0.02, "life": 0.3})
