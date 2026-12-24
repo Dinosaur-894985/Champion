@@ -1,9 +1,9 @@
 extends SceneTree
-## 튜토리얼 점검: 점검 봇이 12단계를 차례로 직접 해내서 끝까지 가는지 본다.
-## (걷기, 점프, 달리기, 두 번 눌러 피하기, 연속기, 공격 방향, 강공격,
-##  막기, 완벽 막기, 바로 반격, 공격 피하기, 필살기) + 건너뛰기, 메뉴 버튼.
+## 튜토리얼 점검: 점검 봇이 16단계를 차례로 직접 해내서 끝까지 가는지 본다.
+## (걷기, 점프, 달리기, 슬라이딩, 두 번 눌러 피하기, 연속기, 공격 방향, 보조 동작,
+##  막기, 완벽 막기, 바로 반격, 공격 피하기, 잡기, 특수 스킬, 필살기, 감정 표현) + 메뉴 버튼.
 ## 실행: godot --headless --fixed-fps 60 -s res://tests/tutorial_test.gd
-## 무기 바꾸기: -- weapon=shuriken
+## 무기·스킬 바꾸기: -- weapon=shuriken skills=steal,swap
 
 const GAME := preload("res://scenes/main.tscn")
 const STEP_LIMIT := 60.0 * 25   # 한 단계에 25초 넘게 걸리면 실패
@@ -18,19 +18,25 @@ var _hold := 0
 var _done := false
 var _end_f := -1
 var _weapon := "sword"
+var _skills := ["wall", "haste"]
 var _backup := ""
+var _guarded := false
+var _replied := false
 
 
 func _initialize() -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("weapon="):
 			_weapon = a.substr(7)
+		elif a.begins_with("skills="):
+			_skills = Array(a.substr(7).split(","))
 	# 내 컴퓨터에서 돌려도 원래 기록이 남도록 잠깐 비켜 둔다
 	if FileAccess.file_exists(Tutorial.SAVE_PATH):
 		_backup = FileAccess.get_file_as_string(Tutorial.SAVE_PATH)
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(Tutorial.SAVE_PATH))
 	var b := CharacterBuild.preset("검객")
 	b.weapon = _weapon
+	b.skills.assign(_skills)
 	Game.test_player_build = b
 	Game.map_choice = "d"   # 다른 맵을 골라 둬도 튜토리얼은 늘 A 맵
 	Game.next_mode = "tutorial"
@@ -45,7 +51,7 @@ func _check(name: String, ok: bool, info := "") -> void:
 
 
 func _release_all() -> void:
-	for a in ["move_forward", "move_back", "move_left", "move_right", "jump", "block"]:
+	for a in ["move_forward", "move_back", "move_left", "move_right", "jump", "block", "crouch"]:
 		Input.action_release(a)
 
 
@@ -63,9 +69,12 @@ func _process(_delta: float) -> bool:
 				and Game.old_choice_to_map("random", "a") == "random" and Game.old_choice_to_map("sky", "x") == "a")
 	if _tut == null or _f < 40:
 		return false
+	if _game.duelist.rig.get_node_or_null("EmoteBubble") != null:
+		_replied = true
 	if _done:
 		if _f - _end_f == 150:
 			_check("끝나면 메뉴", _game.hud._menu_kind == "tutorial_done" and get_root().get_tree().paused)
+			_check("연습 상대가 인사를 받아 줌", _replied)
 			_check("완료 저장", Tutorial.is_done())
 			_check("처음 화면에 '다시 하기' 버튼", _menu_has("tutorial"))
 			_finish()
@@ -76,6 +85,8 @@ func _process(_delta: float) -> bool:
 			_check("%d. %s" % [_last_index + 1, Tutorial.STEPS[_last_index].title], true, "%.1f초" % (_step_f / 60.0))
 		_release_all()
 		_last_index = _tut.index
+		if _tut.index < Tutorial.STEPS.size():
+			_check_text()
 		_step_f = 0
 		_hold = 0
 		if _tut.index >= Tutorial.STEPS.size():
@@ -89,6 +100,18 @@ func _process(_delta: float) -> bool:
 		return true
 	_bot(_tut.step.id)
 	return false
+
+
+## 안내 글에 채워지지 않은 자리표시나 빈 글이 없고, 고른 스킬만 말하나
+func _check_text() -> void:
+	var t: String = _tut._body.text
+	if t == "" or "{" in t:
+		_check("안내 글: " + _tut.step.title, false, t)
+	if _tut.step.id == "jump":
+		_check("점프 안내가 고른 스킬과 맞음", ("벽을 타고" in t) == _skills.has("wall")
+				and ("이중 점프" in t) == _skills.has("double_jump"), t.replace("\n", " "))
+	elif _tut.step.id == "skill":
+		_check("쓰는 스킬 수만큼 연습", _tut.goal == float(_game.player.build.active_skills().size()))
 
 
 func _dummies() -> int:
@@ -132,6 +155,14 @@ func _bot(id: String) -> void:
 				p.rotation.y = PI * 0.5
 			p.rotation.y += 0.025   # 빙글빙글 원을 그리며 달린다 (벽, 허수아비에 막히지 않게)
 			Input.action_press("move_forward")
+		"slide":
+			if _step_f == 1:
+				p.global_position = Vector3(0, 0.1, 7.5)
+				p.rotation.y = PI * 0.5
+			p.rotation.y += 0.025
+			Input.action_press("move_forward")
+			if p._sprinting and _step_f % 30 == 0:
+				p.crouch_pressed()
 		"dodge":
 			if _step_f % 40 == 1:
 				p.try_dash(Vector2(-1 if (_step_f / 40) % 2 == 0 else 1, 0))
@@ -174,16 +205,52 @@ func _bot(id: String) -> void:
 			_face(d.global_position)
 			if d.state == "windup" and d.windup_progress() > 0.93:
 				p.try_dash(Vector2(1, 0))
+		"grab":
+			_face(d.global_position)
+			if d.state == "block":
+				_guarded = true
+			if p.global_position.distance_to(d.global_position) > 1.8:
+				Input.action_press("move_forward")
+				return
+			Input.action_release("move_forward")
+			if _step_f % 40 == 0:
+				p.try_grab()
 		"skill":
 			_face(d.global_position)
-			if _step_f % 30 == 10:
-				for i in p.build.skills.size():
-					p.use_skill_slot(i)
+			# 안내에 나온 스킬을 하나씩 쓴다 (안 되면 조금 뒤 다시)
+			if _step_f % 60 == 10:
+				var act := p.build.active_skills()
+				for i in act.size():
+					if not _tut._seen.has(act[i]):
+						_check("지금 할 스킬을 안내", str(CharacterBuild.SKILLS[act[i]].name) in _tut._body.text, act[i])
+						if act[i] == "barricade":
+							p.head.rotation.x = -0.25
+						elif act[i] == "grapple":
+							# 안내대로 상대 말고 떨어진 벽을 찾아 본다
+							for k in 24:
+								p.rotation.y += TAU / 24.0
+								p.camera.force_update_transform()
+								if not p._grapple_aim().is_empty() and p._grapple_aim().body == null:
+									break
+						p.use_skill_slot(i)
+						break
 		"special":
 			_face(d.global_position)
 			if _step_f == 30:
 				_check("필살기 게이지 가득", p.special_ready())
 				p.try_special()
+		"emote":
+			if _step_f == 1:
+				_check("잡기 연습 상대가 막고 있었음", _guarded)
+				_check("잡기 뒤엔 막기를 풂", not d.tutor_guard)
+			# 사람처럼: C 를 꾹 눌러 메뉴를 열고, 위(인사)로 움직이고, 뗀다
+			if _step_f % 90 == 20:
+				p.emotes.press()
+			elif _step_f % 90 == 50:
+				_check("감정 표현 메뉴가 열림", p.emotes.open)
+				p.emotes.motion(Vector2(0, -80))
+			elif _step_f % 90 == 55:
+				p.emotes.release()
 
 
 func _nearest_dummy() -> Node3D:

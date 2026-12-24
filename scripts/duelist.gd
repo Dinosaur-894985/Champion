@@ -88,6 +88,7 @@ var _hold_fire := 0.0           # 한손검 받아치기 자세 앞에서는 이
 var tutor := false
 var tutor_attacks := false      # 지금 공격할 차례인가 (튜토리얼 단계가 정함)
 var tutor_dirs: Array = AttackDir.ALL   # 고를 공격 방향
+var tutor_guard := false        # 막기만 하고 서 있는다 (잡기 연습)
 var tutor_gap := 1.5            # 한 번 휘두른 뒤 다음까지 쉬는 시간
 const TUTOR_SLOW := 1.7         # 준비 동작을 이만큼 느리게 (보고 반응할 시간)
 var _tutor_cd := 1.0
@@ -641,6 +642,9 @@ func _tutor_think() -> void:
 	_think_t = 0.15
 	if _dist > 2.6 or not _direct:
 		sm.go("approach")
+		return
+	if tutor_guard:
+		_enter_block()
 		return
 	sm.go("idle")
 	if tutor_attacks and _tutor_cd <= 0.0 and target.sm.state not in ["special", "stagger"]:
@@ -1436,6 +1440,13 @@ func _block_enter(_d: Dictionary) -> void:
 
 
 func _block_update(_delta: float) -> void:
+	if tutor_guard:
+		# 잡기 연습: 제자리에서 계속 막고 있다. 멀어지면 다시 다가간다
+		_move = Vector3.ZERO
+		stamina = max_stamina
+		if _dist > 3.2:
+			_back_to_neutral()
+		return
 	_move = -_dir * 0.8 if _dist < 2.2 else Vector3.ZERO
 	if _state_t >= 0.75 and not target.is_attacking():
 		_back_to_neutral()
@@ -1980,7 +1991,7 @@ func _take_hit(info: Dictionary, dir: Vector3) -> String:
 		return "wrong_guard"
 	if state == "block" and facing_attacker and info.guard != "unblockable":
 		var parry := parry_chance * (1.0 + 0.12 * (float(build.stats.tec) - 5.0)) * Weapons.stat(weapon, "parry") / skills.guard_mult()
-		if _state_t < 0.3 / skills.guard_mult() and randf() < parry:
+		if not tutor_guard and _state_t < 0.3 / skills.guard_mult() and randf() < parry:
 			_play("parry")
 			add_gauge(Weapons.GAUGE.parry)
 			if info.get("projectile", false):
