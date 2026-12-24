@@ -979,7 +979,7 @@ func show_menu(kind: String) -> void:
 			_add_button("뒤로", "back")
 		"tutorial_done":
 			_menu_title.text = "튜토리얼 끝!"
-			_menu_sub.text = GameSettings.fill("이제 AI와 붙어 보세요.\n잊어버린 조작은 연습장 왼쪽 위에 늘 적혀 있어요.\n{grab} 잡기, {crouch} 슬라이딩, {skill1}/{skill2} 스킬도 있어요.")
+			_menu_sub.text = GameSettings.fill("이제 AI와 붙어 보세요. 처음엔 난이도 '쉬움'이 좋아요.\n조작이 헷갈리면 싸우는 중에 F1 을 누르세요.\n무기와 스킬은 처음 화면의 '내 캐릭터'에서 바꿀 수 있어요.")
 			_add_button("AI와 대결", "opponent", true)
 			_add_button("연습장", "practice")
 			_add_button("튜토리얼 다시 하기", "retry")
