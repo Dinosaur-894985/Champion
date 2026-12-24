@@ -6,6 +6,9 @@ extends AnimatableBody3D
 
 const SIZE := 2.4
 const THICK := 0.0           # 바닥에 있을 때 윗면 높이 (바닥과 같아서 그냥 걸어서 올라탄다)
+const BODY_RADIUS := 0.35
+const BODY_HEIGHT := 1.8
+const PINCH_TIME := 0.2      # 이만큼 끼어 있으면 꺼내 준다
 
 var bottom_y := 0.0
 var top_y := 6.5
@@ -15,6 +18,7 @@ var fighters: Array = []     # 밑에 깔리는지 볼 몸들
 
 var phase := "bottom"        # bottom, up, top, down
 var _t := 0.0
+var _pinched := {}           # 발판과 벽 사이에 낀 몸 → 낀 시간
 
 
 func setup(center: Vector3, top: float, mats: Dictionary, start_phase: String = "bottom") -> void:
@@ -59,6 +63,30 @@ func _physics_process(delta: float) -> void:
 	_step(delta)
 	if absf(position.y - before) > 0.0001:
 		_carry(before)
+	_free_pinched(delta)
+
+
+## 발판과 탑 벽 사이 좁은 틈에 낀 몸은 스스로 못 빠져나온다 (양쪽에서 밀려 공중에 멈춘다): 잠깐 뒤 발판 위로 올려 준다
+func _free_pinched(delta: float) -> void:
+	for f in fighters:
+		if not is_instance_valid(f):
+			continue
+		var body := f as CharacterBody3D
+		var p := body.global_position
+		# 몸이 발판 속으로 파고들어 있나 (옆에 닿아 서 있거나 위에 서 있는 것은 아니다)
+		var reach := SIZE * 0.5 + BODY_RADIUS - 0.03
+		var inside := absf(p.x - position.x) < reach and absf(p.z - position.z) < reach \
+				and p.y < position.y - 0.05 and p.y + BODY_HEIGHT > position.y - 0.45
+		_pinched[f] = float(_pinched.get(f, 0.0)) + delta if inside else 0.0
+		if _pinched[f] < PINCH_TIME:
+			continue
+		_pinched[f] = 0.0
+		if body is Player and (body as Player).sm.is_in(["hang", "climb", "wallrun"]):
+			(body as Player).sm.go("free")   # 벽을 잡고 있던 손을 놓는다
+		var half := SIZE * 0.5 - BODY_RADIUS
+		body.global_position = Vector3(clampf(p.x, position.x - half, position.x + half), position.y + 0.02,
+				clampf(p.z, position.z - half, position.z + half))
+		body.velocity = Vector3.ZERO
 
 
 ## 위에 서 있는 몸을 발판과 함께 옮긴다 (물리 엔진에만 맡기면 발판이 몸을 뚫고 지나갈 때가 있다)
