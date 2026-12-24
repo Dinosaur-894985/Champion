@@ -14,6 +14,8 @@ signal announce(text: String, color: Color, big: bool)
 signal downed(seconds: float)
 signal seal_broken(seal: BossSeal)
 signal died
+signal dealt(amount: int)       # 이 컴퓨터의 사람이 거상에게 준 피해
+signal aimed(who: Node3D)        # 노리는 사람이 바뀌었다 (함께 하는 보스전)
 
 const NAME := "묶인 거상"
 const ORANGE := Color(1.0, 0.62, 0.25)
@@ -22,6 +24,18 @@ const TUNE := {
 	"normal": {"hp": 2700, "damage": 0.56, "wind": 1.0, "gap": 1.1, "down": 9.0},
 	"hard": {"hp": 3200, "damage": 0.8, "wind": 0.84, "gap": 0.65, "down": 7.5},
 }
+## 함께 싸우는 사람 수에 맞춘 값. hp: 체력, damage: 아픈 정도, poise: 휘청임이 쌓이는 빠르기, gap: 공격 사이 쉬는 시간.
+## 거상은 한 번에 한 사람을 노리므로 사람이 많을수록 저마다 편해진다 → 체력만이 아니라 더 바쁘고 아프게.
+## 몇 명이든 걸리는 시간과 한 사람이 쓰러지는 횟수가 비슷하도록 봇으로 재서 맞췄다 (tests/boss_sim.gd people=)
+const PARTY := {
+	1: {"hp": 1.0, "damage": 1.0, "poise": 1.0, "gap": 1.0},
+	2: {"hp": 1.8, "damage": 1.05, "poise": 0.7, "gap": 0.85},
+	3: {"hp": 2.6, "damage": 1.1, "poise": 0.55, "gap": 0.74},
+	4: {"hp": 3.6, "damage": 1.2, "poise": 0.45, "gap": 0.65},
+}
+const NET_STATES := ["bound", "idle", "attack", "flinch", "down", "rise", "dead"]
+const NET_ATTACKS := ["", "slam", "sweep_low", "sweep_high", "stomp", "throw", "beam", "charge", "quake", "shake"]
+const POSE_KEYS := ["hip", "hr", "cr", "hd", "l", "r", "fl", "fr"]
 const SEAL_SHARE := 0.13         # 봉인 하나의 체력 (전체의 몇 배)
 const GATES := {1: 0.70, 2: 0.36, 3: 0.0}   # 이 단계에서 체력이 여기까지 깎이면 다음 단계로
 const ARMOR := 0.16              # 갑옷에 맞았을 때 피해 배율
@@ -72,6 +86,10 @@ var state := "bound"             # bound, idle, attack, down, rise, dead
 var attack := ""
 var rig := ColossusRig.new()
 var seals := {}
+var party := 1                   # 함께 싸우는 사람 수
+var net: BossNet                 # 함께 하는 보스전이면 화면을 맞추는 것 (혼자면 null)
+var puppet := false              # 방장이 보낸 대로만 움직인다 (손님 화면)
+var replaying := false           # 방장이 한 일을 그대로 옮기는 중
 var stats := {"seals": 0, "topples": 0, "lured": 0}
 
 var _t := 0.0                    # 지금 상태에 머문 시간
@@ -105,15 +123,17 @@ var _sweep_a := 0.0
 var _breath := 0.0
 var _rng := RandomNumberGenerator.new()
 var _dead_parts := []
+var _solid := {}
 
 
-func setup(a: Arena, who: Node3D, difficulty: String) -> void:
+func setup(a: Arena, who: Node3D, difficulty: String, people := 1) -> void:
 	arena = a
 	target = who
 	level = difficulty if TUNE.has(difficulty) else "normal"
-	max_hp = int(TUNE[level].hp)
+	party = clampi(people, 1, 4)
+	max_hp = int(TUNE[level].hp * float(PARTY[party].hp))
 	hp = max_hp
-	damage_mult = float(TUNE[level].damage)
+	damage_mult = float(TUNE[level].damage) * float(PARTY[party].damage)
 
 
 func _ready() -> void:
@@ -177,7 +197,9 @@ func _make_beam() -> void:
 
 ## 사슬을 끊고 일어난다 (싸움 시작)
 func awaken() -> void:
-	announce.emit("거상이 사슬을 끊는다!", ORANGE, false)
+	if puppet:
+		return
+	_announce("거상이 사슬을 끊는다!", ORANGE, false)
 	_go("rise")
 
 
@@ -199,11 +221,261 @@ func best_seal(eye: Vector3, look: Vector3) -> BossSeal:
 	return best
 
 
+# ---------------- 함께 하는 보스전 ----------------
+
+## 방장: 거상이 한 일을 손님들에게 알린다. 손님은 play_net 으로 같은 때에 똑같이 한다
+func tell(what: String, args := []) -> void:
+	if net and not puppet and not dead:
+		net.tell(what, args)
+
+
+func _announce(text: String, color: Color, big: bool) -> void:
+	announce.emit(text, color, big)
+	tell("say", [text, color, big])
+
+
+func _sound(snd: String, at: Vector3, vol := 0.0, pitch := 1.0) -> void:
+	Audio.play(snd, at, vol, pitch)
+	tell("snd", [snd, at, vol, pitch])
+
+
+## 바닥 표시. kind: disc(자리, 반지름, 초) / sector(자리, 방향, 반지름, 반각, 초, 색, 안쪽) / line(자리, 방향, 길이, 폭, 초)
+func _put_mark(kind: String, a: Array) -> void:
+	_mark = _make_mark(kind, a)
+	tell("mark", [kind, a])
+
+
+func _make_mark(kind: String, a: Array) -> BossMark:
+	match kind:
+		"disc":
+			return BossMark.disc(get_parent(), a[0], a[1], a[2])
+		"sector":
+			return BossMark.sector(get_parent(), a[0], a[1], a[2], a[3], a[4], a[5], a[6])
+	return BossMark.line(get_parent(), a[0], a[1], a[2], a[3], a[4])
+
+
+## 손님: 방장의 거상이 한 일 하나를 옮긴다 (BossNet 이 자세와 같은 때에 부른다)
+func play_net(what: String, a: Array) -> void:
+	if dead:
+		return
+	replaying = true
+	match what:
+		"say":
+			announce.emit(a[0], a[1], a[2])
+		"snd":
+			Audio.play(a[0], a[1], a[2], a[3])
+		"start":
+			_hit = {}
+			_beam_heat = {}
+		"mark":
+			_mark = _make_mark(a[0], a[1])
+		"calm":
+			if is_instance_valid(_mark):
+				_mark.cancel()
+		"impact":
+			_impact(a[0], a[1], a[2], a[3])
+		"foot":
+			_foot_down(a[0], a[1])
+		"smash":
+			arena.props[a[0]].smash(a[1], self)
+			shake(0.5, arena.props[a[0]].global_position)
+		"regrow":
+			arena.props[a[0]].regrow()
+		"fling":
+			arena.props[a[0]].fling_rubble(self, Vector3.ZERO)
+		"toss":
+			BossDebris.toss(arena, self, a[0], a[1], a[2], a[3], a[4], a[5], a[6])
+		"wave":
+			BossDebris.wave(arena, self, a[0], a[1], a[2], a[3])
+		"rock":
+			BossBoulder.launch(arena, self, a[0], a[1], a[2], a[3])
+		"roar":
+			_roar()
+		"seal":
+			_seal_gone(seals[a[0]])
+		"crack":
+			seals[a[0]].shatter()
+		"down":
+			downed.emit(a[0])
+			Audio.play("boss_roar", global_position + Vector3.UP * 5.0, -2.0, 1.25)
+		"phase":
+			phase = a[0]
+			phase_changed.emit(phase)
+		"party":
+			set_party(a[0])
+		"pick":
+			net.pickup.emit(a[0], a[1])
+		"die":
+			_die()
+	replaying = false
+
+
+## 방장: 지금 모습 한 장. 자세까지 그대로 보내므로 손님 화면의 거상은 방장 것과 똑같이 움직인다
+func net_state() -> Array:
+	var pose := PackedFloat32Array()
+	for k in POSE_KEYS:
+		var v: Vector3 = rig.pose[k]
+		pose.append_array([v.x, v.y, v.z])
+	var flags := 0
+	var bits := [_beam.visible, _boulder.visible, _changing, _solid.get("arm_l", false), _solid.get("arm_r", false), _solid.get("leg_l", true), _solid.get("leg_r", true), _side == "l"]
+	for i in bits.size():
+		if bits[i]:
+			flags |= 1 << i
+	var life := PackedInt32Array()
+	for k in seals:
+		life.append(-1 if seals[k].broken else seals[k].hp)
+	return [global_position, rotation.y, NET_STATES.find(state), NET_ATTACKS.find(attack), _step, _t, flags, hp, poise,
+			_beam_end, _sweep_a, target.seat if target is Fighter else -1, life, pose]
+
+
+## 손님: 두 장 사이 k 만큼의 모습으로 (a, b 는 net_state)
+func _take_net(a: Array, b: Array, k: float) -> void:
+	global_position = (a[0] as Vector3).lerp(b[0], k)
+	rotation.y = lerp_angle(a[1], b[1], k)
+	var was_state := state
+	state = NET_STATES[clampi(a[2], 0, NET_STATES.size() - 1)]
+	attack = NET_ATTACKS[clampi(a[3], 0, NET_ATTACKS.size() - 1)]
+	if state == "dead":
+		state = was_state   # 무너지는 것은 "die" 를 받고 스스로 한다
+	_step = a[4]
+	_t = lerpf(a[5], b[5], k) if a[4] == b[4] and b[5] >= a[5] else float(a[5])
+	var f: int = a[6]
+	_beam.visible = f & 1 != 0
+	_boulder.visible = f & 2 != 0
+	_changing = f & 4 != 0
+	for i in 4:
+		_limb(["arm_l", "arm_r", "leg_l", "leg_r"][i], f & (8 << i) != 0)
+	_side = "l" if f & 128 else "r"
+	if hp != a[7]:
+		hp = a[7]
+		hp_changed.emit(hp, max_hp)
+	poise = a[8]
+	_beam_end = (a[9] as Vector3).lerp(b[9], k)
+	_sweep_a = lerpf(a[10], b[10], k) if a[4] == b[4] and a[3] == b[3] else float(a[10])
+	if net:
+		var who := net.link.body_at(a[11])
+		if who and who != target:
+			target = who
+			aimed.emit(who)
+	var i := 0
+	for key in seals:
+		var s: BossSeal = seals[key]
+		var left: int = a[12][i]
+		i += 1
+		if left >= 0 and s.broken:
+			s.restore(int(max_hp * SEAL_SHARE * 0.6))
+		if left >= 0:
+			s.hp = left
+	var pa: PackedFloat32Array = a[13]
+	var pb: PackedFloat32Array = b[13]
+	var pose := {}
+	for n in POSE_KEYS.size():
+		var o := n * 3
+		pose[POSE_KEYS[n]] = Vector3(pa[o], pa[o + 1], pa[o + 2]).lerp(Vector3(pb[o], pb[o + 1], pb[o + 2]), k)
+	rig.apply(pose)
+
+
+## 손님 화면의 한 틀: 받은 모습을 그리고, 휘두르는 것이 내 몸에 닿았는지는 내 화면에서 본다
+func _follow_net(delta: float) -> void:
+	if dead:
+		_t += delta
+		_crumble(delta)
+		return
+	var was_a := _sweep_a
+	var was_step := _step
+	_carry_before()
+	net.advance()
+	_carry_after()
+	if state == "attack":
+		match attack:
+			"sweep_low", "sweep_high":
+				var from := was_a if was_step == 1 else 118.0
+				if (_step == 1 or was_step == 1) and from > _sweep_a:
+					_sweep_hit(-1.0 if _side == "r" else 1.0, from, _sweep_a, attack == "sweep_low")
+			"charge":
+				if _step == 1:
+					_charge_hit()
+			"beam":
+				_beam_glow()
+				if _beam.visible:
+					_beam_burn(delta)
+			"throw":
+				_hold_boulder()
+			"shake":
+				if _step == 1 and _t > 0.14:
+					_shake_off()
+	if _beam.visible != is_instance_valid(_beam_snd):
+		if _beam.visible:
+			_beam_snd = Audio.loop_on(self, "boss_beam", 2.0, 0.05)
+		else:
+			_beam_snd.queue_free()
+			_beam_snd = null
+			rig.glow.emission_energy_multiplier = 2.2
+	_open_right_seals()
+	for s in seals.values():
+		s.follow()
+
+
+## 방장: 손님이 약점이나 갑옷을 때렸다. 피해는 때린 쪽이 셈한 값
+func net_hit(id: String, amount: int, heavy: bool) -> void:
+	if dead or state == "bound":
+		return
+	if id == "":
+		_lose(amount)
+		return
+	var s: BossSeal = seals.get(id)
+	if s and s.open:
+		s.flash()
+		_wound(s, amount, heavy)
+
+
+## 사람이 나갔다: 남은 사람 수에 맞게 체력을 같은 비율로 줄인다
+func set_party(n: int) -> void:
+	n = clampi(n, 1, 4)
+	tell("party", [n])
+	var k := float(PARTY[n].hp) / float(PARTY[party].hp)
+	party = n
+	max_hp = int(TUNE[level].hp * float(PARTY[n].hp))
+	damage_mult = float(TUNE[level].damage) * float(PARTY[n].damage)
+	hp = clampi(roundi(hp * k), 1, max_hp)
+	for s in seals.values():
+		s.max_hp = roundi(s.max_hp * k)
+		s.hp = roundi(s.hp * k)
+	hp_changed.emit(hp, max_hp)
+
+
+## 노릴 사람을 고른다: 가까울수록, 한동안 안 노린 사람일수록. 혼자면 늘 그 사람
+func _pick_target() -> void:
+	if puppet or arena.fighters.size() <= 1:
+		return
+	var folk := BossDebris.everyone(arena)
+	if folk.is_empty():
+		return
+	var w := []
+	var total := 0.0
+	for f in folk:
+		var v := 1.0 / (6.0 + _flat_to(f.global_position).length())
+		if f == target:
+			v *= 0.35
+		w.append(v)
+		total += v
+	var r := _rng.randf() * total
+	for i in folk.size():
+		r -= w[i]
+		if r <= 0.0 or i == folk.size() - 1:
+			if folk[i] != target:
+				target = folk[i]
+				aimed.emit(target)
+			return
+
+
 # ---------------- 맞기 ----------------
 
 func seal_hit(s: BossSeal, info: Dictionary, dir: Vector3, attacker: Node3D) -> String:
 	if dead or state == "bound" or _twice(info, attacker):
 		return "none"
+	if attacker and attacker.get("net_puppet") == true:
+		return "hit"   # 친구의 공격은 친구 컴퓨터가 셈해서 보낸다
 	var dmg := float(info.get("damage", 5)) * s.mult
 	if s.skills.is_marked():
 		dmg *= s.skills.consume_mark()
@@ -219,17 +491,27 @@ func seal_hit(s: BossSeal, info: Dictionary, dir: Vector3, attacker: Node3D) -> 
 	Audio.play("hit_hammer" if heavy else "pillar_crack", s.center(), 0.0, 1.25)
 	var amount := maxi(1, roundi(dmg))
 	DamageNumber.spawn(s, s.center() + out * 0.5 + Vector3.UP * 0.4, amount, heavy)
+	dealt.emit(amount)
+	if puppet:
+		net.send_hit(s.id, amount, heavy)
+	else:
+		_wound(s, amount, heavy)
+	return "hit"
+
+
+func _wound(s: BossSeal, amount: int, _heavy: bool) -> void:
 	_lose(amount)
-	if s.max_hp > 0 and not dead:
+	if s.max_hp > 0 and not dead and not s.broken:
 		s.hp = maxi(s.hp - amount, 0)
 		if s.hp <= 0 and state != "rise":
 			_break_seal(s)
-	return "hit"
 
 
 func part_hit(p: ColossusRig.Part, info: Dictionary, dir: Vector3, attacker: Node3D) -> String:
 	if dead or state == "bound":
 		return "none"
+	if attacker and attacker.get("net_puppet") == true:
+		return "hit"
 	# 봉인 바로 옆 갑옷을 때렸으면 봉인에 맞은 것으로 친다 (작은 약점에 너무 깐깐하지 않게)
 	# 화살·총알·구슬은 날아온 줄이 봉인을 스치면 맞은 것으로 친다
 	if attacker:
@@ -254,7 +536,11 @@ func part_hit(p: ColossusRig.Part, info: Dictionary, dir: Vector3, attacker: Nod
 	Fx.sparks(get_parent(), at, -dir, 8, Color(0.9, 0.9, 1.0))
 	Audio.play("clash_hammer", at, -6.0, 0.8)
 	DamageNumber.spawn(self, at + Vector3.UP * 0.4, amount, false)
-	_lose(amount)
+	dealt.emit(amount)
+	if puppet:
+		net.send_hit("", amount, false)
+	else:
+		_lose(amount)
 	return "hit"
 
 
@@ -283,7 +569,10 @@ func _lose(amount: int) -> void:
 func add_poise(v: float) -> void:
 	if dead or state in ["down", "rise", "bound"]:
 		return
-	poise = minf(poise + v, POISE)
+	if puppet:
+		net.send_poise(v)
+		return
+	poise = minf(poise + v * float(PARTY[party].poise), POISE)
 	if poise >= POISE:
 		stats.topples += 1
 		_fall_down(float(TUNE[level].down) * 0.65, "거상이 휘청인다! 심장을 노려라!")
@@ -291,12 +580,29 @@ func add_poise(v: float) -> void:
 
 var _changing := false
 
-func _break_seal(s: BossSeal) -> void:
+func _seal_gone(s: BossSeal) -> void:
 	s.shatter()
 	stats.seals += 1
 	seal_broken.emit(s)
 	shake(0.9, s.center())
 	Fx.hitstop(self, 0.09)
+
+
+## 되돌려 보낸 바위에 맞았다
+func rock_back() -> void:
+	announce.emit("바위를 되돌려 맞혔다!", Color(0.6, 0.9, 1.0), true)
+	var amount := roundi(max_hp * 0.025)
+	dealt.emit(amount)
+	if puppet:
+		net.send_hit("", amount, true)
+	else:
+		_lose(amount)
+	add_poise(60.0)
+
+
+func _break_seal(s: BossSeal) -> void:
+	tell("seal", [s.id])
+	_seal_gone(s)
 	if phase == 3:
 		_ankle_back = 13.0
 		_fall_down(float(TUNE[level].down) * 0.6, "발목이 부서졌다! 심장을 노려라!")
@@ -304,7 +610,7 @@ func _break_seal(s: BossSeal) -> void:
 	var pair := "ankle" if phase == 1 else "wrist"
 	var left: bool = not seals[pair + "_l"].broken or not seals[pair + "_r"].broken
 	if left:
-		announce.emit("%s 봉인 파괴! 하나 남았다" % s.label, ORANGE, true)
+		_announce("%s 봉인 파괴! 하나 남았다" % s.label, ORANGE, true)
 		add_poise(45.0)
 		if state != "down":
 			_go("flinch")
@@ -320,6 +626,7 @@ func _next_phase() -> void:
 	for k in ["_l", "_r"]:
 		if not seals[pair + k].broken:
 			seals[pair + k].shatter()
+			tell("crack", [pair + k])
 	_fall_down(float(TUNE[level].down), "거상이 무릎 꿇었다! 심장을 쳐라!" if phase == 1 else "거상이 쓰러졌다! 심장과 목덜미를 쳐라!")
 	_after = _rise_next
 
@@ -327,23 +634,26 @@ func _next_phase() -> void:
 func _rise_next() -> void:
 	phase += 1
 	_changing = false
+	tell("phase", [phase])
 	phase_changed.emit(phase)
 	_go("rise")
 	for p in arena.props:
-		p.regrow()
+		_regrow(p)
 
 
 func _fall_down(sec: float, say: String) -> void:
 	_stop_attack()
 	poise = 0.0
 	_down_len = sec
-	announce.emit(say, ORANGE, true)
+	_announce(say, ORANGE, true)
+	tell("down", [sec])
 	downed.emit(sec)
 	Audio.play("boss_roar", global_position + Vector3.UP * 5.0, -2.0, 1.25)
 	_go("down")
 
 
 func _die() -> void:
+	tell("die")
 	dead = true
 	hp = 0
 	_stop_attack()
@@ -363,11 +673,16 @@ func _go(s: String) -> void:
 
 
 func _physics_process(delta: float) -> void:
+	if puppet:
+		_follow_net(delta)
+		return
 	# 시간 감속·표식 스킬: 봉인에 걸리면 거상도 느려진다 (덩치가 커서 반만)
 	var slow := 1.0
 	for s in seals.values():
 		if s.open:
 			slow = minf(slow, s.skills.time_mult())
+	if net:
+		slow = minf(slow, net.slow())
 	delta *= lerpf(1.0, slow, 0.5)
 	_t += delta
 	_breath += delta
@@ -399,7 +714,7 @@ func _physics_process(delta: float) -> void:
 				for k in ["ankle_l", "ankle_r"]:
 					if seals[k].broken:
 						seals[k].restore(int(max_hp * SEAL_SHARE * 0.6))
-				announce.emit("발목 봉인이 다시 이어졌다", ORANGE, false)
+				_announce("발목 봉인이 다시 이어졌다", ORANGE, false)
 	global_position += _vel * delta
 	global_position.x = clampf(global_position.x, -LIMIT, LIMIT)
 	global_position.z = clampf(global_position.z, -LIMIT, LIMIT)
@@ -444,6 +759,13 @@ func _apply_pose(delta: float) -> void:
 	rig.apply(p)
 
 
+## 팔이나 다리를 딛을 수 있게 / 지나갈 수 있게 (바뀔 때만)
+func _limb(limb: String, on: bool) -> void:
+	if _solid.get(limb) != on:
+		_solid[limb] = on
+		rig.set_limb_solid(limb, on)
+
+
 # ---------------- 걷기 ----------------
 
 func _foot_home(i: int) -> Vector3:
@@ -476,11 +798,12 @@ func _walk_feet(delta: float) -> void:
 			f.from = f.at
 			f.k = 0.0
 			f.len = clampf(1.5 / maxf(speed, 2.6), 0.17, 0.55)
-	rig.set_limb_solid("leg_l", _feet[0].k >= 1.0 or state == "down")
-	rig.set_limb_solid("leg_r", _feet[1].k >= 1.0 or state == "down")
+	_limb("leg_l", _feet[0].k >= 1.0 or state == "down")
+	_limb("leg_r", _feet[1].k >= 1.0 or state == "down")
 
 
 func _foot_down(at: Vector3, speed: float) -> void:
+	tell("foot", [at, speed])
 	Audio.play("boss_step", at, 0.0 if speed > 5.0 else -4.0, Vfx.rand(0.92, 1.06))
 	shake(0.22 if speed < 6.0 else 0.34, at, 16.0)
 	UltFx.use(null)
@@ -523,7 +846,8 @@ func _wind(sec: float) -> float:
 
 func _rest(gap := -1.0) -> void:
 	_stop_attack()
-	_gap = gap if gap >= 0.0 else float(TUNE[level].gap) * (0.7 if phase == 3 else 1.0) * _rng.randf_range(0.8, 1.25)
+	_gap = gap if gap >= 0.0 else float(TUNE[level].gap) * float(PARTY[party].gap) * (0.7 if phase == 3 else 1.0) * _rng.randf_range(0.8, 1.25)
+	_pick_target()
 	_go("idle")
 
 
@@ -536,13 +860,16 @@ func _stop_attack() -> void:
 		_beam_snd.queue_free()
 	if is_instance_valid(_mark):
 		_mark.cancel()
-	rig.set_limb_solid("arm_l", false)
-	rig.set_limb_solid("arm_r", false)
+		tell("calm")
+	_limb("arm_l", false)
+	_limb("arm_r", false)
 
 
 func _idle(delta: float) -> void:
 	_rate = 5.0
 	_want = {}
+	if active and (not is_instance_valid(target) or target.dead):
+		_pick_target()
 	if not active or not is_instance_valid(target) or target.dead:
 		_vel = _vel.move_toward(Vector3.ZERO, delta * 8.0)
 		return
@@ -603,6 +930,7 @@ func start(kind: String) -> void:
 	_hit = {}
 	var lx := to_local(target.global_position).x if is_instance_valid(target) else 0.0
 	_side = "l" if lx > 0.4 else ("r" if lx < -0.4 else ["l", "r"][_rng.randi() % 2])
+	tell("start", [kind])
 	_go("attack")
 
 
@@ -633,8 +961,8 @@ func _a_slam(delta: float) -> void:
 				var d := clampf(to.length(), 4.2, 6.6)
 				var dir := to.normalized() if to.length() > 0.5 else _fwd()
 				_aim = global_position + dir * d
-				_mark = BossMark.disc(get_parent(), _aim, SLAM_R, wind * 0.55 + 0.13)
-				Audio.play("warn_heavy", rig.fist_at(_side), 2.0, 0.6)
+				_put_mark("disc", [_aim, SLAM_R, wind * 0.55 + 0.13])
+				_sound("warn_heavy", rig.fist_at(_side), 2.0, 0.6)
 				_next()
 		1:
 			_rate = 6.0
@@ -650,7 +978,7 @@ func _a_slam(delta: float) -> void:
 				_impact(_aim, SLAM_R, 30, true)
 				_smash_near(_aim, 2.9)
 				BossDebris.wave(arena, self, _aim, 6.0, 8.0, 8)
-				rig.set_limb_solid("arm_" + _side, true)
+				_limb("arm_" + _side, true)
 				_next()
 		3:
 			# 박혔다
@@ -689,14 +1017,14 @@ func _sweep(delta: float, wrist: float, _y: float, say: String) -> void:
 	match _step:
 		0:
 			if _t <= delta * 1.5:
-				announce.emit(say, Color(1.0, 0.75, 0.4), false)
-				_mark = BossMark.sector(get_parent(), global_position, rotation.y, 7.2, deg_to_rad(100), wind + 0.1, BossMark.DANGER if low else Color(0.95, 0.35, 0.85), 1.5)
-				Audio.play("warn_heavy", rig.fist_at(_side), 0.0, 0.75 if low else 0.95)
+				_announce(say, Color(1.0, 0.75, 0.4), false)
+				_put_mark("sector", [global_position, rotation.y, 7.2, deg_to_rad(100), wind + 0.1, BossMark.DANGER if low else Color(0.95, 0.35, 0.85), 1.5])
+				_sound("warn_heavy", rig.fist_at(_side), 0.0, 0.75 if low else 0.95)
 			_sweep_pose(s, a0, wrist + (0.3 if low else 0.5), low)
 			_rate = 6.0
 			if _t > wind:
 				_sweep_a = a0
-				Audio.play("swing_greatsword_heavy", rig.fist_at(_side), 4.0, 0.55)
+				_sound("swing_greatsword_heavy", rig.fist_at(_side), 4.0, 0.55)
 				_next()
 		1:
 			var was := _sweep_a
@@ -735,6 +1063,8 @@ func _sweep_hit(s: float, from: float, to: float, low: bool) -> void:
 			_hit[f] = true
 			var r2 := BossDebris.hurt(f, self, 22, rig.fist_at(_side), {"push": 11.0, "lift": 5.0})
 			_parry_check(r2)
+	if puppet:
+		return
 	for p in arena.props:
 		if p.broken:
 			continue
@@ -756,8 +1086,8 @@ func _a_stomp(delta: float) -> void:
 		0:
 			if _t <= delta * 1.5:
 				_aim = global_position + global_basis * Vector3(0.95 * s, 0, 1.0)
-				_mark = BossMark.disc(get_parent(), _aim, 3.0, wind + 0.1)
-				Audio.play("warn_heavy", global_position + Vector3.UP * 2.0, 0.0, 0.7)
+				_put_mark("disc", [_aim, 3.0, wind + 0.1])
+				_sound("warn_heavy", global_position + Vector3.UP * 2.0, 0.0, 0.7)
 			_want = _pose_for(P_STOMP_UP)
 			_want[key] = Vector3(0.95 * s, 3.1, 1.0)
 			_rate = 5.5
@@ -792,25 +1122,25 @@ func _a_throw(delta: float) -> void:
 			_turn(delta, 70.0)
 			if _t > wind:
 				_boulder.visible = true
-				Audio.play("pillar_break", rig.fist_at(_side), 0.0, 0.7)
+				_sound("pillar_break", rig.fist_at(_side), 0.0, 0.7)
 				shake(0.4, global_position)
 				_next()
 		1:
 			_want = _pose_for(P_THROW_UP)
 			_rate = 5.0
 			_turn(delta, 100.0)
-			_boulder.global_position = rig.fist_at(_side) + Vector3.UP * 0.5
+			_hold_boulder()
 			_boulder.rotation.x += delta
 			if _t > _wind(0.85):
 				_next()
 		2:
 			_want = _pose_for(P_THROW)
 			_rate = 20.0
-			_boulder.global_position = rig.fist_at(_side) + _fwd() * 0.6
+			_hold_boulder()
 			if _t > 0.13:
 				_boulder.visible = false
 				BossBoulder.hurl(arena, self, _boulder.global_position, target)
-				Audio.play("swing_hammer_heavy", _boulder.global_position, 4.0, 0.6)
+				_sound("swing_hammer_heavy", _boulder.global_position, 4.0, 0.6)
 				if phase == 3 and not _hit.has("again"):
 					_hit["again"] = true
 					_side = "l" if _side == "r" else "r"
@@ -823,21 +1153,32 @@ func _a_throw(delta: float) -> void:
 				_rest()
 
 
+## 바위는 든 손을 따라간다
+func _hold_boulder() -> void:
+	_boulder.global_position = rig.fist_at(_side) + (Vector3.UP * 0.5 if _step < 2 else _fwd() * 0.6)
+
+
+## 눈빛을 모으는 동안 눈이 점점 밝아진다
+func _beam_glow() -> void:
+	if _step == 0:
+		rig.glow.emission_energy_multiplier = 2.2 + 4.0 * _t / _wind(1.15)
+
+
 ## 눈빛: 바닥을 태우며 쫓아온다. 기물 뒤에 숨으면 막아 주지만 곧 부서진다
 func _a_beam(delta: float) -> void:
 	var wind := _wind(1.15)
 	match _step:
 		0:
 			if _t <= delta * 1.5:
-				announce.emit("눈이 빛난다! 기물 뒤에 숨어라!", Color(1.0, 0.75, 0.4), false)
-				Audio.play("boss_charge", rig.eye_at(), 2.0)
+				_announce("눈이 빛난다! 기물 뒤에 숨어라!", Color(1.0, 0.75, 0.4), false)
+				_sound("boss_charge", rig.eye_at(), 2.0)
 				var side := global_basis.x * (3.5 if _rng.randf() < 0.5 else -3.5)
 				_beam_end = global_position + _fwd() * 4.0 + side
 			_want = P_BEAM.duplicate()
 			_look(_beam_end)
 			_rate = 5.0
 			_turn(delta, 60.0)
-			rig.glow.emission_energy_multiplier = 2.2 + 4.0 * _t / wind
+			_beam_glow()
 			if _t > wind:
 				_beam.visible = true
 				_beam_heat = {}
@@ -919,8 +1260,8 @@ func _a_charge(delta: float) -> void:
 				_turn(delta, 130.0)
 			elif _mark == null or not is_instance_valid(_mark):
 				_aim = _fwd()
-				_mark = BossMark.line(get_parent(), global_position, rotation.y, 21.0, 4.6, wind * 0.4)
-				Audio.play("boss_roar", global_position + Vector3.UP * 6.0, -3.0, 1.15)
+				_put_mark("line", [global_position, rotation.y, 21.0, 4.6, wind * 0.4])
+				_sound("boss_roar", global_position + Vector3.UP * 6.0, -3.0, 1.15)
 			if _t > wind:
 				_want = P_CHARGE
 				_next()
@@ -929,11 +1270,7 @@ func _a_charge(delta: float) -> void:
 			_want.cr = Vector3(34, sin(_t * 14.0) * 8.0, 0)
 			_rate = 10.0
 			_vel = _aim * minf(4.0 + _t * 26.0, 15.0)
-			for f in BossDebris.targets(arena):
-				var l: Vector3 = to_local(f.global_position)
-				if not _hit.has(f) and absf(l.x) < 2.2 and l.z > -1.0 and l.z < 3.0 and l.y < 4.0:
-					_hit[f] = true
-					BossDebris.hurt(f, self, 28, global_position, {"guard": "unblockable", "knockdown": true, "push": 12.0, "lift": 6.0})
+			_charge_hit()
 			for p in arena.props:
 				if p.broken:
 					continue
@@ -958,6 +1295,14 @@ func _a_charge(delta: float) -> void:
 				_rest()
 
 
+func _charge_hit() -> void:
+	for f in BossDebris.targets(arena):
+		var l: Vector3 = to_local(f.global_position)
+		if not _hit.has(f) and absf(l.x) < 2.2 and l.z > -1.0 and l.z < 3.0 and l.y < 4.0:
+			_hit[f] = true
+			BossDebris.hurt(f, self, 28, global_position, {"guard": "unblockable", "knockdown": true, "push": 12.0, "lift": 6.0})
+
+
 ## 두 주먹으로 땅을 뒤흔든다: 충격파 + 돌무더기들이 떠올라 사람 머리 위로 떨어진다
 func _a_quake(delta: float) -> void:
 	var wind := _wind(1.35)
@@ -965,9 +1310,9 @@ func _a_quake(delta: float) -> void:
 		0:
 			if _t <= delta * 1.5:
 				_aim = global_position + _fwd() * 4.2
-				_mark = BossMark.disc(get_parent(), _aim, 4.2, wind + 0.12)
-				announce.emit("땅이 뒤집힌다! 돌비를 피해라!", Color(1.0, 0.75, 0.4), false)
-				Audio.play("boss_roar", global_position + Vector3.UP * 6.0, -4.0, 1.0)
+				_put_mark("disc", [_aim, 4.2, wind + 0.12])
+				_announce("땅이 뒤집힌다! 돌비를 피해라!", Color(1.0, 0.75, 0.4), false)
+				_sound("boss_roar", global_position + Vector3.UP * 6.0, -4.0, 1.0)
 			_want = P_BOTH_UP
 			_rate = 4.0
 			if _t > wind:
@@ -979,8 +1324,8 @@ func _a_quake(delta: float) -> void:
 				_impact(_aim, 4.2, 32, true)
 				_smash_near(_aim, 5.0)
 				BossDebris.wave(arena, self, _aim, 18.0, 9.0, 14)
-				rig.set_limb_solid("arm_l", true)
-				rig.set_limb_solid("arm_r", true)
+				_limb("arm_l", true)
+				_limb("arm_r", true)
 				_quake_t = 0.35
 				_next()
 		2:
@@ -996,7 +1341,7 @@ func _a_quake(delta: float) -> void:
 
 
 func _rain() -> void:
-	var folk := BossDebris.targets(arena)
+	var folk := BossDebris.everyone(arena)
 	if folk.is_empty():
 		return
 	var f: Node3D = folk[_rng.randi() % folk.size()]
@@ -1021,26 +1366,30 @@ func _a_shake(_delta: float) -> void:
 			_want = {"hip": Vector3(0, -0.8, 0), "cr": Vector3(18, 0, 0), "l": Vector3(2.6, 3.6, 1.6), "r": Vector3(-2.6, 3.6, 1.6)}
 			_rate = 7.0
 			if _t > _wind(1.0):
-				Audio.play("boss_roar", global_position + Vector3.UP * 6.0, 0.0, 1.3)
+				_sound("boss_roar", global_position + Vector3.UP * 6.0, 0.0, 1.3)
 				_next()
 		1:
 			var k := sin(_t * 26.0)
 			_want = {"hip": Vector3(k * 0.4, -0.5, 0), "hr": Vector3(0, k * 14.0, 0), "cr": Vector3(4, k * 26.0, k * 7.0), "l": Vector3(3.8, 4.0, k * 1.5), "r": Vector3(-3.8, 4.0, -k * 1.5)}
 			_rate = 30.0
 			if _t > 0.14:
-				for f in riders():
-					if _hit.has(f):
-						continue
-					_hit[f] = true
-					var out: Vector3 = f.global_position - global_position
-					out.y = 0
-					out = out.normalized() if out.length() > 0.2 else -_fwd()
-					BossDebris.hurt(f, self, 12, global_position, {"react": "flinch", "guard": "unblockable"})
-					if not f.dead:
-						f.apply_throw(out * 10.0 + Vector3.UP * 7.0)
+				_shake_off()
 			if _t > 0.75:
 				_ride = 0.0
 				_rest(0.8)
+
+
+func _shake_off() -> void:
+	for f in riders():
+		if _hit.has(f):
+			continue
+		_hit[f] = true
+		var out: Vector3 = f.global_position - global_position
+		out.y = 0
+		out = out.normalized() if out.length() > 0.2 else -_fwd()
+		BossDebris.hurt(f, self, 12, global_position, {"react": "flinch", "guard": "unblockable"})
+		if not f.dead:
+			f.apply_throw(out * 10.0 + Vector3.UP * 7.0)
 
 
 # ---------------- 쓰러짐, 일어남, 죽음 ----------------
@@ -1053,7 +1402,7 @@ func _down() -> void:
 		_step = 1
 		_impact(global_position + _fwd() * 2.0, 0.1, 0, true)
 		for k in ["arm_l", "arm_r"]:
-			rig.set_limb_solid(k, true)
+			_limb(k, true)
 	if _t > _down_len - 0.7:
 		_rate = 14.0
 		_want = P_KNEEL.duplicate()
@@ -1072,8 +1421,8 @@ func _rise() -> void:
 	if _step == 0:
 		_want = P_BOUND if _t < 0.3 else {"hip": Vector3(0, -0.6, 0), "cr": Vector3(30, 0, 0)}
 		_rate = 4.0
-		rig.set_limb_solid("arm_l", false)
-		rig.set_limb_solid("arm_r", false)
+		_limb("arm_l", false)
+		_limb("arm_r", false)
 		if _t > 0.9:
 			_plant_feet()
 			_step = 1
@@ -1082,18 +1431,23 @@ func _rise() -> void:
 		_rate = 7.0
 		if _t > 1.35:
 			_step = 2
-			Audio.play("boss_roar", global_position + Vector3.UP * 6.0, 5.0)
-			shake(1.0, global_position, 60.0)
-			UltFx.use(null)
-			UltFx.ring_wave(get_parent(), global_position, ORANGE, 1.0, 14.0, 2.4, 0.7)
-			Vfx.shock(get_parent(), global_position + Vector3.UP * 5.0, 9.0, 0.6, 0.03)
-			# 포효: 가까이 붙은 사람을 밀어낸다 (다치지는 않는다)
-			for f in BossDebris.targets(arena):
-				var d := _flat_to(f.global_position)
-				if d.length() < 8.0:
-					f.apply_knockback((d.normalized() if d.length() > 0.2 else _fwd()) * 11.0 + Vector3.UP * 4.5)
+			tell("roar")
+			_roar()
 	elif _t > 2.9:
 		_rest(0.5)
+
+
+func _roar() -> void:
+	Audio.play("boss_roar", global_position + Vector3.UP * 6.0, 5.0)
+	shake(1.0, global_position, 60.0)
+	UltFx.use(null)
+	UltFx.ring_wave(get_parent(), global_position, ORANGE, 1.0, 14.0, 2.4, 0.7)
+	Vfx.shock(get_parent(), global_position + Vector3.UP * 5.0, 9.0, 0.6, 0.03)
+	# 포효: 가까이 붙은 사람을 밀어낸다 (다치지는 않는다)
+	for f in BossDebris.targets(arena):
+		var d := _flat_to(f.global_position)
+		if d.length() < 8.0:
+			f.apply_knockback((d.normalized() if d.length() > 0.2 else _fwd()) * 11.0 + Vector3.UP * 4.5)
 
 
 ## 봉인이 모두 풀려 돌덩이로 무너진다
@@ -1134,6 +1488,7 @@ func _crumble(delta: float) -> void:
 # ---------------- 부수기, 다치게 하기 ----------------
 
 func _impact(at: Vector3, r: float, dmg: int, big: bool) -> void:
+	tell("impact", [at, r, dmg, big])
 	at.y = 0.0
 	if dmg > 0:
 		for f in BossDebris.targets(arena):
@@ -1195,9 +1550,14 @@ func _regrow_some(delta: float) -> void:
 	var gone := arena.props.filter(func(p): return p.broken and p.ring <= arena.alive_ring and _flat_to(p.global_position).length() > 9.0)
 	gone.shuffle()
 	for p in gone.slice(0, 3):
-		p.regrow()
+		_regrow(p)
 	if not gone.is_empty():
-		announce.emit("봉인의 힘으로 기물이 다시 솟는다", Color(0.55, 0.95, 0.9), false)
+		_announce("봉인의 힘으로 기물이 다시 솟는다", Color(0.55, 0.95, 0.9), false)
+
+
+func _regrow(p: AltarProp) -> void:
+	tell("regrow", [arena.props.find(p)])
+	p.regrow()
 
 
 func shake(power: float, at: Vector3, reach := 26.0) -> void:
@@ -1210,9 +1570,9 @@ func shake(power: float, at: Vector3, reach := 26.0) -> void:
 # ---------------- 올라탄 사람 ----------------
 
 ## 거상 몸에 올라 있거나 매달린 사람들
-func riders() -> Array:
+func riders(all := false) -> Array:
 	var out := []
-	for f in BossDebris.targets(arena):
+	for f in (BossDebris.everyone(arena) if all else BossDebris.targets(arena)):
 		if _part_under(f) != null:
 			out.append(f)
 	return out
@@ -1227,7 +1587,7 @@ func _part_under(f: Node3D) -> ColossusRig.Part:
 	var h := get_world_3d().direct_space_state.intersect_ray(q)
 	if not h.is_empty() and h.collider is ColossusRig.Part:
 		return h.collider
-	if f.sm.is_in(["climb", "hang", "wallrun"]):
+	if (f._move_state() if f is NetDuelist else f.sm.state) in ["climb", "hang", "wallrun"]:
 		q.from = p + Vector3.UP * 1.0
 		q.to = q.from - f.global_basis.z * 1.3
 		h = get_world_3d().direct_space_state.intersect_ray(q)
@@ -1254,10 +1614,10 @@ func _carry_after() -> void:
 
 
 func _watch_riders(delta: float) -> void:
-	if riders().is_empty():
+	if riders(true).is_empty():
 		_ride = maxf(_ride - delta * 1.5, 0.0)
 		return
 	_ride += delta
 	if _ride > (4.6 if phase == 2 else 3.6) and (state == "idle" or (attack == "slam" and _step >= 3)):
-		announce.emit("거상이 몸을 흔든다! 뛰어내려라!", Color(1.0, 0.7, 0.4), false)
+		_announce("거상이 몸을 흔든다! 뛰어내려라!", Color(1.0, 0.7, 0.4), false)
 		start("shake")

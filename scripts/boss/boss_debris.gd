@@ -19,8 +19,12 @@ var _model: Node3D
 var _hot := false
 
 
-## 조각 하나를 from 에서 to 로 던진다. time 초 뒤에 떨어진다
+## 조각 하나를 from 에서 to 로 던진다. time 초 뒤에 떨어진다. 함께 하는 보스전이면 방장이 정한 것을 모두가 똑같이 본다
 static func toss(a: Arena, by: Node3D, piece: String, p0: Vector3, p1: Vector3, sec: float, r: float, dmg: int, size := 1.0) -> BossDebris:
+	if by is Colossus:
+		if by.puppet and not by.replaying:
+			return null
+		by.tell("toss", [piece, p0, p1, sec, r, dmg, size])
 	var d := BossDebris.new()
 	d.arena = a
 	d.source = by
@@ -78,12 +82,18 @@ func _land() -> void:
 	queue_free()
 
 
+## 이 컴퓨터가 움직이는, 살아 있는 사람들 (다치는 것은 저마다 자기 화면에서 정한다)
 static func targets(a: Arena) -> Array:
 	var out := []
 	for f in a.fighters:
 		if is_instance_valid(f) and not f.dead and f.get("net_puppet") != true:
 			out.append(f)
 	return out
+
+
+## 온라인 친구까지 모두 (거상이 노릴 사람을 고를 때)
+static func everyone(a: Arena) -> Array:
+	return a.fighters.filter(func(f): return is_instance_valid(f) and not f.dead)
 
 
 ## 거상 쪽 공격이 사람에게 닿았다. 결과는 근접 공격과 같다 ("hit", "parried", "dodged" ...)
@@ -96,6 +106,10 @@ static func hurt(f: Node3D, by: Node3D, dmg: int, at: Vector3, more := {}) -> St
 
 ## 바닥을 훑고 퍼지는 충격파: 뛰어서 넘는다. speed m/s 로 reach 까지
 static func wave(a: Arena, by: Node3D, center: Vector3, reach: float, speed: float, dmg: int) -> void:
+	if by is Colossus:
+		if by.puppet and not by.replaying:
+			return
+		by.tell("wave", [center, reach, speed, dmg])
 	var w := Wave.new()
 	w.arena = a
 	w.by = by

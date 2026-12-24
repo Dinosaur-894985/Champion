@@ -168,7 +168,7 @@ func _ready() -> void:
 			_countdown()   # 온라인은 둘 다 준비되면 NetMatch 가 시작한다
 		elif mode == "aim":
 			_aim_countdown()
-		elif mode == "boss":
+		elif mode == "boss" and not Net.online:
 			_boss_intro()
 
 
@@ -228,9 +228,67 @@ func _setup_boss() -> void:
 	boss_fight = BossFight.new()
 	boss_fight.name = "BossFight"
 	add_child(boss_fight)
-	boss_fight.setup(self, ai_difficulty())
+	if Net.online and Net.link().team:
+		_setup_boss_friends()
+	else:
+		boss_fight.setup(self, ai_difficulty())
 	boss_fight.finished.connect(_on_boss_end)
 	_count_stats()
+
+
+## 친구와 함께 하는 보스전: 모두 한편이고, 친구 몸은 받은 대로 움직인다 (scripts/net/boss_match.gd)
+func _setup_boss_friends() -> void:
+	var team := Net.link().team
+	var bodies: Array = [null, null, null, null]
+	var used_colors := [player.build.color]
+	var n := team.humans()
+	var k := 0
+	for seat in TeamNet.SEATS:
+		if not team.human(seat):
+			continue
+		var spot := arena.place(BossFight.START + Vector3((k - (n - 1) * 0.5) * 2.6, 0, 0))
+		k += 1
+		if seat == team.my_seat:
+			player.seat = seat
+			player.team = 1
+			player.position = spot
+			bodies[seat] = player
+			continue
+		var d := NetDuelist.new()
+		d.build = Net.build_from_dict(team.seats[seat].build)
+		_other_color(d.build, used_colors)
+		d.seat = seat
+		d.team = 1
+		d.set_meta("title", team.title(seat))
+		d.position = spot
+		d.rotation.y = arena.yaw(0.0)
+		d.arena = arena
+		add_child(d)
+		bodies[seat] = d
+		friends.append(d)
+	mate = friends[0] if not friends.is_empty() else null
+	boss_fight.setup(self, boss_level(), n, true)
+	var bm := BossMatch.new()
+	team_match = bm
+	bm.name = "TeamMatch"
+	bm.setup(self, player, bodies)
+	bm.setup_fight(boss_fight)
+	add_child(bm)
+	hud.set_boss_party(friends, bm)
+
+
+## 보스전 난이도 (함께면 방장이 고른 것)
+static func boss_level() -> String:
+	return str(Net.link().settings.get("diff", "normal")) if Net.online else ai_difficulty()
+
+
+## 옷 색이 서로 다르게
+func _other_color(b: CharacterBuild, used: Array) -> void:
+	var guard := 0
+	while used.has(b.color) and guard < CharacterBuild.COLORS.size():
+		b.color = (b.color + 3) % CharacterBuild.COLORS.size()
+		guard += 1
+	used.append(b.color)
 
 
 func _boss_intro() -> void:
@@ -245,11 +303,11 @@ func _boss_intro() -> void:
 ## 보스전이 끝났다: 가장 빠른 기록과 무기 숙련도를 남기고 결과 화면으로
 func _on_boss_end(won: bool) -> void:
 	hud.result = {"stats": stats.duplicate(), "time": boss_fight.time, "record": {}}
-	hud.boss_result = {"best": BossFight.best_time(ai_difficulty()), "new": false, "phase": boss_fight.boss.phase}
+	hud.boss_result = {"best": BossFight.best_time(ai_difficulty()), "level": boss_level(), "new": false, "phase": boss_fight.boss.phase}
 	if record_results:
 		var had := WeaponMastery.xp(player.weapon)
 		hud.result.mastery = WeaponMastery.add_match(player.weapon, boss_fight.boss.phase, won, had)
-		if won:
+		if won and not Net.online:   # 혼자 이긴 시간만 남긴다
 			hud.boss_result.new = BossFight.save_time(ai_difficulty(), boss_fight.time)
 			hud.boss_result.best = BossFight.best_time(ai_difficulty())
 	hud.show_menu("boss_win" if won else "boss_lose")
@@ -530,10 +588,11 @@ var net_match: NetMatch
 # ---------------- 2대2 (scripts/net/team_match.gd) ----------------
 
 var team_match: TeamMatch
+var friends: Array = []          # 함께 하는 보스전의 친구 몸들
 var mate: Duelist               # 우리 편 (AI 또는 온라인 친구)
 var _spec_cam: Camera3D         # 내가 쓰러진 뒤 우리 편을 따라다니며 보는 카메라
 ## 처음 자리: 팀마다 나란히 둘 (1팀이 앞쪽, 2팀이 뒤쪽에서 마주 본다)
-const TEAM_MODES := {"duel": "쓰러뜨리기", "zone": "점령전"}
+const TEAM_MODES := {"duel": "쓰러뜨리기", "zone": "점령전", "boss": "거대 보스전"}
 const TEAM_SPOTS := [Vector3(-2.0, 0.1, 6.0), Vector3(2.0, 0.1, 6.0), Vector3(2.0, 0.1, -6.0), Vector3(-2.0, 0.1, -6.0)]
 
 
@@ -565,11 +624,7 @@ func _setup_team() -> void:
 		else:
 			d = NetDuelist.new()
 		var b := PartyRules.arm(Net.build_from_dict(team.seats[seat].build), seat)
-		var guard := 0
-		while used_colors.has(b.color) and guard < CharacterBuild.COLORS.size():
-			b.color = (b.color + 3) % CharacterBuild.COLORS.size()   # 네 명의 옷 색이 서로 다르게
-			guard += 1
-		used_colors.append(b.color)
+		_other_color(b, used_colors)
 		d.build = b
 		d.seat = seat
 		d.team = TeamNet.team_of(seat) + 1
@@ -643,7 +698,7 @@ func _on_team_foe_down(d: Duelist) -> void:
 func on_team_down() -> void:
 	player.controls_enabled = false
 	player.collision_layer = 0
-	var zone := Conquest.on()
+	var zone := Conquest.on() or boss_fight != null   # 쓰러져도 다시 일어난다
 	if mate.dead and not zone:
 		return
 	hud.show_big("쓰러졌어요", Color(1.0, 0.5, 0.4), 0.8)
@@ -658,7 +713,7 @@ func on_team_down() -> void:
 	add_child(_spec_cam)
 	_spec_cam.global_transform = player.camera.global_transform
 	_spec_cam.current = true
-	hud.set_spectating("%s 보는 중" % mate.get_meta("title") + ("" if zone else "  ·  우리 편이 이기면 라운드 승리"))
+	hud.set_spectating("%s 보는 중" % mate.get_meta("title") + ("  ·  친구가 곁에 서 있으면 일어나요" if boss_fight else "" if zone else "  ·  우리 편이 이기면 라운드 승리"))
 
 
 ## 점령전: 내가 다시 나왔다. 구경 카메라를 거두고 1인칭으로
@@ -721,6 +776,9 @@ func _hide_first_person() -> void:
 ## 온라인: 둘 다 준비되면 NetMatch 가 부른다
 func start_online_round() -> void:
 	hud.hide_menu()
+	if mode == "boss":
+		_boss_intro()
+		return
 	_countdown()
 
 
@@ -1426,12 +1484,17 @@ func _show_setup_menu() -> void:
 
 
 func _team_info() -> Dictionary:
-	return {"mode": team_mode(), "map": get_map_choice(), "wins": wins_needed(), "mix": 1 if get_mix_choice() == "on" else 0, "diff": ai_difficulty(), "rules": PartyRules.chosen()}
+	return {"mode": team_mode(), "map": get_map_choice(), "wins": wins_needed(), "mix": 1 if get_mix_choice() == "on" else 0, "diff": ai_difficulty(), "rules": [] if team_mode() == "boss" else PartyRules.chosen()}
 
 
 ## 2대2 대기방과 결과 화면의 버튼들
 func _team_choice(choice: String) -> void:
 	var net := Net.link()
+	if choice == "team_open_boss":
+		Progress.set_value("team", "mode", "boss")
+		choice = "team_open"
+	elif choice == "team_open" and team_mode() == "boss":
+		Progress.set_value("team", "mode", "duel")
 	if choice == "team_open":
 		if not NetRoom.supported():
 			hud.show_event("이 버전에는 온라인 연결 부품이 없어요", Color(1.0, 0.75, 0.45))
@@ -1455,7 +1518,8 @@ func _team_choice(choice: String) -> void:
 			if info.map == "random":
 				info.map = Arena.MAP_ORDER.pick_random()
 			info.mix = randi_range(1, 999999) if info.mix != 0 else 0
-			info.merge(PartyRules.for_match(), true)
+			if info.mode != "boss":
+				info.merge(PartyRules.for_match(), true)
 			net.team.start_match(info)
 		"team_again":
 			net.team.again(randi_range(1, 999999))
@@ -1586,7 +1650,9 @@ func restart(new_mode: String) -> void:
 
 ## 경기장 소식(바닥 붕괴, 아이템)을 화면에 띄운다
 func _setup_arena_events() -> void:
-	if duelists.size() > 1:
+	if not friends.is_empty():
+		arena.set_fighters([player] + friends)
+	elif duelists.size() > 1:
 		arena.set_fighters([player] + duelists + ([mate] if mate else []))
 	else:
 		arena.set_fighters([player, duelist] if duelist else [player])

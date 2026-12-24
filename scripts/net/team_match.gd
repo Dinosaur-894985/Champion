@@ -345,7 +345,7 @@ func _on_snap(s: Array) -> void:
 	var b := body_at(s[1]) as NetDuelist
 	if b == null or b.dead:
 		return
-	if conquest and int(s[12]) <= 0:
+	if _revives() and int(s[12]) <= 0:
 		return   # 쓰러졌을 때 보낸 것이 다시 나온 뒤에 늦게 왔다 (쓰러짐은 "died" 로 온다)
 	var before := b.hp
 	b.apply_snapshot(Vector3(float(s[2]), float(s[3]), float(s[4])), Vector3(float(s[5]), float(s[6]), float(s[7])),
@@ -532,6 +532,11 @@ func _alive(t: int) -> int:
 		if is_instance_valid(b) and not b.dead and TeamNet.team_of(b.seat) == t:
 			n += 1
 	return n
+
+
+## 쓰러진 사람이 이 판에서 다시 나오나
+func _revives() -> bool:
+	return conquest != null
 
 
 ## 방장만: 한 팀이 모두 쓰러졌으면 결과를 정해 알린다

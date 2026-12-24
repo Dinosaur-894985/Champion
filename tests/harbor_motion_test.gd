@@ -3,6 +3,7 @@ extends SceneTree
 ##  1) 매달린 짐 캡슐: 위에 올라선 몸이 3초 동안 캡슐과 함께 움직인다 (떨어지지 않는다)
 ##  2) 짐 컨베이어: 가만히 서 있어도 실려 가는 쪽으로 2m 넘게 옮겨진다
 ##  3) 캡슐이 오가는 길이 탑·단·벽·등대 같은 구조물을 뚫지 않는다 (한 바퀴 동안)
+##  4) 승강기 발판과 탑 벽 사이에 낀 몸이 공중에 갇히지 않고 풀려난다
 ## 실행: godot --headless --fixed-fps 60 -s res://tests/harbor_motion_test.gd
 
 const GAME := preload("res://scenes/main.tscn")
@@ -27,7 +28,7 @@ func _next() -> void:
 	_part += 1
 	_f = 0
 	_v = {}
-	if _part > 3:
+	if _part > 4:
 		print("HARBOR_MOTION => %s %s" % ["OK" if _fail.is_empty() else "FAIL", _fail])
 		quit(0 if _fail.is_empty() else 1)
 		return
@@ -37,7 +38,7 @@ func _next() -> void:
 
 
 func _process(_delta: float) -> bool:
-	if _part > 3:
+	if _part > 4:
 		return false
 	var p: Player = _game.player
 	if not p.controls_enabled:
@@ -110,4 +111,35 @@ func _process(_delta: float) -> bool:
 				if hits > 0:
 					_fail.append("캡슐이 구조물을 뚫음 %d" % hits)
 				_next()
+		4:
+			var lift: ArenaLift = arena.lifts[0]
+			if not _v.has("at"):
+				# 발판이 내려오는 도중, 발판과 탑 사이 틈에 몸을 둔다 (벽을 타다가 발판이 옆을 지날 때처럼)
+				if lift.phase != "down" or lift.position.y > 4.0:
+					return false
+				var wall := _wall_beside(lift)
+				if wall == Vector3.ZERO:
+					_fail.append("승강기 옆에 탑이 없음")
+					_next()
+					return false
+				p.global_position = lift.position + wall * (ArenaLift.SIZE * 0.5 + 0.26) + Vector3.DOWN * 0.95
+				p.velocity = Vector3.ZERO
+				_v.at = _f
+			elif _f == int(_v.at) + 120:
+				var ok := p.is_on_floor()
+				print("lift gap: floor=%s y=%.2f lift=%.2f" % [ok, p.global_position.y, lift.position.y])
+				if not ok:
+					_fail.append("승강기와 탑 사이에 낌 %s" % p.global_position)
+				_next()
 	return false
+
+
+## 승강기 발판 바로 옆에 탑 벽이 있는 쪽
+func _wall_beside(lift: ArenaLift) -> Vector3:
+	var space := lift.get_world_3d().direct_space_state
+	var from := lift.position + Vector3.DOWN * 1.5
+	for d in [Vector3.LEFT, Vector3.RIGHT, Vector3.FORWARD, Vector3.BACK]:
+		var hit := space.intersect_ray(PhysicsRayQueryParameters3D.create(from, from + d * 2.0, 1, [lift.get_rid()]))
+		if not hit.is_empty() and hit.collider is StaticBody3D:
+			return d
+	return Vector3.ZERO

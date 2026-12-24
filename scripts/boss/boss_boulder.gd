@@ -17,14 +17,21 @@ var _life := 6.0
 
 
 static func hurl(a: Arena, by: Colossus, from: Vector3, at: Node3D) -> BossBoulder:
-	var b := BossBoulder.new()
-	b.arena = a
-	b.boss = by
 	var d := from.distance_to(at.global_position)
 	var sec := clampf(d / 21.0, 0.55, 1.35)
 	var v: Vector3 = at.velocity
-	b.to = at.global_position + Vector3(v.x, 0, v.z) * sec * 0.55
-	b._vel = (b.to + Vector3.UP * 0.7 - from) / sec + Vector3.UP * 0.5 * GRAVITY * sec
+	var land := at.global_position + Vector3(v.x, 0, v.z) * sec * 0.55
+	var vel := (land + Vector3.UP * 0.7 - from) / sec + Vector3.UP * 0.5 * GRAVITY * sec
+	return launch(a, by, from, land, vel, sec)
+
+
+static func launch(a: Arena, by: Colossus, from: Vector3, land: Vector3, vel: Vector3, sec: float) -> BossBoulder:
+	by.tell("rock", [from, land, vel, sec])
+	var b := BossBoulder.new()
+	b.arena = a
+	b.boss = by
+	b.to = land
+	b._vel = vel
 	a.add_child(b)
 	b.global_position = from
 	b._model = ColossusLayout.put(b, "boulder", a._mats)
@@ -42,9 +49,7 @@ func _physics_process(delta: float) -> void:
 		var aim := boss.rig.at("torso", Vector3(0, 1.7, 0.8))
 		global_position = global_position.move_toward(aim, 30.0 * delta)
 		if global_position.distance_to(aim) < 1.0:
-			boss.announce.emit("바위를 되돌려 맞혔다!", Color(0.6, 0.9, 1.0), true)
-			boss._lose(roundi(boss.max_hp * 0.025))
-			boss.add_poise(60.0)
+			boss.rock_back()
 			_shatter()
 		return
 	_vel.y -= GRAVITY * delta
