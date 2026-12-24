@@ -84,7 +84,7 @@ var _away_hint: Label            # 웹: 돌아왔을 때 "화면을 누르면 �
 
 ## 조작법. {행동} 자리에는 설정에서 고른 키 이름이 들어간다 (scripts/settings/game_settings.gd)
 const HELP_TEXT := "{move}  이동    {jump}  점프\n앞으로 가면 저절로 점점 빨라져 달림\n{move_left} / {move_right} / {move_back} 두 번 빠르게  그쪽으로 피하기\n{crouch}  앉기 — 달리다 누르면 슬라이딩 ({emote} 톡 쳐도 됨 · 슬라이딩 중 {jump}: 점프)\n{emote} 꾹  감정 표현 — 마우스로 고르고 떼기 (움직이면서도 됨)\n벽을 보고 {move_forward} + {jump}  벽 타고 오르기 / 벽 옆을 달리다 {jump}  벽 달리기\n{attack} 연타  연속기 — 이어 누를 때 마우스를 위/아래로 움직이면 갈래가 바뀜\n    옆 네 번: 회전 베기 / 위로 이어: 쪼개기 / 아래로 이어: 꿰뚫기\n달리며 {attack}  달려 찌르기 / 슬라이딩 중 {attack}  다리 베기(넘어뜨림)\n벽을 달리다(벽 차고 뛴 직후) {attack}  벽 차고 베기\n{attack} 길게  차지 베기    {heavy_attack}  보조 동작: 내려찍기 (막기를 깨뜨림)\n수리검: {heavy_attack} 던지기 (6장, 빛나는 떨어진 것에 다가가면 끌려와 주움 · 공중에서도 던짐) · {attack} 길게 놓으면 세 장 · 맨몸: 주먹과 발차기\n{block}  막기 — 그냥 막아도 피해 절반 · 위/옆/아래 방향까지 맞추면 완벽 막기(상대 휘청, 바로 반격)\n{grab}  잡아 던지기 · 금 간 돌기둥을 쳐서 상대 쪽으로 쓰러뜨리기\n바람 발판을 밟으면 높이 날아오름 → 날아가며 {attack}하면 낙하 찍기\n휘두르기 시작 직후 {block}/{grab}  속임수 · 아슬하게 피한 직후 {attack}  반격\n{skill1} / {skill2}  특수 스킬    {special}  무기 필살기    Esc  메뉴"
-const HELP2_TEXT := "높은 곳에서 {attack} (아래를 보며)  낙하 찍기\n공중에서 {attack}  공중 베기\n난간에 매달림  {jump} 올라서기 / {attack} 뛰어올라 베기 / {move_back} 놓기\n짚라인 끝에서 {grab}  타기 (양쪽 다) · 공중에서 줄에 닿으면 바라보는 쪽으로 이어 타기 ({jump} 뛰어내리기)\n강한 공격으로 상대를 낭떠러지로 밀어 떨어뜨리기"
+const HELP2_TEXT := "높은 곳에서 {attack} (아래를 보며)  낙하 찍기\n공중에서 {attack}  공중 베기\n난간에 매달림  {jump} 올라서기 / {attack} 뛰어올라 베기 / {move_back} 놓기\n짚라인 끝에서 {grab}  타기 (양쪽 다) · 공중에서 줄에 닿으면 바라보는 쪽으로 이어 타기 (내릴 땐 {jump})\n강한 공격으로 상대를 낭떠러지로 밀어 떨어뜨리기"
 
 
 class Crosshair extends Control:
