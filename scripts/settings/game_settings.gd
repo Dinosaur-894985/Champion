@@ -19,7 +19,7 @@ const ACTIONS := [
 	["move_left", "왼쪽", ["key:%d" % KEY_A, "key:%d" % KEY_LEFT]],
 	["move_right", "오른쪽", ["key:%d" % KEY_D, "key:%d" % KEY_RIGHT]],
 	["jump", "점프", ["key:%d" % KEY_SPACE]],
-	["crouch", "앉기 / 슬라이딩", ["key:%d" % KEY_V, "key:%d" % KEY_CTRL]],
+	["crouch", "앉기 / 슬라이딩", ["key:%d" % KEY_CTRL, "key:%d" % KEY_V]],
 	["emote", "감정 표현 (꾹) / 슬라이딩 (톡)", ["key:%d" % KEY_C]],
 	["attack", "공격", ["mouse:%d" % MOUSE_BUTTON_LEFT]],
 	["block", "막기", ["mouse:%d" % MOUSE_BUTTON_RIGHT]],
@@ -146,7 +146,7 @@ static func ensure_loaded() -> void:
 		_make_room_for_emote()
 
 
-## 키 배치 3판 (2026-12-23): C 를 꾹 누르면 감정 표현, 앉기는 V/Ctrl. 예전에 저장된 키와 겹치지 않게 자리를 만든다
+## 키 배치 3판 (2026-12-23): C 를 꾹 누르면 감정 표현, 앉기는 왼쪽 Ctrl (웹은 V). 예전에 저장된 키와 겹치지 않게 자리를 만든다
 static func _make_room_for_emote() -> void:
 	var c := "key:%d" % KEY_C
 	if bindings.has("crouch"):
@@ -222,7 +222,7 @@ static func codes_for(action: String) -> Array:
 	if i < 0:
 		return []
 	var list: Array = ACTIONS[i][2].duplicate()
-	# 웹에서는 Ctrl+W 가 탭을 닫아 버리므로 Ctrl 은 쓰지 않는다
+	# 웹에서는 Ctrl+W 가 탭을 닫아 버리므로 Ctrl 은 쓰지 않는다 (앉기는 V 만 남는다)
 	if OS.has_feature("web"):
 		list.erase("key:%d" % KEY_CTRL)
 	return list

@@ -256,6 +256,7 @@ func _keys() -> void:
 	GameSettings.bindings = {}
 	GameSettings._make_room_for_emote()
 	_check("keys_default", GameSettings.codes_for("emote") == [c] and v in GameSettings.codes_for("crouch") and not c in GameSettings.codes_for("crouch"))
+	_check("crouch_is_ctrl", GameSettings.codes_for("crouch")[0] == "key:%d" % KEY_CTRL and GameSettings.key_label("crouch") == "Ctrl")
 	GameSettings.bindings = {"crouch": [c]}
 	GameSettings._make_room_for_emote()
 	_check("keys_old_crouch", GameSettings.codes_for("emote") == [c] and v in GameSettings.codes_for("crouch"))
