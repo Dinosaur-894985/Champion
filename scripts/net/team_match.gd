@@ -63,6 +63,11 @@ func _ready() -> void:
 			continue
 		var f := b as Fighter
 		f.died.connect(_on_own_died.bind(f))
+		f.emoted.connect(func(id: String):
+			_say(f, {"t": "emo", "e": id})
+			if f == player and player.opponent is Duelist and acts(player.opponent):
+				(player.opponent as Duelist).on_target_emote(id))
+		f.emote_stopped.connect(func(): _say(f, {"t": "emo", "e": ""}))
 		f.skills.used.connect(_send_skill.bind(f))
 		f.skills.ended.connect(_send_skill_end.bind(f))
 		if f is Duelist:
@@ -271,6 +276,11 @@ func send_wall_hit(owner_body: Fighter, dmg: int) -> void:
 	_out({"t": "wh", "f": player.seat, "to": owner_body.seat, "d": dmg})
 
 
+## 흡혈(변칙 규칙): 이 컴퓨터의 몸 victim 이 맞은 만큼, 때린 by 가 자기 컴퓨터에서 체력을 되찾는다
+func send_drain(victim: Fighter, by: NetDuelist, dmg: int) -> void:
+	_out({"t": "drain", "f": victim.seat, "to": by.seat, "d": dmg})
+
+
 ## by 가 aim 과 자리를 바꾸자고 했다. aim 이 이 컴퓨터의 몸이면 정해서 답한다 (NetMatch._on_swap 과 같은 규칙)
 func _on_swap(m: Dictionary, by: NetDuelist, aim: Fighter) -> void:
 	var to := NetMatch.vec(m.get("p"))
@@ -388,8 +398,17 @@ func _on_msg(m: Dictionary) -> void:
 				by.net_skill(sk, m)
 				if sk == "swap":
 					_on_swap(m, by, aim)
+		"emo":
+			var e := str(m.get("e", ""))
+			by.show_emote(e)
+			if aim is Duelist and acts(aim):
+				(aim as Duelist).on_target_emote(e)
 		"swr":
 			_on_swap_answer(m, by)
+		"drain":
+			var biter := body_at(m.get("to"))
+			if biter != null and acts(biter) and not biter.is_ally(by) and not game.round_over:
+				biter.drain(clampi(int(m.get("d", 0)), 0, 999))
 		"wh":
 			var own := body_at(m.get("to"))
 			if own != null and acts(own) and is_instance_valid(own.skill_wall):

@@ -20,9 +20,11 @@ const SHIELD := preload("res://scripts/shaders/fx_shield.gdshader")
 
 const DUST := Color(0.60, 0.47, 0.33)
 const ROCK := Color(0.47, 0.38, 0.28)
+const HOT := Color(1.0, 0.45, 0.1)   # 막 튀어 오른 돌의 열기
 
 ## c 주된 빛, deep 어두운 쪽(연기·잔불), arms 발밑 고리의 날 수, bit 튀는 조각 그림
 const STYLE := {
+	"colossus": {"c": Color(1.0, 0.60, 0.13), "deep": Color(0.56, 0.38, 0.22), "arms": 2.0, "bit": Vfx.T_DOT},   # 대검 (GiantFx) 색 미리 보기용
 	"vow": {"c": Color(0.36, 0.68, 1.0), "deep": Color(0.62, 0.76, 0.92), "arms": 2.0, "bit": Vfx.T_STREAK},
 	"dance": {"c": Color(1.0, 0.16, 0.58), "deep": Color(0.20, 0.05, 0.17), "arms": 5.0, "bit": Vfx.T_STREAK},
 	"javelin": {"c": Color(1.0, 0.80, 0.22), "deep": Color(0.70, 0.60, 0.42), "arms": 1.0, "bit": Vfx.T_BOLT},
@@ -42,8 +44,37 @@ const STYLE := {
 static var _meshes := {}
 
 
+## 지금부터 만드는 이펙트의 주인: 그 사람이 숙련도로 연 이펙트 색을 입힌다 (WeaponMastery). null = 기본 색.
+## 두 사람 이펙트가 번갈아 나오므로, 이펙트를 만드는 곳은 부르기 바로 앞에서 늘 use 를 부른다.
+static var _paint := {}
+
+static func use(who: Node) -> void:
+	var b = who.get("build") if is_instance_valid(who) else null
+	_paint = WeaponMastery.COLORS.get(b.paint.fx, {}) if b is CharacterBuild else {}
+
+
+## 숙련도 색을 입힌 빛·연기 색 (기본 색이면 그대로). 흙먼지·연기는 제 색을 반쯤 남긴다
+static func glow(c: Color) -> Color:
+	return _paint.get("c", c)
+
+
+## 튀는 불티 색 (오로라는 두 번째 색)
+static func spark(c: Color) -> Color:
+	return _paint.get("c2", _paint.get("c", c))
+
+
+static func shade(deep: Color) -> Color:
+	return deep.lerp(_paint.deep, 0.6) if not _paint.is_empty() else deep
+
+
 static func style(effect: String) -> Dictionary:
-	return STYLE.get(effect, STYLE.vow)
+	var st: Dictionary = STYLE.get(effect, STYLE.vow)
+	if _paint.is_empty():
+		return st
+	st = st.duplicate()
+	st.c = glow(st.c)
+	st.deep = shade(st.deep)
+	return st
 
 
 static func color(effect: String) -> Color:
@@ -243,11 +274,12 @@ static func _dir(up := -0.3) -> Vector3:
 
 ## 사방으로 튀는 빛 조각
 static func _bits(s: Vfx.Sprites, n: int, pos: Vector3, along: Vector3, c: Color, v0: float, v1: float, o := {}) -> void:
+	var c2 := spark(c)   # 두 색짜리 숙련도 색이면 반은 두 번째 색
 	for i in Vfx.count(n):
 		var d := (_dir() + along).normalized()
 		var opt := {"size": 0.075, "size2": 0.018, "life": Vfx.rand(0.2, 0.5), "stretch": 0.32, "grav": 10.0, "drag": 2.2, "bright": 3.6}
 		opt.merge(o, true)
-		s.add(Vfx.T_STREAK, Vfx.GLOW, pos, d * Vfx.rand(v0, v1), c, opt)
+		s.add(Vfx.T_STREAK, Vfx.GLOW, pos, d * Vfx.rand(v0, v1), c if i % 2 == 0 else c2, opt)
 
 
 static func _smoke(s: Vfx.Sprites, n: int, pos: Vector3, along: Vector3, c: Color, size: float, speed: float, o := {}) -> void:
@@ -591,7 +623,7 @@ static func _throw_rocks(world: Node, feet: Vector3, n: int, speed: float, hot :
 		var d := Vector3(cos(a), 0, sin(a))
 		rocks.add(feet + d * Vfx.rand(0.2, 1.0) + Vector3.UP * 0.05, d * Vfx.rand(0.8, speed * 0.6) + Vector3.UP * Vfx.rand(speed * 0.5, speed * 1.3),
 				Vfx.rand(0.035, 0.13), ROCK.lerp(DUST, Vfx.rand(0.0, 0.7)), Vfx.rand(1.2, 2.2), 0.0, Vfx.rand(0.0, hot))
-	rocks.play(world)
+	rocks.play(world, glow(HOT))
 
 
 # ---------------- 봉: 회전 방벽 ----------------
@@ -884,7 +916,7 @@ static func leap_land(who: Node3D, feet: Vector3, radius: float) -> void:
 	_bits(top, 26, feet + Vector3.UP * 0.2, Vector3.UP * 0.7, c, 5.0, 12.0)
 	back.play(world, feet.y - 0.05, false, -1)
 	top.play(world, feet.y, false, 2)
-	rocks.play(world)
+	rocks.play(world, glow(HOT))
 	Vfx.shock(world, feet + Vector3.UP * 0.7, radius * 1.1, 0.4, 0.045)
 	SkillFx.flash_light(world, feet + Vector3.UP * 1.0, c, 3.0, 8.0, 0.4)
 	Audio.play("ult_leap_land", feet)

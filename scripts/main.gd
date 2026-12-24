@@ -86,6 +86,7 @@ static var _pending_checked := false
 
 
 func _ready() -> void:
+	PartyRules.begin_round()   # 몸과 경기장을 만들기 전에 (중력, 체력이 여기서 정해진다)
 	Net.link().disconnected.connect(_on_net_failed)
 	Net.link().team_changed.connect(_on_team_changed)
 	Net.link().match_found.connect(_on_match_found)
@@ -104,6 +105,9 @@ func _ready() -> void:
 
 	player = Player.new()
 	player.build = test_player_build.duplicate_build() if test_player_build else CharacterBuild.load_saved()
+	if mode == "duel" and Net.online:
+		var nt := Net.link()
+		player.build = PartyRules.arm(player.build, nt.team.my_seat if nt.team else (0 if nt.role == "host" else 1))
 	player.arena = arena
 	add_child(player)
 
@@ -126,6 +130,7 @@ func _ready() -> void:
 		# 웹은 처음 켤 때도 그림 재료를 준비하느라 몇 초 멈춘다 → 페이지 쪽 움직이는 줄이 이어지게 불러오는 화면으로 시작
 		hud.show_loading("")
 
+	hud.set_party(PartyRules.active)
 	if mode == "duel":
 		_setup_duel()
 	elif mode == "tutorial":
@@ -318,6 +323,9 @@ func _setup_duel() -> void:
 			d.max_hp = maxi(1, roundi(d.max_hp * SquadDirector.hp_scale(n)))
 			d.hp = d.max_hp
 		player.attack_started.connect(d.on_target_attack)
+		player.emoted.connect(func(id: String):
+			if player.opponent == d:   # 여럿이면 지금 마주 보는 상대만 받아 준다
+				d.on_target_emote(id))
 		player.charge_started.connect(d.on_target_charge)
 		player.feinted.connect(d.on_target_feint)
 		player.ult_event.connect(d.on_target_ult_event)
@@ -446,7 +454,7 @@ func _setup_online() -> void:
 	hud.set_mode("duel")
 	var puppet := NetDuelist.new()
 	duelist = puppet
-	var ob: CharacterBuild = net.remote_build.duplicate_build()
+	var ob := PartyRules.arm(net.remote_build.duplicate_build(), 1 if host else 0)
 	ob.contrast_with(player.build)
 	puppet.build = ob
 	puppet.position = arena.place(Vector3(0, 0.1, -6.0 if host else 6.0))
@@ -515,7 +523,7 @@ func _setup_team() -> void:
 			d.difficulty = diff if Duelist.DIFFICULTY.has(diff) else "normal"
 		else:
 			d = NetDuelist.new()
-		var b := Net.build_from_dict(team.seats[seat].build)
+		var b := PartyRules.arm(Net.build_from_dict(team.seats[seat].build), seat)
 		var guard := 0
 		while used_colors.has(b.color) and guard < CharacterBuild.COLORS.size():
 			b.color = (b.color + 3) % CharacterBuild.COLORS.size()   # 네 명의 옷 색이 서로 다르게
@@ -525,6 +533,8 @@ func _setup_team() -> void:
 		d.seat = seat
 		d.team = TeamNet.team_of(seat) + 1
 		d.set_meta("title", team.title(seat))
+		if team.seats[seat].ai and PartyRules.on("roulette"):
+			d.set_meta("title", "AI " + Weapons.display_name(b.weapon))   # AI 는 든 무기로 부른다
 		d.position = spot
 		d.rotation.y = yaw
 		d.arena = arena
@@ -868,6 +878,7 @@ static func make_opponent(how: String, mine: CharacterBuild) -> CharacterBuild:
 		"mirror":
 			var b := mine.duplicate_build()
 			b.name = "거울"
+			b.paint = WeaponMastery.clean({})   # 숙련도 색은 나만: 누구 이펙트인지 헷갈리지 않게
 			return b
 		"preset":
 			return CharacterBuild.preset(opponent_preset)
@@ -897,6 +908,7 @@ func _warmup() -> void:
 		if d is TrainingDummy:
 			d.warmup(p)
 	DamageNumber.warmup(self, p)
+	UltFx.use(null)
 	GiantFx.warmup(player, p)
 	UltFx.warmup(player, p)
 
@@ -930,6 +942,7 @@ func _countdown() -> void:
 	hud.fight()
 	Audio.ui("fight")
 	fighting = true
+	hud.fold_party()
 	player.controls_enabled = true
 	for d in (duelists if not duelists.is_empty() else [duelist]):
 		d.active = true
@@ -1007,10 +1020,13 @@ func _on_round_end(player_won: bool) -> void:
 	hud.set_match(match_wins, need, match_round)
 	if _match_over:
 		var rec := {}
+		var had := WeaponMastery.xp(player.weapon)   # 전적을 더하기 전에 재 둔다
 		if record_results and not Net.online:
 			rec = Records.add_result(player.weapon, ai_difficulty(), player_won, match_time,
 					-1 if test_player_build else CharacterBuild.active_slot(), player.build.skills, duelists.size())
 		hud.result = {"stats": match_stats.duplicate(), "time": match_time, "record": rec}
+		if record_results:
+			hud.result.mastery = WeaponMastery.add_match(player.weapon, match_wins[0] + match_wins[1], player_won, had)
 		if _ranked and Net.online:
 			hud.result.rank = Rank.record(player_won, _their_rating)   # 빠른 대전 점수
 			_ranked = false
@@ -1215,6 +1231,20 @@ func _on_menu_choice(choice: String) -> void:
 		set_wins_needed(int(choice.substr(5)))
 		_show_setup_menu()
 		return
+	if choice.begins_with("rule"):
+		# 변칙 규칙 고르기 화면
+		match choice:
+			"rules_open":
+				hud.open_rules()
+			"rules_done":
+				hud.show_menu(hud.rules_from)
+			"rules_clear":
+				PartyRules.clear()
+				_show_setup_menu()
+			_:
+				PartyRules.toggle(choice.substr(5))
+				_show_setup_menu()
+		return
 	if choice.begins_with("online"):
 		_online_choice(choice)
 		return
@@ -1293,6 +1323,7 @@ func _on_menu_choice(choice: String) -> void:
 			if tutorial:
 				tutorial.skip()
 		"home":
+			hud.home_group = ""
 			if Net.online and _ranked and not (round_over and _match_over):
 				Rank.record(false, _their_rating)   # 빠른 대전 도중에 스스로 나갔다: 진 것
 				_ranked = false
@@ -1338,11 +1369,16 @@ func _show_setup_menu() -> void:
 	if kind == "team_lobby":
 		Net.link().team.set_info(_team_info())
 		return
+	if kind == "rules":
+		if Net.link().team:
+			Net.link().team.set_info(_team_info())   # 대기방 친구들 화면에도 바로 보인다
+		hud.show_menu("rules")
+		return
 	hud.show_menu("online" if kind == "online" else "opponent")
 
 
 func _team_info() -> Dictionary:
-	return {"mode": team_mode(), "map": get_map_choice(), "wins": wins_needed(), "mix": 1 if get_mix_choice() == "on" else 0, "diff": ai_difficulty()}
+	return {"mode": team_mode(), "map": get_map_choice(), "wins": wins_needed(), "mix": 1 if get_mix_choice() == "on" else 0, "diff": ai_difficulty(), "rules": PartyRules.chosen()}
 
 
 ## 2대2 대기방과 결과 화면의 버튼들
@@ -1371,6 +1407,7 @@ func _team_choice(choice: String) -> void:
 			if info.map == "random":
 				info.map = Arena.MAP_ORDER.pick_random()
 			info.mix = randi_range(1, 999999) if info.mix != 0 else 0
+			info.merge(PartyRules.for_match(), true)
 			net.team.start_match(info)
 		"team_again":
 			net.team.again(randi_range(1, 999999))
@@ -1401,7 +1438,9 @@ func _online_choice(choice: String) -> void:
 		if map_pick == "random":
 			map_pick = Arena.MAP_ORDER.pick_random()
 		var mix := randi_range(1, 999999) if get_mix_choice() == "on" else 0
-		net.host_room(player.build, {"map": map_pick, "wins": wins_needed(), "mix": mix})
+		var info := {"map": map_pick, "wins": wins_needed(), "mix": mix}
+		info.merge(PartyRules.for_match())
+		net.host_room(player.build, info)
 		hud.show_menu("online_wait")
 	elif choice.begins_with("online_join:"):
 		var code := NetRoom.clean_code(choice.substr(12))

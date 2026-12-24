@@ -135,7 +135,7 @@ var _combo_left := 0
 var _hit_done := false
 var _alert := 0.0               # 맞은 직후 경계 상태 (더 잘 막음)
 var _push := Vector3.ZERO       # 밀려남, 대시
-var _gravity: float = ProjectSettings.get_setting("physics/3d/default_gravity")
+var _gravity := PartyRules.gravity()
 var _hits_in_row := 0
 var _hits_reset := 0.0
 var _iframes := 0.0
@@ -180,7 +180,7 @@ func _ready() -> void:
 	if build == null:
 		build = CharacterBuild.preset("검객")
 	add_to_group("grabbable")
-	max_hp = build.max_hp()
+	max_hp = PartyRules.max_hp(build)
 	hp = max_hp
 	max_stamina = build.max_stamina()
 	stamina = max_stamina
@@ -208,11 +208,11 @@ func _ready() -> void:
 	rig.build = build
 	add_child(rig)
 	# 휘두를 때 남는 빛 자취 (검기): 경기장에 남는다 (scripts/combat/swing_trail.gd)
-	_trail = SwingTrail.attach(null, self, rig.blade_tip, _trail_base(rig.blade_tip), weapon)
+	_trail = SwingTrail.attach(null, self, rig.blade_tip, _trail_base(rig.blade_tip), weapon, build.paint.trail)
 	if rig.blade_tip_l != null:
-		_trail_l = SwingTrail.attach(null, self, rig.blade_tip_l, _trail_base(rig.blade_tip_l), weapon)
+		_trail_l = SwingTrail.attach(null, self, rig.blade_tip_l, _trail_base(rig.blade_tip_l), weapon, build.paint.trail)
 	if weapon == "fists" and rig.foot_tip != null:
-		_trail_leg = SwingTrail.attach(null, self, rig.foot_tip, rig.foot_base, weapon)
+		_trail_leg = SwingTrail.attach(null, self, rig.foot_tip, rig.foot_base, weapon, build.paint.trail)
 	for n in ["idle", "approach", "circle"]:
 		sm.add(n, Callable(), _neutral_update)
 	sm.add("windup", _windup_enter, _windup_update, _windup_exit) \
@@ -360,7 +360,7 @@ func _regen(delta: float) -> void:
 
 
 func spend_stamina(amount: float) -> void:
-	stamina = maxf(stamina - amount, 0.0)
+	stamina = maxf(stamina - PartyRules.stamina(amount), 0.0)
 	_regen_wait = REGEN_DELAY
 	stamina_changed.emit(stamina, max_stamina)
 
@@ -893,6 +893,46 @@ func on_target_ult_event(kind: String) -> void:
 	_ult_dodge_later(reaction_time + 0.02, 0.0)
 
 
+# ---------------- 감정 표현 ----------------
+
+var _emote_ms := -10000          # 마지막으로 보여 준 때 (온라인: 너무 자주 오는 것은 거른다)
+var _reply_ms := -10000
+
+## 감정 표현을 보여 준다 (AI 자신, 온라인 상대). "" 이면 멈춘다
+func show_emote(id: String) -> void:
+	if id == "":
+		rig.stop_emote()
+		var b := rig.get_node_or_null("EmoteBubble")
+		if b and Time.get_ticks_msec() - _emote_ms < 1200:
+			b.queue_free()
+		return
+	if dead or not Emote.has(id) or Time.get_ticks_msec() - _emote_ms < 300:
+		return
+	_emote_ms = Time.get_ticks_msec()
+	rig.play_emote(id)
+	Emote.bubble(rig, id)
+	Emote.sound(id, self)
+
+
+## 상대가 감정 표현을 했다: 떨어져 있고 한가하면 조금 뒤 받아 준다. 움직임과 판단은 그대로다
+## (전역 난수는 쓰지 않는다: AI 판단의 난수 순서가 바뀌지 않게)
+func on_target_emote(id: String) -> void:
+	if not Emote.has(id) or tutor or dead or Time.get_ticks_msec() - _reply_ms < 5000:
+		return
+	_reply_ms = Time.get_ticks_msec()
+	await get_tree().create_timer(0.8, false).timeout
+	if dead or not is_instance_valid(target) or not _calm_for_emote():
+		return
+	var reply: String = Emote.REPLY[id]
+	show_emote(reply)
+	emoted.emit(reply)
+
+
+func _calm_for_emote() -> bool:
+	return state in ["idle", "approach", "circle"] and not target.attack_threat() \
+			and global_position.distance_to(target.global_position) > 4.0 and not skills.cloaked()
+
+
 ## 플레이어가 공격을 멈췄을 때 (속임수). 자주 속이면 다음엔 덜 서둘러 막는다.
 func on_target_feint() -> void:
 	if tutor:
@@ -1301,9 +1341,9 @@ func _strike_enter(_d: Dictionary) -> void:
 		_ult_strike(data)
 	if data.get("gust", false):
 		WeaponKit.gust_fx(get_parent(), global_position + Vector3.UP * 1.25 - global_transform.basis.z * 0.7, -global_transform.basis.z,
-				float(data.reach), _attack == "charge")
+				float(data.reach), _attack == "charge", build.paint.trail)
 	if data.has("hook_away"):
-		WeaponKit.hook_fx(get_parent(), global_position + Vector3.UP * 1.1, -global_transform.basis.z, float(data.reach), float(data.active) * 1.4)
+		WeaponKit.hook_fx(get_parent(), global_position + Vector3.UP * 1.1, -global_transform.basis.z, float(data.reach), float(data.active) * 1.4, build.paint.trail)
 	_kick_pose(data, 1.0)
 	if not rig.bow_model.is_empty():
 		Weapons.set_bow_draw(rig.bow_model, 0.0)
@@ -1778,7 +1818,9 @@ func take_grab(info: Dictionary, attacker: Node3D) -> String:
 	if passes(attacker):
 		return "none"
 	last_hit_by = attacker
+	var before := hp
 	var r := _take_grab(info, attacker)
+	party_hit(before - hp, attacker, info)
 	stats["got_grab_" + r] = stats.get("got_grab_" + r, 0) + 1
 	return r
 
@@ -1834,6 +1876,10 @@ func _wall_slam() -> void:
 
 # ---------------- 맞을 때 ----------------
 
+func _in_special() -> bool:
+	return _attack == "special" and state in ["windup", "strike"]
+
+
 func hit_by(info: Dictionary, attacker: Node3D) -> String:
 	var dir := global_position - attacker.global_position
 	dir.y = 0
@@ -1846,6 +1892,7 @@ func take_hit(info: Dictionary, dir: Vector3, _attacker: Node3D = null) -> Strin
 	if passes(_attacker):
 		return "none"   # 우리 편 공격은 그냥 지나간다
 	last_hit_by = _attacker
+	var before := hp
 	var r := ""
 	if state == "hang" and not dead:
 		r = _hit_while_hanging(info, dir)
@@ -1856,6 +1903,7 @@ func take_hit(info: Dictionary, dir: Vector3, _attacker: Node3D = null) -> Strin
 	stats["got_" + r] = stats.get("got_" + r, 0) + 1
 	if float(info.get("pull", 0.0)) > 0.0 and r == "hit" and not dead and _attacker != null:
 		start_pull(_attacker, float(info.pull))   # 사슬에 감겼다
+	party_hit(before - hp, _attacker, info)
 	return r
 
 
@@ -3477,7 +3525,7 @@ func add_gauge(amount: float) -> void:
 	if amount <= 0.0 or dead or (_attack == "special" and state in ["windup", "strike"]):
 		return
 	var before := gauge
-	gauge = minf(gauge + amount, Weapons.GAUGE_MAX)
+	gauge = minf(gauge + PartyRules.gauge(amount), Weapons.GAUGE_MAX)
 	if gauge != before:
 		gauge_changed.emit(gauge, Weapons.GAUGE_MAX)
 
@@ -3657,11 +3705,13 @@ func _ult_windup_enter(data: Dictionary) -> void:
 			# 얼마나 모을지 판마다 다르다 → 언제 놓을지 보고 피해야 한다
 			_windup_len *= randf_range(0.75, 1.35)
 			if rig.blade_tip != null:
+				UltFx.use(self)
 				_ult_blade = GiantFx.blade(rig.blade_tip, self)
 		"snipe":
 			_ult.aim = target.global_position + Vector3.UP * 1.1 if target else global_position
 			_ult_laser = UltKit.laser(self)
 			if rig.blade_tip != null:
+				UltFx.use(self)
 				_ult_charge = UltFx.charge(rig.blade_tip, "snipe", _windup_len)
 
 
@@ -3695,7 +3745,8 @@ func _ult_strike(data: Dictionary) -> void:
 	match str(data.effect):
 		"vow":
 			_ult.stance = true
-			rig.glow(UltKit.C_VOW, 3.0)
+			UltFx.use(self)
+			rig.glow(UltKit.color_of("vow"), 3.0)
 			UltFx.vow_stance(get_parent(), global_position)
 		"colossus":
 			var k := clampf(_windup_len / maxf(float(data.hold_max), 0.1), 0.0, 1.0)   # 오래 모았을수록
@@ -3707,6 +3758,7 @@ func _ult_strike(data: Dictionary) -> void:
 				for b in UltKit.in_band(self, global_position, fwd, length, 1.3 + 0.5 * k):
 					UltKit.strike(self, b, info)
 				_push = fwd * float(data.lunge)
+			UltFx.use(self)
 			GiantFx.release(self, global_position + fwd * 0.6, fwd, length, k)
 			if is_instance_valid(_ult_blade):
 				_ult_blade.release()
@@ -3725,6 +3777,7 @@ func _ult_strike(data: Dictionary) -> void:
 			_play(_wsnd("swing_heavy"))
 		"spinwall":
 			_ult.tick = 0.0
+			UltFx.use(self)
 			_ult_disc = UltFx.wheel(self, 1.05)
 			_ult_disc.position = Vector3(0, 1.2, -0.75)
 		"orbit":
@@ -3734,6 +3787,7 @@ func _ult_strike(data: Dictionary) -> void:
 					_ult_ai_info(data, float(data.shot_damage)), live, float(data.life))
 		"meteor":
 			_ult.stage = "rush"
+			UltFx.use(self)
 			UltFx.meteor_rush(get_parent(), global_position, fwd, float(data.rush_speed), float(data.rush_time))
 			_ult_drive = live
 			_ult_hold = true
@@ -3752,6 +3806,7 @@ func _ult_strike(data: Dictionary) -> void:
 				for b in UltKit.foes(self, float(data.range)):
 					if UltKit.body_line_dist(b, eye, to) < 0.55:
 						UltKit.strike(self, b, info, dir)
+			UltFx.use(self)
 			UltFx.snipe(self, rig.blade_tip.global_position if rig.blade_tip else eye, to, UltKit.wall_hit(self, eye, to), k)
 			_play("arrow_release")
 		"leap":
@@ -3766,21 +3821,25 @@ func _ult_strike(data: Dictionary) -> void:
 			_ult.t = 0.0
 			_ult_hold = true
 			_play("jump")
+			UltFx.use(self)
 			UltFx.leap_jump(get_parent(), global_position)
 		"gundance":
 			_ult.i = -1
 			_ult_drive = live
 		"bulwark":
 			_ult.tick = 0.0
+			UltFx.use(self)
 			_ult_wall = UltFx.bulwark(self, 1.25)
 			_ult_wall.position = Vector3(0, 1.15, -1.1)
 		"reap":
+			UltFx.use(self)
 			UltFx.reap(get_parent(), global_position, fwd, float(data.radius))
 			if live:
 				var pull := _ult_ai_info(data, float(data.sweep_damage), {"guard": "unblockable", "react": "flinch", "push": 0.0, "lift": 0.0, "pull": float(data.gather)})
 				for b in UltKit.in_radius(self, global_position, float(data.radius), fwd, 0.15, 2.0, true):
 					UltKit.strike(self, b, pull)
 		"tempest":
+			UltFx.use(self)
 			UltFx.gust(get_parent(), global_position + Vector3.UP * 1.3 + fwd * 0.6, fwd, 5.0)
 			var carry := _ult_ai_info(data, float(data.tick_damage), {"guard": "normal", "react": "flinch", "push": float(data.speed) * 0.5, "lift": 4.0, "knockdown": false})
 			WeaponKit.tempest(self, fwd, carry, _ult_ai_info(data, float(data.damage)), data, live)
@@ -3827,7 +3886,8 @@ func _ult_strike_update(data: Dictionary, delta: float) -> void:
 					rotation.y = UltKit.yaw_to(global_position, target.global_position)
 					UltKit.strike(self, target, _ult_ai_info(data, float(data.last_damage) if last else float(data.damage),
 							{"react": "stagger", "push": 5.0, "lift": 3.0} if last else {}))
-				SkillFx.body_ghost(get_parent(), rig, UltKit.C_SHADOW, 0.3, 0.9)
+				UltFx.use(self)
+				SkillFx.body_ghost(get_parent(), rig, UltKit.color_of("dance"), 0.3, 0.9)
 				UltFx.dance_cut(get_parent(), start + Vector3.UP * 1.1, global_position + Vector3.UP * 1.1, target.global_position + Vector3.UP * 1.1, i, last)
 				rig.set_pose(data.body.strike if i % 2 == 0 else data.body.windup, 40.0)
 				_play(_wsnd("swing"), -1.0)
@@ -3852,6 +3912,7 @@ func _ult_strike_update(data: Dictionary, delta: float) -> void:
 					var info := _ult_ai_info(data, float(data.slam_damage), {"knockdown": false, "push": 5.0, "lift": 3.0})
 					for b in UltKit.in_radius(self, global_position, float(data.slam_radius)):
 						UltKit.strike(self, b, info)
+					UltFx.use(self)
 					UltFx.spear_slam(get_parent(), global_position, float(data.slam_radius))
 					_ult_hold = false
 					_state_t = maxf(_state_t, float(data.active))
@@ -3877,6 +3938,7 @@ func _ult_strike_update(data: Dictionary, delta: float) -> void:
 					for b in UltKit.in_radius(self, global_position, float(data.reach), fwd, 0.2):
 						UltKit.strike(self, b, _ult_ai_info(data, float(data.damage)))
 				_play(_wsnd("swing_heavy"))
+				UltFx.use(self)
 				UltFx.staff_end(get_parent(), global_position + fwd * 1.5, fwd)
 		"meteor":
 			_meteor_ai(data, delta, fwd)
@@ -3899,6 +3961,7 @@ func _ult_strike_update(data: Dictionary, delta: float) -> void:
 					var info := _ult_ai_info(data, float(data.damage))
 					for b in UltKit.in_radius(self, global_position, float(data.radius), Vector3.ZERO, -1.0, 2.2, true):
 						UltKit.strike(self, b, info)
+				UltFx.use(self)
 				UltFx.leap_land(self, global_position, float(data.radius))
 				_state_t = maxf(_state_t, float(data.active))
 		"gundance":
@@ -3911,6 +3974,7 @@ func _ult_strike_update(data: Dictionary, delta: float) -> void:
 				side.y = 0
 				_ult.dir = side.normalized() * (1.0 if i % 2 == 0 else -1.0)
 				_iframes = maxf(_iframes, 0.18)
+				UltFx.use(self)
 				UltFx.roll_puff(get_parent(), global_position, _ult.dir)
 				rig.flip()
 				_play("dash", -3.0)
@@ -3926,6 +3990,7 @@ func _ult_strike_update(data: Dictionary, delta: float) -> void:
 				var muzzle := rig.blade_tip.global_position if rig.blade_tip else global_position + Vector3.UP * 1.3
 				if target and UltKit.clear(self, global_position + Vector3.UP * 1.4, target.global_position + Vector3.UP * 1.1):
 					for s in 2:
+						UltFx.use(self)
 						UltFx.gun_shot(get_parent(), muzzle, target.global_position + Vector3.UP * (1.0 + 0.3 * s))
 						if live:
 							UltKit.strike(self, target, _ult_ai_info(data, float(data.damage), {"guard": "break"} if i >= int(data.rolls) - 1 else {}))
@@ -3961,6 +4026,7 @@ func _bulwark_ai(data: Dictionary, delta: float, fwd: Vector3) -> void:
 		var dmg := float(data.damage) + (float(data.wall_damage) if slam else 0.0)
 		for b in UltKit.in_radius(self, global_position, float(data.reach), fwd, 0.2):
 			UltKit.strike(self, b, _ult_ai_info(data, dmg, {"knockdown": slam}))
+	UltFx.use(self)
 	UltFx.bulwark_end(get_parent(), global_position + fwd * 1.6, fwd, slam)
 	if live:
 		_state_t = maxf(_state_t, float(data.active))
@@ -3977,6 +4043,7 @@ func _reap_ai(data: Dictionary, fwd: Vector3) -> void:
 		return
 	_ult.cut = true
 	rig.set_pose(over.strike, 40.0)
+	UltFx.use(self)
 	UltFx.reap_cut(get_parent(), global_position + fwd * 1.8, fwd)
 	if _ult_live():
 		for b in UltKit.in_radius(self, global_position, float(data.cut_radius), fwd, 0.0):
@@ -3995,6 +4062,7 @@ func _vow_counter_ai(data: Dictionary) -> void:
 	rotation.y = UltKit.yaw_to(spot, target.global_position)
 	SkillFx.blink_smear(get_parent(), rig, start, global_position)
 	UltKit.strike(self, target, _ult_ai_info(data, float(data.counter_damage), {"guard": "unblockable", "react": "stagger", "knockdown": true, "push": 6.0, "lift": 3.0}))
+	UltFx.use(self)
 	UltFx.cross(get_parent(), "vow", target.global_position + Vector3.UP * 1.1, target.global_position - global_position)
 	rig.set_pose(data.body.strike, 40.0)
 	_play(_wsnd("swing_heavy"))
@@ -4039,9 +4107,11 @@ func _meteor_ai(data: Dictionary, delta: float, fwd: Vector3) -> void:
 					UltKit.strike(self, target, _ult_ai_info(data, float(data.last_damage) if last else float(data.damage),
 							{"react": "stagger", "push": 8.0, "lift": 2.5} if last else {}))
 				if not last:
+					UltFx.use(self)
 					UltFx.meteor_punch(get_parent(), target.global_position + Vector3.UP * 1.1, -away, i)
 				rig.set_pose(data.body.strike if i % 2 == 0 else data.body.windup, 45.0)
 				if last:
+					UltFx.use(self)
 					UltFx.meteor_slam(self, target.global_position)
 					_ult_drive = false
 					_ult_hold = false
@@ -4063,6 +4133,7 @@ func _ult_guard_ai(info: Dictionary, dir: Vector3) -> String:
 				_play("parry")
 				combat_event.emit("상대가 받아쳤다!", UltKit.C_VOW)
 				if rig.blade_tip:
+					UltFx.use(self)
 					UltFx.parry(get_parent(), rig.blade_tip.global_position)
 				return "parried"
 			if _ult.has("counter"):
@@ -4070,6 +4141,7 @@ func _ult_guard_ai(info: Dictionary, dir: Vector3) -> String:
 		"bulwark":
 			if (-global_transform.basis.z).dot(-dir) > 0.1:
 				_play("clash_shield")
+				UltFx.use(self)
 				UltFx.block(get_parent(), "bulwark", global_position + Vector3.UP * 1.2 - global_transform.basis.z * 1.1, -dir)
 				if is_instance_valid(_ult_wall):
 					_ult_wall.flash()
@@ -4077,6 +4149,7 @@ func _ult_guard_ai(info: Dictionary, dir: Vector3) -> String:
 		"spinwall":
 			if (-global_transform.basis.z).dot(-dir) > 0.0:
 				_play(_wsnd("clash"))
+				UltFx.use(self)
 				UltFx.block(get_parent(), "spinwall", global_position + Vector3.UP * 1.2 - global_transform.basis.z * 0.8, -dir)
 				if is_instance_valid(_ult_disc):
 					_ult_disc.flash()

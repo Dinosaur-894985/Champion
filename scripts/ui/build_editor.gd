@@ -17,6 +17,8 @@ var _rows := {}           # 능력치 → {"pips": [ColorRect], "value": Label, 
 var _skill_buttons := {}  # 스킬 → Button
 var _weapon_buttons := {} # 무기 → Button
 var _weapon_desc: Label
+var _mastery: MasteryRow
+var _paints := {}         # 무기 → 고르던 칼빛·이펙트 색 (저장 전까지 남는다)
 var _desc_w := 0.0
 var _desc: Label
 var _preview: Label
@@ -116,6 +118,11 @@ func _ready() -> void:
 	_weapon_desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_weapon_desc.custom_minimum_size = Vector2(0, _weapon_desc_height(box.custom_minimum_size.x, 16))
 	box.add_child(_weapon_desc)
+
+	# ---- 숙련도로 연 색 (무기마다 따로) ----
+	_mastery = MasteryRow.new()
+	_mastery.picked.connect(_on_paint)
+	box.add_child(_mastery)
 
 	# ---- 능력치 ----
 	for k in CharacterBuild.STAT_ORDER:
@@ -221,6 +228,24 @@ func _on_weapon(w: String) -> void:
 	_refresh()
 
 
+## 칼빛·이펙트 색을 골랐다: 오른쪽 미리보기에서 한 번 보여 준다
+func _on_paint(kind: String, id: String) -> void:
+	build.paint[kind] = id
+	_refresh()
+	if not is_instance_valid(_rig):
+		return
+	if kind == "trail":
+		var c: Color = SwingTrail.look(build.weapon, id).tail
+		var face := _vp_root().global_transform.translated(Vector3(0, 1.1, 0))
+		for i in 2:
+			# 카메라를 마주 보게 세운 호 둘을 엇갈려 X 자로
+			var tilt := Basis(Vector3.BACK, deg_to_rad(50.0 if i == 0 else -50.0)) * Basis(Vector3.RIGHT, deg_to_rad(68.0))
+			UltFx.slash(_vp_root(), face * Transform3D(tilt.scaled(Vector3.ONE * 1.05), Vector3.ZERO), c, 170.0, 0.6, 0.12, 0.5, 0.22 * i)
+	else:
+		UltFx.use(self)
+		UltFx.cast(_rig, str(Weapons.get_weapon(build.weapon).special.effect))
+
+
 func _on_skill(s: String) -> void:
 	if not build.toggle_skill(s):
 		_desc.text = "스킬은 %d개까지예요. 하나를 먼저 빼세요." % CharacterBuild.MAX_SKILLS
@@ -244,6 +269,8 @@ func _on_reset() -> void:
 func _on_save() -> void:
 	if not build.is_valid():
 		return
+	for w in _paints:
+		WeaponMastery.set_picks(w, _paints[w])
 	build.save_to_slot(_slot)
 	finished.emit(true)
 
@@ -360,6 +387,10 @@ func _refresh() -> void:
 		wb.set_pressed_no_signal(build.weapon == w)
 		wb.modulate = Color(1.0, 0.85, 0.5) if build.weapon == w else Color(1, 1, 1)
 	_weapon_desc.text = _weapon_text(build.weapon)
+	if not _paints.has(build.weapon):
+		_paints[build.weapon] = WeaponMastery.picks(build.weapon)
+	build.paint = _paints[build.weapon]
+	_mastery.show_weapon(build.weapon, build.paint)
 	for s in _skill_buttons:
 		var b: Button = _skill_buttons[s]
 		b.set_pressed_no_signal(build.has(s))

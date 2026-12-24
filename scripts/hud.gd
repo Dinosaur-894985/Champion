@@ -41,6 +41,7 @@ var _enemy_dmg_sum := 0
 var _enemy_dmg_t := 0.0
 var _damage_dir: Control
 var _match_fx: MatchFx
+var _wheel: EmoteWheel          # 감정 표현 메뉴 (C 꾹)
 var _my_name: Label
 var _hp_box: Control
 var _enemy_box: Control
@@ -82,7 +83,7 @@ var _away_hint: Label            # 웹: 돌아왔을 때 "화면을 누르면 �
 
 
 ## 조작법. {행동} 자리에는 설정에서 고른 키 이름이 들어간다 (scripts/settings/game_settings.gd)
-const HELP_TEXT := "{move}  이동    {jump}  점프\n앞으로 가면 저절로 점점 빨라져 달림\n{move_left} / {move_right} / {move_back} 두 번 빠르게  그쪽으로 피하기\n{crouch}  앉기 — 달리다 누르면 슬라이딩 (슬라이딩 중 {jump}: 점프)\n벽을 보고 {move_forward} + {jump}  벽 타고 오르기 / 벽 옆을 달리다 {jump}  벽 달리기\n{attack} 연타  연속기 — 이어 누를 때 마우스를 위/아래로 움직이면 갈래가 바뀜\n    옆 네 번: 회전 베기 / 위로 이어: 쪼개기 / 아래로 이어: 꿰뚫기\n달리며 {attack}  달려 찌르기 / 슬라이딩 중 {attack}  다리 베기(넘어뜨림)\n벽을 달리다(벽 차고 뛴 직후) {attack}  벽 차고 베기\n{attack} 길게  차지 베기    {heavy_attack}  보조 동작: 내려찍기 (막기를 깨뜨림)\n수리검: {heavy_attack} 던지기 (6장, 빛나는 떨어진 것에 다가가면 끌려와 주움 · 공중에서도 던짐) · {attack} 길게 놓으면 세 장 · 맨몸: 주먹과 발차기\n{block}  막기 — 그냥 막아도 피해 절반 · 위/옆/아래 방향까지 맞추면 완벽 막기(상대 휘청, 바로 반격)\n{grab}  잡아 던지기 · 금 간 돌기둥을 쳐서 상대 쪽으로 쓰러뜨리기\n바람 발판을 밟으면 높이 날아오름 → 날아가며 {attack}하면 낙하 찍기\n휘두르기 시작 직후 {block}/{grab}  속임수 · 아슬하게 피한 직후 {attack}  반격\n{skill1} / {skill2}  특수 스킬    {special}  무기 필살기    Esc  메뉴"
+const HELP_TEXT := "{move}  이동    {jump}  점프\n앞으로 가면 저절로 점점 빨라져 달림\n{move_left} / {move_right} / {move_back} 두 번 빠르게  그쪽으로 피하기\n{crouch}  앉기 — 달리다 누르면 슬라이딩 ({emote} 톡 쳐도 됨 · 슬라이딩 중 {jump}: 점프)\n{emote} 꾹  감정 표현 — 마우스로 고르고 떼기 (움직이면서도 됨)\n벽을 보고 {move_forward} + {jump}  벽 타고 오르기 / 벽 옆을 달리다 {jump}  벽 달리기\n{attack} 연타  연속기 — 이어 누를 때 마우스를 위/아래로 움직이면 갈래가 바뀜\n    옆 네 번: 회전 베기 / 위로 이어: 쪼개기 / 아래로 이어: 꿰뚫기\n달리며 {attack}  달려 찌르기 / 슬라이딩 중 {attack}  다리 베기(넘어뜨림)\n벽을 달리다(벽 차고 뛴 직후) {attack}  벽 차고 베기\n{attack} 길게  차지 베기    {heavy_attack}  보조 동작: 내려찍기 (막기를 깨뜨림)\n수리검: {heavy_attack} 던지기 (6장, 빛나는 떨어진 것에 다가가면 끌려와 주움 · 공중에서도 던짐) · {attack} 길게 놓으면 세 장 · 맨몸: 주먹과 발차기\n{block}  막기 — 그냥 막아도 피해 절반 · 위/옆/아래 방향까지 맞추면 완벽 막기(상대 휘청, 바로 반격)\n{grab}  잡아 던지기 · 금 간 돌기둥을 쳐서 상대 쪽으로 쓰러뜨리기\n바람 발판을 밟으면 높이 날아오름 → 날아가며 {attack}하면 낙하 찍기\n휘두르기 시작 직후 {block}/{grab}  속임수 · 아슬하게 피한 직후 {attack}  반격\n{skill1} / {skill2}  특수 스킬    {special}  무기 필살기    Esc  메뉴"
 const HELP2_TEXT := "높은 곳에서 {attack} (아래를 보며)  낙하 찍기\n공중에서 {attack}  공중 베기\n난간에 매달림  {jump} 올라서기 / {attack} 뛰어올라 베기 / {move_back} 놓기\n짚라인 끝에서 {grab}  타기 (양쪽 다) · 공중에서 줄에 닿으면 바라보는 쪽으로 이어 타기 ({jump} 뛰어내리기)\n강한 공격으로 상대를 낭떠러지로 밀어 떨어뜨리기"
 
 
@@ -381,6 +382,8 @@ func _ready() -> void:
 	_damage_dir = HudParts.DamageDir.new()
 	_damage_dir.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_fight.add_child(_damage_dir)
+	_wheel = EmoteWheel.new()
+	_fight.add_child(_wheel)
 
 	# 스킬 테두리 빛: 시간 감속(파랑), 질주 모드(금빛), 표식 당함(붉은 보라), 투명(옅은 하늘)
 	var sgrad := Gradient.new()
@@ -759,22 +762,66 @@ func _add_button(text: String, choice: String, primary: bool = false, width: int
 	b.pressed.connect(func(): menu_choice.emit(choice))
 	# 누를 때 소리 (scripts/audio/audio.gd 가 버튼마다 자동으로 붙인다)
 	b.set_meta("sfx", "ui_back" if choice == "back" else ("ui_confirm" if primary else "ui_click"))
-	if _menu_kind == "start":
-		# 처음 화면: 비스듬한 큰 판, 줄마다 조금씩 어긋나게 (start_screen.stagger)
-		b.custom_minimum_size = Vector2(400, 60 if primary else 54)
-		b.add_theme_font_size_override("font_size", 24 if primary else 21)
-		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
-		START_SCREEN.style_button(b, "primary" if primary else "plain")
-		var m := MarginContainer.new()
-		m.add_child(b)
-		_menu_buttons.add_child(m)
-		return
 	_menu_buttons.add_child(b)
+
+
+## 처음 화면 버튼: 묶음 네 개만 보이고, 묶음을 누르면 같은 자리에서 그 안의 버튼으로 바뀐다.
+## 새 메뉴는 알맞은 묶음의 items 에 [이름, 설명, 선택] 한 줄을 더하면 된다.
+const HOME_GROUPS := {
+	"play": {"title": "대전하기", "desc": "AI와 대결 · 온라인 대전 · 친구와 방", "items": [
+		["AI와 대결", "난이도와 인원(1대1~1대3)을 골라서", "opponent"],
+		["온라인 대전", "빠른 대전 · 친구와 방 코드 · 2대2", "online"]]},
+	"train": {"title": "연습하기", "desc": "연습장 · 튜토리얼", "items": [
+		["연습장", "허수아비 · 표적 · 에임 · 대련", "practice"],
+		["튜토리얼", "조작을 하나씩 배우기", "tutorial"]]},
+	"me": {"title": "내 캐릭터", "desc": "캐릭터 만들기 · 전적", "items": [
+		["캐릭터 만들기", "능력치 · 무기 · 스킬 · 옷", "build"],
+		["전적", "캐릭터 · 무기별 승률", "records"]]},
+}
+
+## 처음 화면에서 열려 있는 묶음 ("" = 맨 위). 상대 고르기 등에서 '뒤로' 오거나 캐릭터를 바꿔
+## 다시 불러와도 보던 묶음이 그대로 나오게 기억한다. '처음 화면으로'를 고르면 맨 위로.
+static var home_group := ""
+
+
+func open_home_group(group: String) -> void:
+	home_group = group
+	show_menu("start")
+
+
+func _add_home_buttons() -> void:
+	_start.set_group(HOME_GROUPS[home_group].title if home_group != "" else "")
+	if home_group != "":
+		for i in HOME_GROUPS[home_group].items.size():
+			var it: Array = HOME_GROUPS[home_group].items[i]
+			_add_home_button(it[0], it[1], func(): menu_choice.emit(it[2]), i == 0)
+		_add_home_button("뒤로", "", open_home_group.bind(""), false, "ui_back")
+		return
+	var first_time := not Tutorial.is_done()
+	if first_time:
+		# 처음 하는 사람: 튜토리얼을 맨 위에, 눈에 띄게
+		_add_home_button("튜토리얼", "처음이라면 여기부터!", func(): menu_choice.emit("tutorial"), true)
+	for g in HOME_GROUPS:
+		_add_home_button(HOME_GROUPS[g].title, HOME_GROUPS[g].desc, open_home_group.bind(g), g == "play" and not first_time)
+	if not OS.has_feature("web"):
+		_add_home_button("게임 종료", "", func(): menu_choice.emit("quit"))
+
+
+## 비스듬한 큰 판 (줄마다 조금씩 어긋나게: start_screen.stagger)
+func _add_home_button(text: String, desc: String, action: Callable, primary := false, sfx := "") -> void:
+	var b: Button = START_SCREEN.make_button(text, desc, primary)
+	b.pressed.connect(action)
+	b.set_meta("sfx", sfx if sfx != "" else ("ui_confirm" if primary else "ui_click"))
+	var m := MarginContainer.new()
+	m.add_child(b)
+	_menu_buttons.add_child(m)
 
 
 ## kind: "start", "pause", "win", "lose", "opponent"(상대 고르기), "presets"(정해진 상대 목록),
 ## "tutorial_done"(튜토리얼을 마쳤다)
 func show_menu(kind: String) -> void:
+	if _player:
+		_player.emotes.cancel_wheel()
 	if kind in ["start", "pause", "win", "lose", "tutorial_done", "aim_done"]:
 		menu_return = kind
 	_menu_kind = kind
@@ -801,17 +848,7 @@ func show_menu(kind: String) -> void:
 			# 닉네임을 아직 안 정했으면 처음 한 번 묻는다 (점검 스크립트로 켰을 때는 묻지 않는다)
 			if not PlayerProfile.has_nickname() and get_tree().get_script() == null:
 				open_nickname.call_deferred(true)
-			var first_time := not Tutorial.is_done()
-			if first_time:
-				# 처음 하는 사람: 튜토리얼을 맨 위에, 눈에 띄게
-				_add_button("튜토리얼  ·  처음이라면 여기부터!", "tutorial", true)
-			_add_button("AI와 대결", "opponent", not first_time)
-			_add_button("온라인 대전 (빠른 대전 · 친구와 방 코드)", "online")
-			_add_button("캐릭터 만들기", "build")
-			_add_button("연습장 (허수아비 · 표적 · 에임 · 대련)", "practice")
-			if not first_time:
-				_add_button("튜토리얼 (조작 배우기)", "tutorial")
-			_add_button("전적 (캐릭터 · 무기별 승률)", "records")
+			_add_home_buttons()
 		"pause":
 			_menu_title.text = "일시정지"
 			if _mode == "tutorial":
@@ -884,11 +921,14 @@ func show_menu(kind: String) -> void:
 			_add_section("친구와 대결 (방 코드)")
 			_add_note("한 명이 방을 만들어 코드를 알려 주면 친구가 코드로 들어와요. 2대2 방은 넷까지, 빈자리는 AI가 채워요 (점수 없음)")
 			_add_rounds_row()
+			_add_rules_row()
 			_add_arena_row()
 			_add_room_row()
 			_add_join_row()
 			_add_net_status()
 			_add_button("뒤로", "back")
+		"rules":
+			_rules_menu()
 		"online_search":
 			_menu_title.text = "상대를 찾는 중"
 			_menu_sub.text = "내 점수:  " + Rank.describe()
@@ -900,6 +940,9 @@ func show_menu(kind: String) -> void:
 			_menu_title.text = "방을 만들었어요"
 			_menu_sub.text = "친구에게 아래 코드를 알려 주세요.\n친구가 '친구와 대결'에서 이 코드를 넣으면 바로 시작해요."
 			_add_room_code()
+			var rules := PartyRules.names(PartyRules.chosen())
+			if rules != "":
+				_add_note("변칙 규칙:  " + rules)
 			_add_net_status()
 			_add_button("취소", "online_cancel")
 		"win":
@@ -960,14 +1003,16 @@ func show_menu(kind: String) -> void:
 				var b := CharacterBuild.preset(n)
 				_add_button("%s   ·   %s" % [n, b.summary()], "vs_preset:" + n, false, 760)
 			_add_button("뒤로", "back")
-	if kind in ["start", "pause", "win", "lose", "tutorial_done"] and not OS.has_feature("web"):
+	if kind in ["pause", "win", "lose", "tutorial_done"] and not OS.has_feature("web"):
 		_add_button("게임 종료", "quit")
 	if kind == "start":
 		_start.stagger(_menu_buttons)
 	# 새 메뉴가 열릴 때만 움직인다 (같은 메뉴에서 칸을 바꿔 다시 그릴 땐 그대로)
-	if kind != _anim_kind:
-		_anim_kind = kind
-		_animate_menu(kind)
+	var anim := kind + home_group if kind == "start" else kind
+	if anim != _anim_kind:
+		var was_home := _anim_kind.begins_with("start")
+		_anim_kind = anim
+		_animate_menu(kind, was_home)
 		# 큰 글자("라운드 승리" 등)가 남아 있으면 메뉴 뒤에 겹치지 않게 지운다
 		if _big_tween and _big_tween.is_valid():
 			_big_tween.kill()
@@ -1079,6 +1124,10 @@ func _team_lobby() -> void:
 		_add_arena_row()
 	else:
 		_add_note(TeamLobby.rules_text(net.settings))
+		var rules := PartyRules.names(net.settings.get("rules", []))
+		if rules != "":
+			_add_note("변칙 규칙:  " + rules)
+			_menu_buttons.get_child(-1).add_theme_color_override("font_color", UiStyle.GOLD)
 	_add_net_status()
 	if team.is_host():
 		var empty := TeamNet.SEATS - team.humans()
@@ -1093,8 +1142,80 @@ func _add_team_mode_row() -> void:
 	for m in Game.TEAM_MODES:
 		items.append([Game.TEAM_MODES[m], "team_mode:" + m, m])
 	_choice_row("모드", items, Game.team_mode(), 160)
+	_add_rules_row()
 	if Game.team_mode() == "zone":
 		_add_note("가운데 자리를 먼저 %d초 지키면 라운드 승리  ·  쓰러져도 %d초 뒤 다시 나와요" % [Conquest.need, Conquest.RESPAWN])
+
+
+## 앞 줄 옆에: 지금 고른 변칙 규칙이 보이는 단추 (누르면 고르는 화면)
+func _add_rules_row() -> void:
+	var before := _menu_buttons.get_child(-1)
+	var list := PartyRules.chosen()
+	var label := "없음  ·  고르기"
+	if list.size() == 1:
+		label = PartyRules.title(list[0])
+	elif list.size() > 1:
+		label = "%s 외 %d개" % [PartyRules.title(list[0]), list.size() - 1]
+	_choice_row("변칙 규칙", [[label, "rules_open", "on"]], "on" if not list.is_empty() else "", 210)
+	_join_row(before)
+
+
+## 변칙 규칙 화면을 어디서 열었나 (다 고르면 그리로 돌아간다)
+var rules_from := "online"
+
+
+func open_rules() -> void:
+	rules_from = _menu_kind
+	show_menu("rules")
+
+
+const RULE_CARD := Vector2(300, 78)
+
+
+## 변칙 규칙 고르기: 규칙마다 카드 하나 (켠 것은 산호색)
+func _rules_menu() -> void:
+	_menu_title.text = "변칙 규칙"
+	_menu_sub.text = "켜고 싶은 규칙을 모두 고르세요. 이 방에 있는 모두에게 똑같이 적용돼요"
+	var list := PartyRules.chosen()
+	var grid := GridContainer.new()
+	grid.columns = 3
+	grid.add_theme_constant_override("h_separation", 12)
+	grid.add_theme_constant_override("v_separation", 12)
+	grid.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	for r in PartyRules.INFO:
+		if r != "surprise":
+			grid.add_child(_rule_card(r, r in list, RULE_CARD))
+	_menu_buttons.add_child(grid)
+	var wide := _rule_card("surprise", "surprise" in list, Vector2(RULE_CARD.x * 3 + 24, RULE_CARD.y))
+	wide.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	_menu_buttons.add_child(wide)
+	_add_button("다 골랐어요", "rules_done", true)
+	if not list.is_empty():
+		_add_button("모두 끄기", "rules_clear")
+
+
+func _rule_card(rule: String, picked: bool, card: Vector2) -> Button:
+	var b := Button.new()
+	b.custom_minimum_size = card
+	b.toggle_mode = true
+	b.button_pressed = picked
+	b.set_meta("sfx", "ui_click")
+	b.pressed.connect(func(): menu_choice.emit("rule:" + rule))
+	var box := VBoxContainer.new()
+	box.set_anchors_preset(Control.PRESET_FULL_RECT)
+	box.alignment = BoxContainer.ALIGNMENT_CENTER
+	box.add_theme_constant_override("separation", 2)
+	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	b.add_child(box)
+	for it in [[PartyRules.title(rule), 21, Color.WHITE if picked else UiStyle.GOLD], [PartyRules.INFO[rule][1], 15, Color(1, 1, 1, 0.95 if picked else 0.75)]]:
+		var l := Label.new()
+		l.text = it[0]
+		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		l.add_theme_font_size_override("font_size", it[1])
+		l.add_theme_color_override("font_color", it[2])
+		box.add_child(l)
+	return b
 
 
 ## 방금 넣은 줄을 앞 줄 옆에 붙인다
@@ -1277,6 +1398,8 @@ func match_line() -> String:
 	var need := Game.wins_needed()
 	if Net.online:
 		var head := ("2대2 대결 중" if Net.link().team else "친구와 대결 중") + "  ·  핑 %dms" % int(Net.link().ping_ms)
+		if not PartyRules.active.is_empty():
+			head = "변칙 규칙:  " + PartyRules.names(PartyRules.active) + "\n" + head
 		if need <= 1:
 			return head + "  ·  단판"
 		return head + "  ·  %s  ·  %d 라운드  ·  %d : %d" % [Game.ROUND_NAMES[need], Game.match_round, Game.match_wins[0], Game.match_wins[1]]
@@ -1392,9 +1515,38 @@ func _add_result_panel(won: bool) -> void:
 		l.add_theme_font_size_override("font_size", 18)
 		l.add_theme_color_override("font_color", Color(1.0, 0.85, 0.45) if won else Color(1, 1, 1, 0.85))
 		_menu_buttons.add_child(l)
+	if result.has("mastery"):
+		_menu_buttons.add_child(_mastery_line(result.mastery))
 	var gap := Control.new()
 	gap.custom_minimum_size = Vector2(0, 4)
 	_menu_buttons.add_child(gap)
+
+
+## 결과 화면: 무기 숙련도가 얼마나 찼나, 이번에 열린 색
+func _mastery_line(m: Dictionary) -> Control:
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", 4)
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 12)
+	row.add_child(MasteryRow.level_box(m.weapon, int(m.xp), true))
+	var gain := Label.new()
+	gain.text = "+%d" % m.gain
+	gain.add_theme_font_size_override("font_size", 17)
+	gain.add_theme_color_override("font_color", UiStyle.GOLD)
+	row.add_child(gain)
+	col.add_child(row)
+	if m.up:
+		var names := []
+		for o in m.opened:
+			names.append("%s '%s'" % [WeaponMastery.KIND_NAMES[o[0]], WeaponMastery.COLORS[o[1]].name])
+		var l := Label.new()
+		l.text = "숙련도 %d!  %s 색이 열렸어요. 캐릭터 만들기에서 고르세요" % [m.level, ", ".join(names)]
+		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		l.add_theme_font_size_override("font_size", 18)
+		l.add_theme_color_override("font_color", UiStyle.GOLD)
+		col.add_child(l)
+	return col
 
 
 ## 결과 카드 한 장: 남색 판 + 먹색 그림자 + 위쪽 색 띠
@@ -1462,7 +1614,7 @@ func _add_records() -> void:
 			gap0.custom_minimum_size = Vector2(0, 10)
 			grid.add_child(gap0)
 	for w in Weapons.ORDER:
-		_record_row(grid, Weapons.display_name(w), r.weapons.get(w, [0, 0]))
+		_record_row(grid, "%s  (숙련도 %d)" % [Weapons.display_name(w), WeaponMastery.level(w)], r.weapons.get(w, [0, 0]))
 	for i in 3:
 		var gap := Control.new()
 		gap.custom_minimum_size = Vector2(0, 10)
@@ -1602,11 +1754,12 @@ func cover(seconds: float) -> void:
 var _anim_kind := ""
 
 
-func _animate_menu(kind: String) -> void:
+func _animate_menu(kind: String, was_home := false) -> void:
 	var rows := _menu_buttons.get_children()
 	if kind == "start":
 		MenuMotion.buttons_in(self, rows, 70.0)
-		_start.intro()
+		if not was_home:
+			_start.intro()   # 묶음만 드나들 땐 로고와 캐릭터는 그대로
 		return
 	if not _overlay.visible:
 		MenuMotion.fade_in(self, _overlay)
@@ -1757,6 +1910,8 @@ func _update_help() -> void:
 	_help.visible = _mode != "tutorial" and open   # 튜토리얼은 단계마다 필요한 조작만 보여 준다
 	_help_panel.visible = _help.visible
 	_help_chip.visible = _mode != "tutorial" and not open
+	if _party_box:
+		_party_box.visible = not _help.visible   # 조작법 판이 같은 자리에 펼쳐진다
 
 
 func toggle_help() -> void:
@@ -1773,9 +1928,14 @@ func _unhandled_input(event: InputEvent) -> void:
 		elif _menu_kind == "settings" and _settings:
 			_settings.close_menu()
 		elif _menu_kind == "start":
-			open_settings()   # 처음 화면에서 Esc = 설정 (오른쪽 위 버튼과 같음)
+			if home_group != "":
+				open_home_group("")
+			else:
+				open_settings()   # 처음 화면에서 Esc = 설정 (오른쪽 위 버튼과 같음)
 		elif _menu_kind in ["opponent", "presets", "records"]:
 			go_back()
+		elif _menu_kind == "rules":
+			menu_choice.emit("rules_done")
 		elif _menu_kind in ["online", "online_wait", "online_search"]:
 			menu_choice.emit("online_cancel" if _menu_kind in ["online_wait", "online_search"] else "back")
 		elif _menu_kind == "pause":
@@ -1899,7 +2059,7 @@ func set_enemy(b: CharacterBuild, nick := "") -> void:
 	_enemy_name.text = ("" if head == weapon_name else head + "   ·   ") + weapon_name + ("   ·   " + ", ".join(sk) if not sk.is_empty() else "")
 	_board.foe = _enemy_title
 	_board.queue_redraw()
-	_enemy_bar.set_value_now(b.max_hp(), b.max_hp())
+	_enemy_bar.set_value_now(PartyRules.max_hp(b), PartyRules.max_hp(b))
 	_enemy_stamina.set_value_now(b.max_stamina(), b.max_stamina())
 
 
@@ -2025,6 +2185,7 @@ func set_dir_source(d: Duelist) -> void:
 func set_player(p: Player) -> void:
 	_player = p
 	_dir_ind.player = p
+	_wheel.kit = p.emotes
 	_my_name.text = PlayerProfile.display()   # 내 닉네임 (캐릭터 이름은 처음 화면·일시정지 메뉴에)
 	_board.me = _my_name.text
 	_hp_bar.set_value_now(p.hp, p.max_hp)
@@ -2286,6 +2447,35 @@ var _beat_i := 0
 func _heartbeat() -> float:
 	var t := fposmod(Time.get_ticks_msec() / 1000.0, 0.95)
 	return maxf(exp(-pow((t - 0.08) / 0.06, 2.0)), 0.7 * exp(-pow((t - 0.3) / 0.07, 2.0)))
+
+
+## 변칙 규칙: 왼쪽 위에 켜진 규칙을 늘어놓는다. 처음엔 설명까지, 싸움이 시작되고 조금 지나면 이름만
+var _party_box: VBoxContainer
+
+
+func set_party(rules: Array) -> void:
+	if rules.is_empty():
+		return
+	_party_box = VBoxContainer.new()
+	_party_box.position = Vector2(16, 52)
+	_party_box.add_theme_constant_override("separation", 4)
+	_party_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_fight.add_child(_party_box)
+	for r in rules:
+		var l := _chip_label("%s  ·  %s" % PartyRules.INFO[r], 15)
+		l.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+		l.add_theme_color_override("font_color", UiStyle.GOLD)
+		l.set_meta("short", PartyRules.title(r))
+		_party_box.add_child(l)
+	_update_help()
+
+
+func fold_party() -> void:
+	if _party_box == null:
+		return
+	await get_tree().create_timer(6.0, false).timeout
+	for l in _party_box.get_children():
+		(l as Label).text = l.get_meta("short")
 
 
 ## 온라인 대결 중: 핑과 연결 상태. 느리거나 끊길 듯하면 색으로 알려 준다
