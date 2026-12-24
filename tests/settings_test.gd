@@ -272,6 +272,7 @@ func _process(_delta: float) -> bool:
 			_alt_tab(true)
 			_check("처음 화면에서 알트탭해도 그대로", hud._menu_kind == "start" and not hud._overlay.visible and paused)
 			_alt_tab(false)
+			_check_home_groups(hud)
 			hud.open_build_editor(_game.player.build)
 		44:
 			_check_editor_size(hud)
@@ -293,6 +294,45 @@ func _process(_delta: float) -> bool:
 			_check("일시정지 메뉴는 그대로", hud._menu_kind == "pause" and hud._overlay.visible and paused)
 			_finish()
 	return false
+
+
+## 처음 화면 묶음: 예전에 있던 메뉴가 모두 어느 묶음 안에 있고, '뒤로'와 Esc 로 드나들 수 있는지
+func _check_home_groups(hud) -> void:
+	var got := []
+	var cb := func(c: String): got.append(c)
+	hud.menu_choice.disconnect(_game._on_menu_choice)
+	hud.menu_choice.connect(cb)
+	for g in hud.HOME_GROUPS:
+		hud.show_menu("start")
+		_press_home(hud, hud.HOME_GROUPS[g].title)
+		_check("묶음 열림: " + g, hud.home_group == g and hud._start.group_title.visible)
+		for it in hud.HOME_GROUPS[g].items:
+			_press_home(hud, it[0])
+		_press_home(hud, "뒤로")
+		_check("묶음에서 뒤로: " + g, hud.home_group == "" and not hud._start.group_title.visible)
+	hud.menu_choice.disconnect(cb)
+	hud.menu_choice.connect(_game._on_menu_choice)
+	_check("처음 화면 메뉴가 모두 묶음 안에", got == ["opponent", "online", "practice", "tutorial", "build", "records"], str(got))
+	# 상대 고르기 → 뒤로: 보던 묶음으로, Esc: 맨 위로 (설정이 열리지 않는다)
+	hud.open_home_group("play")
+	hud.show_menu("opponent")
+	hud.go_back()
+	_check("뒤로 오면 보던 묶음", hud._menu_kind == "start" and hud.home_group == "play")
+	var ev := InputEventKey.new()
+	ev.physical_keycode = KEY_ESCAPE
+	ev.pressed = true
+	hud._unhandled_input(ev)
+	_check("묶음에서 Esc 는 맨 위로", hud._menu_kind == "start" and hud.home_group == "" and hud._settings == null)
+	hud.open_home_group("me")
+	_game._on_menu_choice("home")
+	_check("'처음 화면으로'는 맨 위", hud.home_group == "")
+
+
+func _press_home(hud, text: String) -> void:
+	for m in hud._menu_buttons.get_children():
+		if not m.is_queued_for_deletion() and m.get_child(0).text == text:
+			m.get_child(0).pressed.emit()
+			return
 
 
 func _alt_tab(out: bool) -> void:

@@ -762,17 +762,59 @@ func _add_button(text: String, choice: String, primary: bool = false, width: int
 	b.pressed.connect(func(): menu_choice.emit(choice))
 	# 누를 때 소리 (scripts/audio/audio.gd 가 버튼마다 자동으로 붙인다)
 	b.set_meta("sfx", "ui_back" if choice == "back" else ("ui_confirm" if primary else "ui_click"))
-	if _menu_kind == "start":
-		# 처음 화면: 비스듬한 큰 판, 줄마다 조금씩 어긋나게 (start_screen.stagger)
-		b.custom_minimum_size = Vector2(400, 60 if primary else 54)
-		b.add_theme_font_size_override("font_size", 24 if primary else 21)
-		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
-		START_SCREEN.style_button(b, "primary" if primary else "plain")
-		var m := MarginContainer.new()
-		m.add_child(b)
-		_menu_buttons.add_child(m)
-		return
 	_menu_buttons.add_child(b)
+
+
+## 처음 화면 버튼: 묶음 네 개만 보이고, 묶음을 누르면 같은 자리에서 그 안의 버튼으로 바뀐다.
+## 새 메뉴는 알맞은 묶음의 items 에 [이름, 설명, 선택] 한 줄을 더하면 된다.
+const HOME_GROUPS := {
+	"play": {"title": "대전하기", "desc": "AI와 대결 · 온라인 대전 · 친구와 방", "items": [
+		["AI와 대결", "난이도와 인원(1대1~1대3)을 골라서", "opponent"],
+		["온라인 대전", "빠른 대전 · 친구와 방 코드 · 2대2", "online"]]},
+	"train": {"title": "연습하기", "desc": "연습장 · 튜토리얼", "items": [
+		["연습장", "허수아비 · 표적 · 에임 · 대련", "practice"],
+		["튜토리얼", "조작을 하나씩 배우기", "tutorial"]]},
+	"me": {"title": "내 캐릭터", "desc": "캐릭터 만들기 · 전적", "items": [
+		["캐릭터 만들기", "능력치 · 무기 · 스킬 · 옷", "build"],
+		["전적", "캐릭터 · 무기별 승률", "records"]]},
+}
+
+## 처음 화면에서 열려 있는 묶음 ("" = 맨 위). 상대 고르기 등에서 '뒤로' 오거나 캐릭터를 바꿔
+## 다시 불러와도 보던 묶음이 그대로 나오게 기억한다. '처음 화면으로'를 고르면 맨 위로.
+static var home_group := ""
+
+
+func open_home_group(group: String) -> void:
+	home_group = group
+	show_menu("start")
+
+
+func _add_home_buttons() -> void:
+	_start.set_group(HOME_GROUPS[home_group].title if home_group != "" else "")
+	if home_group != "":
+		for i in HOME_GROUPS[home_group].items.size():
+			var it: Array = HOME_GROUPS[home_group].items[i]
+			_add_home_button(it[0], it[1], func(): menu_choice.emit(it[2]), i == 0)
+		_add_home_button("뒤로", "", open_home_group.bind(""), false, "ui_back")
+		return
+	var first_time := not Tutorial.is_done()
+	if first_time:
+		# 처음 하는 사람: 튜토리얼을 맨 위에, 눈에 띄게
+		_add_home_button("튜토리얼", "처음이라면 여기부터!", func(): menu_choice.emit("tutorial"), true)
+	for g in HOME_GROUPS:
+		_add_home_button(HOME_GROUPS[g].title, HOME_GROUPS[g].desc, open_home_group.bind(g), g == "play" and not first_time)
+	if not OS.has_feature("web"):
+		_add_home_button("게임 종료", "", func(): menu_choice.emit("quit"))
+
+
+## 비스듬한 큰 판 (줄마다 조금씩 어긋나게: start_screen.stagger)
+func _add_home_button(text: String, desc: String, action: Callable, primary := false, sfx := "") -> void:
+	var b: Button = START_SCREEN.make_button(text, desc, primary)
+	b.pressed.connect(action)
+	b.set_meta("sfx", sfx if sfx != "" else ("ui_confirm" if primary else "ui_click"))
+	var m := MarginContainer.new()
+	m.add_child(b)
+	_menu_buttons.add_child(m)
 
 
 ## kind: "start", "pause", "win", "lose", "opponent"(상대 고르기), "presets"(정해진 상대 목록),
@@ -806,17 +848,7 @@ func show_menu(kind: String) -> void:
 			# 닉네임을 아직 안 정했으면 처음 한 번 묻는다 (점검 스크립트로 켰을 때는 묻지 않는다)
 			if not PlayerProfile.has_nickname() and get_tree().get_script() == null:
 				open_nickname.call_deferred(true)
-			var first_time := not Tutorial.is_done()
-			if first_time:
-				# 처음 하는 사람: 튜토리얼을 맨 위에, 눈에 띄게
-				_add_button("튜토리얼  ·  처음이라면 여기부터!", "tutorial", true)
-			_add_button("AI와 대결", "opponent", not first_time)
-			_add_button("온라인 대전 (빠른 대전 · 친구와 방 코드)", "online")
-			_add_button("캐릭터 만들기", "build")
-			_add_button("연습장 (허수아비 · 표적 · 에임 · 대련)", "practice")
-			if not first_time:
-				_add_button("튜토리얼 (조작 배우기)", "tutorial")
-			_add_button("전적 (캐릭터 · 무기별 승률)", "records")
+			_add_home_buttons()
 		"pause":
 			_menu_title.text = "일시정지"
 			if _mode == "tutorial":
@@ -971,14 +1003,16 @@ func show_menu(kind: String) -> void:
 				var b := CharacterBuild.preset(n)
 				_add_button("%s   ·   %s" % [n, b.summary()], "vs_preset:" + n, false, 760)
 			_add_button("뒤로", "back")
-	if kind in ["start", "pause", "win", "lose", "tutorial_done"] and not OS.has_feature("web"):
+	if kind in ["pause", "win", "lose", "tutorial_done"] and not OS.has_feature("web"):
 		_add_button("게임 종료", "quit")
 	if kind == "start":
 		_start.stagger(_menu_buttons)
 	# 새 메뉴가 열릴 때만 움직인다 (같은 메뉴에서 칸을 바꿔 다시 그릴 땐 그대로)
-	if kind != _anim_kind:
-		_anim_kind = kind
-		_animate_menu(kind)
+	var anim := kind + home_group if kind == "start" else kind
+	if anim != _anim_kind:
+		var was_home := _anim_kind.begins_with("start")
+		_anim_kind = anim
+		_animate_menu(kind, was_home)
 		# 큰 글자("라운드 승리" 등)가 남아 있으면 메뉴 뒤에 겹치지 않게 지운다
 		if _big_tween and _big_tween.is_valid():
 			_big_tween.kill()
@@ -1691,11 +1725,12 @@ func cover(seconds: float) -> void:
 var _anim_kind := ""
 
 
-func _animate_menu(kind: String) -> void:
+func _animate_menu(kind: String, was_home := false) -> void:
 	var rows := _menu_buttons.get_children()
 	if kind == "start":
 		MenuMotion.buttons_in(self, rows, 70.0)
-		_start.intro()
+		if not was_home:
+			_start.intro()   # 묶음만 드나들 땐 로고와 캐릭터는 그대로
 		return
 	if not _overlay.visible:
 		MenuMotion.fade_in(self, _overlay)
@@ -1864,7 +1899,10 @@ func _unhandled_input(event: InputEvent) -> void:
 		elif _menu_kind == "settings" and _settings:
 			_settings.close_menu()
 		elif _menu_kind == "start":
-			open_settings()   # 처음 화면에서 Esc = 설정 (오른쪽 위 버튼과 같음)
+			if home_group != "":
+				open_home_group("")
+			else:
+				open_settings()   # 처음 화면에서 Esc = 설정 (오른쪽 위 버튼과 같음)
 		elif _menu_kind in ["opponent", "presets", "records"]:
 			go_back()
 		elif _menu_kind == "rules":

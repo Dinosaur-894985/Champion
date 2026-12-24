@@ -1318,6 +1318,7 @@ func _on_menu_choice(choice: String) -> void:
 			if tutorial:
 				tutorial.skip()
 		"home":
+			hud.home_group = ""
 			if Net.online and _ranked and not (round_over and _match_over):
 				Rank.record(false, _their_rating)   # 빠른 대전 도중에 스스로 나갔다: 진 것
 				_ranked = false
