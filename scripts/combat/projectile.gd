@@ -412,7 +412,8 @@ func _strike(body: Node3D, dir: Vector3) -> void:
 				var c: Color = info.get("accent", Color(0.55, 0.8, 1.0))
 				HitFx.weapon(get_parent(), "arcane", global_position, dir, dir.cross(Vector3.UP), c.lightened(0.3), c.lightened(0.15), 1.35 if info.get("guard", "") == "break" else 1.0)
 			elif not body is Player:   # 내가 맞을 때는 눈앞을 가리지 않게 붉은 불똥만
-				var st: Dictionary = SwingTrail.STYLES[{"arrow": "arrow_tail", "bullet": "bullet_tail"}.get(_shot, "star_tail")]
+				# 꼬리와 같은 색 (숙련도 색도 따라온다)
+				var st: Dictionary = _tail.style if is_instance_valid(_tail) else SwingTrail.STYLES.star_tail
 				HitFx.weapon(get_parent(), "pierce", global_position, dir, dir.cross(Vector3.UP) + Vector3.DOWN * 0.4, st.head, st.tail,
 						1.35 if info.get("guard", "") == "break" else 1.0)
 			Fx.hitstop(get_parent(), Weapons.hitstop_time({"arrow": "bow", "bullet": "pistol", "orb": "magic"}.get(_shot, "shuriken"), str(info.get("guard", "")) == "break"))

@@ -1727,7 +1727,7 @@ func _attack_answer(result: String, info: Dictionary) -> void:
 			if not target is Player:
 				FpFeel.impact(get_parent(), target.global_position + Vector3(0, 1.25, 0) - _dir * 0.35, _dir,
 						Vector3.DOWN if str(info.react) == "stagger" else _dir.cross(Vector3.UP) + Vector3.DOWN * 0.25,
-						weapon, str(info.react) == "stagger" or _attack == "special", build.accent())
+						weapon, str(info.react) == "stagger" or _attack == "special", build.accent(), build.paint.trail)
 			# 맞는 순간 멈춤: 맞는 쪽도 '쿵' 느끼게 (때릴 때보다 조금 짧게)
 			_hitstop(str(info.react) == "stagger" or _attack == "special")
 
