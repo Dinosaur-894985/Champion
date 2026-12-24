@@ -273,7 +273,11 @@ static func _dir(up := -0.3) -> Vector3:
 
 ## 사방으로 튀는 빛 조각
 static func _bits(s: Vfx.Sprites, n: int, pos: Vector3, along: Vector3, c: Color, v0: float, v1: float, o := {}) -> void:
-	var c2 := spark(c)   # 두 색짜리 숙련도 색이면 반은 두 번째 색
+	_bits2(s, n, pos, along, c, spark(c), v0, v1, o)   # 두 색짜리 숙련도 색이면 반은 두 번째 색
+
+
+## 두 색을 직접 정하는 빛 조각. 스킬은 이것을 쓴다: 앞사람의 숙련도 색이 묻지 않게
+static func _bits2(s: Vfx.Sprites, n: int, pos: Vector3, along: Vector3, c: Color, c2: Color, v0: float, v1: float, o := {}) -> void:
 	for i in Vfx.count(n):
 		var d := (_dir() + along).normalized()
 		var opt := {"size": 0.075, "size2": 0.018, "life": Vfx.rand(0.2, 0.5), "stretch": 0.32, "grav": 10.0, "drag": 2.2, "bright": 3.6}
@@ -1194,7 +1198,7 @@ static func warmup(who: Node3D, pos: Vector3) -> void:
 	box.scale = Vector3.ONE * 0.03
 	var c := color("vow")
 	for pair in [[_shield_mesh(), SHIELD], [disc_mesh(), SPIN], [tube_mesh(0.86), TUBE], [tube_mesh(0.22, 0.7), TUBE], [tube_mesh(0.45, 0.6), TUBE],
-			[_moon_mesh(), SLASH], [arc_mesh(150.0, 0.45), SLASH]]:
+			[_moon_mesh(), SLASH], [arc_mesh(150.0, 0.45), SLASH], [SkillFx.mirror_mesh(), SkillFx.MIRROR_SHADER]]:
 		Vfx.plane(box, pair[0], pair[1], c)
 	beam(world, pos, pos + Vector3.UP * 0.1, c, 0.02, 0.3)
 	box.create_tween().tween_callback(box.queue_free).set_delay(0.3)
