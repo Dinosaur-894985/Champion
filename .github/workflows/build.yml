@@ -322,8 +322,50 @@ jobs:
         env:
           NOTES: ${{ github.event.head_commit.message }}
 
-      - name: 예전 이름 zip 지우기 (Champion-Windows.zip 이 남아 헷갈리지 않게)
+      - name: 공개할 파일 넘기기
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/upload-artifact@v4
+        with:
+          name: publish
+          path: |
+            BoundDuelist-Windows.zip
+            version.json
+          compression-level: 0
+          retention-days: 7
+
+  # 점검을 통과한 빌드를 공개한다: Windows 는 Releases, 웹은 GitHub Pages
+  # (저장소 Settings → Pages → Source 를 "GitHub Actions" 로 한 번 설정해야 함)
+  # concurrency 로 한 번에 하나씩만 공개하고, 더 새 빌드가 이미 나와 있으면 올리지 않는다.
+  publish:
+    needs: build
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    concurrency:
+      group: publish
+      cancel-in-progress: false
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 더 새 버전이 이미 나와 있는지 보기
+        id: guard
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          sh tools/publish_guard.sh "${{ github.run_number }}" "${{ github.repository }}" > guard.txt
+          cat guard.txt >> "$GITHUB_OUTPUT"
+          if grep -q "publish=no" guard.txt; then echo "::notice::더 새 버전이 이미 나와 있어 이 빌드는 공개하지 않음"; fi
+
+      - name: 공개할 파일 받기
+        if: steps.guard.outputs.publish == 'yes'
+        uses: actions/download-artifact@v4
+        with:
+          name: publish
+
+      - name: 예전 이름 zip 지우기 (Champion-Windows.zip 이 남아 헷갈리지 않게)
+        if: steps.guard.outputs.publish == 'yes'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -338,7 +380,7 @@ jobs:
           if [ -n "$id" ]; then curl -fsS -X DELETE -H "Authorization: Bearer $GH_TOKEN" "$api/releases/assets/$id" || true; fi
 
       - name: 최신 빌드로 공개 (Releases)
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        if: steps.guard.outputs.publish == 'yes'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
@@ -352,7 +394,7 @@ jobs:
 
       # zip 이 다 올라간 뒤에 올려야, 게임이 새 버전을 알리는 순간 받을 zip 이 이미 있다
       - name: 게임 안 업데이트에 새 버전 알리기 (version.json)
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        if: steps.guard.outputs.publish == 'yes'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
@@ -361,15 +403,7 @@ jobs:
           make_latest: true
           files: version.json
 
-  # 웹 버전을 GitHub Pages 에 올린다 (저장소 Settings → Pages → Source 를 "GitHub Actions" 로 한 번 설정해야 함)
-  deploy-web:
-    needs: build
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
-    steps:
-      - name: Pages 에 올리기
+      - name: 웹 버전을 Pages 에 올리기
+        if: steps.guard.outputs.publish == 'yes'
         id: deployment
         uses: actions/deploy-pages@v4
