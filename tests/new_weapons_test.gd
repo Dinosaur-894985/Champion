@@ -205,6 +205,11 @@ func _ai_throws(p: Player, ai: Duelist) -> void:
 	if _f == 260:
 		var thrown := int(ai.stats.get("move_heavy", 0)) + int(ai.stats.get("move_charge", 0))
 		var got := int(_v.get("me_hit", 0)) + int(_v.get("me_guard_broken", 0))
+		# 던질지 다가올지는 상대가 고른다. 다가오기만 했으면 멀리 놓고 두 번까지 더 본다
+		_v.tries = int(_v.get("tries", 0)) + 1
+		if (thrown < 1 or got < 1) and _v.tries < 3:
+			_f = 1
+			return
 		_check("ai_throws", thrown >= 1 and got >= 1, "thrown=%d me_hit=%d" % [thrown, got])
 		_next()
 

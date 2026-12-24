@@ -901,6 +901,7 @@ func _warmup() -> void:
 	Fx.sparks(self, p, Vector3.UP, 4)
 	Fx.sparks(self, p, Vector3.UP, 4, Color(0.7, 0.9, 1.0))
 	Fx.impact(self, p, Vector3.UP, Color(0.75, 0.1, 0.08), 4)
+	HitFx.warmup(self, p)
 	player.warmup()
 	if duelist:
 		duelist.warmup(p)

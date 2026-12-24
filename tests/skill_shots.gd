@@ -115,7 +115,7 @@ func _process(_d: float) -> bool:
 			var path := []
 			for i in 10:
 				path.append(Vector3(-2.5 + i * 0.5, 0.1, 1.5 - i * 0.15))
-			SkillFx.rewind_trail(_game, path)
+			SkillVfx.rewind_end(_game, path[0])
 			_cam(Vector3(0, 2.2, 6.5), Vector3(0, 1.0, 0.5))
 		304:
 			_shot("6_rewind")
