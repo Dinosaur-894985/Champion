@@ -3,6 +3,7 @@
 #   HUMANS=4 (기본): 사람 수 (2~4). 나머지 자리는 AI
 #   VIA=enet (기본): 바로 연결 / VIA=room: 점검용 소개 서버 + 방 코드 + WebRTC (webrtc/ 부품이 있어야 한다)
 #   MODE=zone      : 점령전 (자리 지키기, 다시 나오기)
+#   RULES=surprise : 변칙 규칙 (scripts/net/party_rules.gd 의 이름을 쉼표로). 모두 같은 규칙·무기인지도 견준다
 #   LEAVE=1        : 마지막 손님이 2라운드에 나간다 (그 자리를 AI 가 잇는지)
 #   LEAVE=2        : 라운드가 바뀌는 참에 나간다 (방장이 다음 라운드를 늦게 불러오는 동안)
 #   SIM="lag=200 jitter=50 loss=0.05" : 첫 손님 쪽에 느린 인터넷 흉내
@@ -14,10 +15,11 @@ PORT=${PORT:-24790}
 SIG=${SIG:-9133}
 LEAVE=${LEAVE:-0}
 MODE=${MODE:-duel}
+RULES=${RULES:-}
 OUT=$(mktemp -d)
 CODEFILE="$OUT/code.txt"
 FILTER='Parameter "(m|material)" is null|mesh_get_surface_count|material_get_instance_shader_parameters'
-ARGS="via=$VIA port=$PORT humans=$HUMANS leaves=$LEAVE mode=$MODE signal=ws://127.0.0.1:$SIG/peerjs codefile=$CODEFILE"
+ARGS="via=$VIA port=$PORT humans=$HUMANS leaves=$LEAVE mode=$MODE rules=$RULES signal=ws://127.0.0.1:$SIG/peerjs codefile=$CODEFILE"
 if [ "$VIA" = "room" ]; then
   $GODOT --headless -s res://tests/signal_server.gd -- port=$SIG seconds=240 > "$OUT/signal.txt" 2>&1 &
   SIGPID=$!
