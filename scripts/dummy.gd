@@ -136,7 +136,7 @@ func take_hit(info: Dictionary, dir: Vector3, _attacker: Node3D = null) -> Strin
 	if skills.is_marked():
 		# 표식: 이번 한 방이 세지고 표식이 터진다 (결투사와 같은 배율)
 		damage = int(round(float(damage) * skills.consume_mark()))
-		SkillFx.burst(get_parent(), global_position + Vector3.UP * 1.3 * size, SkillFx.C_MARK, 1.2)
+		SkillVfx.mark_burst(get_parent(), global_position + Vector3.UP * 1.3 * size)
 		Audio.play("mark_burst", global_position + Vector3.UP * 1.2)
 	var heavy: bool = info.react == "stagger"
 	hp = max(hp - damage, 0)
@@ -185,7 +185,7 @@ func _go_home(delta: float) -> void:
 	if _home_t <= 0.0:
 		Fx.sparks(get_parent(), global_position + Vector3.UP, Vector3.UP, 16, SkillSwap.COLOR)
 		global_position = _home
-		Fx.sparks(get_parent(), global_position + Vector3.UP, Vector3.UP, 16, SkillSwap.COLOR2)
+		Fx.sparks(get_parent(), global_position + Vector3.UP, Vector3.UP, 16, SkillVfx.SWAP_B)
 		_home = Vector3.INF
 
 
@@ -253,7 +253,7 @@ func _skill_visuals(delta: float) -> void:
 	if marked and not _was_marked:
 		_mark_fx.scale = Vector3.ONE * 2.2
 		_mark_fx.create_tween().tween_property(_mark_fx, "scale", Vector3.ONE, 0.3).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-		SkillFx.ring(get_parent(), global_position + Vector3.UP * 2.45 * size, SkillFx.C_MARK, 0.9, 0.4)
+		SkillFx.ring(get_parent(), global_position + Vector3.UP * 2.45 * size, SkillVfx.MARK, 0.9, 0.4)
 	_was_marked = marked
 	var slow := skills.slowed() and skills.slow_kind == "time"
 	SkillFx.set_slow_dial(_slow_dial, slow, t)
@@ -261,7 +261,7 @@ func _skill_visuals(delta: float) -> void:
 		_slow_ghost -= delta
 		if _slow_ghost <= 0.0:
 			_slow_ghost = 0.16
-			SkillFx.body_ghost(get_parent(), _pivot, SkillFx.C_SLOW, 0.55, 0.5, 1.0, -1.0)
+			SkillFx.body_ghost(get_parent(), _pivot, SkillVfx.SLOW, 0.55, 0.5, 1.0, -1.0)
 	if not (_flash > 0.0):
 		var tint := slow
 		for m in _body_meshes:

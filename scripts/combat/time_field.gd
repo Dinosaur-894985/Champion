@@ -18,7 +18,6 @@ var _t := 0.0
 var _check := 0.0
 var _dome: MeshInstance3D
 var _dial: MeshInstance3D
-var _mote_t := 0.0
 
 
 ## 구역을 세우고, 쓰는 순간의 파동으로 reach 안의 상대를 느리게 한다. 걸린 상대 수를 돌려준다.
@@ -36,9 +35,7 @@ static func cast(world: Node, who: Node3D, pos: Vector3, reach: float, area: flo
 		for b in UltKit.foes(who, reach):
 			if _slow_body(b, amt, t):
 				n += 1
-	SkillFx.wave(world, pos + Vector3.UP, SkillFx.C_SLOW, reach * 0.7, 0.55)
-	SkillFx.ring(world, pos + Vector3.UP * 0.1, SkillFx.C_SLOW, area, 0.5)
-	SkillFx.flash_light(world, pos + Vector3.UP * 1.5, SkillFx.C_SLOW, 2.5, area, 0.4)
+	SkillVfx.time_cast(world, pos, reach, area, t)
 	return n
 
 
@@ -51,15 +48,17 @@ static func _slow_body(b: Node, amt: float, t: float) -> bool:
 
 
 func _ready() -> void:
-	_dome = SkillFx.make_dome(self, SkillFx.C_SLOW, radius)
+	_dome = SkillFx.make_dome(self, SkillVfx.SLOW, radius)
 	_dome.scale = Vector3(1.0, 0.62, 1.0)   # 납작한 반구처럼 (바닥 아래 반은 묻힌다)
 	var m := _dome.material_override as ShaderMaterial
 	m.set_shader_parameter("flow", -0.2)
-	m.set_shader_parameter("density", 1.4)
-	m.set_shader_parameter("base", 0.2)   # 막 안(시전자 1인칭)에서도 푸른 막이 보이게
+	m.set_shader_parameter("density", 1.6)
+	m.set_shader_parameter("foot", 1.0)
+	m.set_shader_parameter("base", 0.10)   # 막 안(시전자 1인칭)에서도 푸른 막이 보이게
 	_dial = SkillFx.make_dial(self, global_position, radius)
-	(_dial.material_override as ShaderMaterial).set_shader_parameter("tint", SkillFx.C_SLOW)
-	(_dial.material_override as ShaderMaterial).set_shader_parameter("tint2", Color(0.85, 0.95, 1.0))
+	(_dial.material_override as ShaderMaterial).set_shader_parameter("tint", SkillVfx.SLOW)
+	(_dial.material_override as ShaderMaterial).set_shader_parameter("tint2", Color(0.45, 0.75, 1.0))
+	(_dial.material_override as ShaderMaterial).set_shader_parameter("thin", 0.4)
 
 
 func _process(delta: float) -> void:
@@ -72,13 +71,6 @@ func _process(delta: float) -> void:
 	SkillFx.set_dome(_dome, 0.55 * fade * grow, maxf(1.0 - _t * 4.0, 0.0))
 	SkillFx.set_dial(_dial, -_t * 1.4, 0.75 * fade * grow, 0.0)
 	_dial.scale = Vector3.ONE * lerpf(0.4, 1.0, ease(grow, 0.4))
-	# 막 안에 천천히 떠오르는 빛 알갱이 (시간이 멈춘 듯)
-	_mote_t -= delta
-	if _mote_t <= 0.0 and fade > 0.5:
-		_mote_t = 0.18
-		var a := SkillFx.rng.randf() * TAU
-		var r := sqrt(SkillFx.rng.randf()) * radius * 0.9
-		Fx.sparks(get_parent(), global_position + Vector3(cos(a) * r, 0.2 + SkillFx.rng.randf() * 1.6, sin(a) * r), Vector3.UP, 2, Color(0.75, 0.88, 1.0))
 	if live and left > 0.0:
 		_check -= delta
 		if _check <= 0.0:

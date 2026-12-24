@@ -113,10 +113,7 @@ func _ready() -> void:
 		_ground = hit.collider
 		_ground_xf = _ground.global_transform.affine_inverse() * global_transform
 	Audio.play("wall_rise", global_position + Vector3.UP)
-	SkillFx.ring(get_parent(), global_position + Vector3.UP * 0.1, COLOR, maxf(size.x, size.z) * 0.75, 0.4)
-	for i in 3:
-		var x := (float(i) - 1.0) * size.x * 0.36
-		Fx.impact(get_parent(), to_global(Vector3(x, 0.1, 0)), Vector3.UP, Color(0.78, 0.7, 0.58), 12)
+	SkillVfx.wall_rise(get_parent(), global_transform, size)
 
 
 ## 세로로 선 돌판 여러 장 + 위아래 청동 띠 + 돌판 사이에서 새어 나오는 금빛 결속 무늬
@@ -333,7 +330,7 @@ func hurt(dmg: int, dir := Vector3.ZERO) -> void:
 func _struck(dir: Vector3) -> void:
 	_flash = 1.0
 	Audio.play("pillar_crack", global_position + Vector3.UP * 1.2)
-	Fx.impact(get_parent(), global_position + Vector3.UP * 1.2 - dir * 0.4, -dir + Vector3.UP * 0.4, Color(0.8, 0.72, 0.6), 12)
+	SkillVfx.wall_chip(get_parent(), global_position + Vector3.UP * 1.2 - dir * 0.4, -dir + Vector3.UP * 0.4)
 	if not live:
 		_show_cracks(1)
 	var tw := create_tween()
@@ -360,6 +357,7 @@ func crumble(dir := Vector3.ZERO) -> void:
 	_slab.set_deferred("disabled", true)
 	var hard := dir != Vector3.ZERO
 	Audio.play("pillar_break", global_position + Vector3.UP, 0.0 if hard else -7.0, 1.25)
+	SkillVfx.wall_fall(get_parent(), global_transform, size, dir, hard)
 	var local := global_basis.inverse() * dir
 	var tw := create_tween().set_parallel(true)
 	for i in _chunks.size():
@@ -369,5 +367,4 @@ func crumble(dir := Vector3.ZERO) -> void:
 		var wait := 0.03 * i
 		tw.tween_property(c, "rotation", Vector3(lean * s, 0, SkillFx.rng.randf_range(-0.25, 0.25)), SINK).set_delay(wait).set_ease(Tween.EASE_IN).set_trans(Tween.TRANS_QUAD)
 		tw.tween_property(c, "position:y", -size.y - 0.4, SINK + 0.2).set_delay(wait + (0.18 if hard else 0.0)).set_ease(Tween.EASE_IN).set_trans(Tween.TRANS_QUAD)
-		Fx.impact(get_parent(), c.global_position + Vector3.UP * (0.4 + 0.4 * i), dir + Vector3.UP * 0.6, Color(0.8, 0.72, 0.6), 14 if hard else 7)
 	tw.chain().tween_callback(queue_free)

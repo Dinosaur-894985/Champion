@@ -148,7 +148,8 @@ func _make_tail() -> void:
 		style = "orb_tail"
 		a.position.y = 0.07
 		b.position.y = -0.07
-	_tail = SwingTrail.attach(null, get_parent(), a, b, style)
+	var by = thrower.get("build") if is_instance_valid(thrower) else null
+	_tail = SwingTrail.attach(null, get_parent(), a, b, style, by.paint.trail if by is CharacterBuild else "")
 	_tail.auto_free = true
 	_tail.emitting = true
 
@@ -408,7 +409,13 @@ func _strike(body: Node3D, dir: Vector3) -> void:
 			Fx.impact(get_parent(), global_position, dir + Vector3.UP * 0.2, Color(0.75, 0.1, 0.08), 8)
 			Audio.play({"arrow": "arrow_hit", "bullet": "bullet_hit", "orb": "orb_hit"}.get(_shot, "shuriken_hit"), global_position)
 			if _shot == "orb":
-				Fx.sparks(get_parent(), global_position, -dir, 16, info.get("accent", Color(0.55, 0.8, 1.0)).lightened(0.3))
+				var c: Color = info.get("accent", Color(0.55, 0.8, 1.0))
+				HitFx.weapon(get_parent(), "arcane", global_position, dir, dir.cross(Vector3.UP), c.lightened(0.3), c.lightened(0.15), 1.35 if info.get("guard", "") == "break" else 1.0)
+			elif not body is Player:   # 내가 맞을 때는 눈앞을 가리지 않게 붉은 불똥만
+				# 꼬리와 같은 색 (숙련도 색도 따라온다)
+				var st: Dictionary = _tail.style if is_instance_valid(_tail) else SwingTrail.STYLES.star_tail
+				HitFx.weapon(get_parent(), "pierce", global_position, dir, dir.cross(Vector3.UP) + Vector3.DOWN * 0.4, st.head, st.tail,
+						1.35 if info.get("guard", "") == "break" else 1.0)
 			Fx.hitstop(get_parent(), Weapons.hitstop_time({"arrow": "bow", "bullet": "pistol", "orb": "magic"}.get(_shot, "shuriken"), str(info.get("guard", "")) == "break"))
 			queue_free()
 
@@ -425,22 +432,7 @@ func _build_shot(kind: String, accent_c: Color, strong: bool) -> Node3D:
 		LowPoly.part(n, LowPoly.cyl(0.012, 0.016, 0.05, 6), m, Vector3.ZERO, Vector3(-90, 0, 0))
 		LowPoly.part(n, LowPoly.sphere(0.012, 6, 3), m, Vector3(0, 0, -0.026))
 	else:
-		var r := 0.13 if strong else 0.09
-		var core := StandardMaterial3D.new()
-		core.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		core.albedo_color = Color(1, 1, 1)
-		core.emission_enabled = true
-		core.emission = Color(1, 1, 1)
-		core.emission_energy_multiplier = 2.0
-		LowPoly.part(n, LowPoly.sphere(r * 0.5, 10, 6), core)
-		var shell := StandardMaterial3D.new()
-		shell.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		shell.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		shell.albedo_color = Color(accent_c.lightened(0.3).r, accent_c.lightened(0.3).g, accent_c.lightened(0.3).b, 0.55)
-		shell.emission_enabled = true
-		shell.emission = accent_c.lightened(0.2)
-		shell.emission_energy_multiplier = 2.4 if strong else 1.6
-		LowPoly.part(n, LowPoly.sphere(r, 12, 8), shell)
+		HitFx.orb(n, accent_c.lightened(0.15), strong)
 	return n
 
 

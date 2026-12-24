@@ -47,6 +47,16 @@ static func loop_start(key: String, sound: String, follow: Node3D, vol_db := 0.0
 	director().loop_start(key, sound, follow, vol_db)
 
 
+## 이펙트에 붙는 이어지는 소리: node 가 사라지면 같이 사라진다 (key 로 멈출 필요 없음). 크기를 바꾸려면 돌려받은 것에 loop_level
+static func loop_on(node: Node3D, sound: String, vol_db := 0.0, fade_in := 0.12) -> AudioStreamPlayer3D:
+	return director().loop_on(node, sound, vol_db, fade_in)
+
+
+static func loop_level(p: AudioStreamPlayer3D, vol_db: float) -> void:
+	if is_instance_valid(p):
+		p.volume_db = float(p.get_meta("base", 0.0)) + vol_db
+
+
 static func loop_volume(key: String, vol_db: float) -> void:
 	director().loop_volume(key, vol_db)
 

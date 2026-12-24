@@ -27,7 +27,7 @@ func _check_names() -> void:
 	var re := RegEx.new()
 	re.compile("(?:_play|Audio\\.play|Audio\\.ui|Audio\\.step)\\(\\s*\"([a-z0-9_]+)\"\\s*[,)]")
 	var re_loop := RegEx.new()
-	re_loop.compile("Audio\\.loop_start\\([^,]+,\\s*\"([a-z0-9_]+)\"")
+	re_loop.compile("Audio\\.loop_(?:start|on)\\([^,]+,\\s*\"([a-z0-9_]+)\"")
 	var used := {}
 	for path in _scripts("res://scripts"):
 		var text := FileAccess.get_file_as_string(path)

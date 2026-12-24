@@ -1,15 +1,17 @@
 shader_type spatial;
-render_mode unshaded, blend_mix, depth_draw_never, cull_disabled, shadows_disabled;
-// 둥근 막 (시간 감속 구역, 철벽 껍데기): 안에서 봐도 보인다. 가장자리가 밝고, 가는 고리 줄이 천천히 흐르며,
-// hex 가 1 이면 육각 무늬가 비친다 (철벽). fade 1 → 0 으로 사라진다.
+render_mode unshaded, blend_premul_alpha, depth_draw_never, cull_disabled, shadows_disabled, fog_disabled;
+// 둥근 막 (시간 감속 구역, 철벽 껍데기, 퍼지는 파동): 안에서 봐도 보인다.
+// 가장자리와 바닥에 닿는 곳이 밝고, 물결 같은 결이 천천히 흐른다. hex 가 1 이면 육각 판이 맞물린 껍데기 (철벽).
+#include "fx_noise.gdshaderinc"
 
-uniform vec4 tint : source_color = vec4(0.45, 0.7, 1.0, 1.0);
-uniform float fade = 1.0;
-uniform float flow = -0.25;
+uniform vec4 tint : source_color = vec4(0.2, 0.5, 1.0, 1.0);
+uniform float fade = 1.0;       // 1 → 0 으로 사라진다
+uniform float flow = -0.25;     // 결이 흐르는 쪽과 빠르기
 uniform float hex = 0.0;
 uniform float flash = 0.0;
-uniform float density = 6.0;
-uniform float base = 0.08;      // 정면으로 봐도 남는 옅은 막   // 고리 줄 촘촘함 (1m 에 몇 줄)
+uniform float density = 1.0;    // 결 촘촘함
+uniform float base = 0.08;      // 정면으로 봐도 남는 옅은 막
+uniform float foot = 0.0;       // 1 이면 바닥(y = 0)에 닿는 둘레가 밝다
 
 varying vec3 lpos;
 
@@ -18,21 +20,36 @@ void vertex() {
 }
 
 void fragment() {
-	float fr = 1.0 - clamp(abs(dot(NORMAL, VIEW)), 0.0, 1.0);
-	fr = fr * fr;
-	float y = lpos.y;
-	float s = fract(y * density - TIME * flow);
-	float lines = smoothstep(0.82, 0.97, s) * 0.55;
-	float h = 0.0;
+	float fr = 1.0 - clamp(abs(dot(normalize(NORMAL), normalize(VIEW))), 0.0, 1.0);
+	float R = max(length(lpos), 0.001);
+	vec3 n = lpos / R;
+	float turn = atan(n.z, n.x) / TAU;
+	float rim = fr * fr * fr;
+	float al;
+	float h;
 	if (hex > 0.0) {
-		vec2 p = vec2(atan(lpos.z, lpos.x) * 3.0, y * 5.0);
-		vec2 a = mod(p, vec2(1.0, 1.732)) - vec2(0.5, 0.866);
-		vec2 b = mod(p + vec2(0.5, 0.866), vec2(1.0, 1.732)) - vec2(0.5, 0.866);
-		vec2 g = dot(a, a) < dot(b, b) ? a : b;
-		vec2 q = abs(g);
-		h = smoothstep(0.40, 0.47, max(q.x * 0.866 + q.y * 0.5, q.y)) * hex;
+		vec2 g = vec2(turn * 12.0 * 1.7320508, n.y * 5.0);   // 한 바퀴에 꼭 맞는 육각 칸
+		vec2 s = vec2(1.7320508, 1.0);
+		vec2 h1 = mod(g, s) - s * 0.5;
+		vec2 h2 = mod(g - s * 0.5, s) - s * 0.5;
+		vec2 c = dot(h1, h1) < dot(h2, h2) ? h1 : h2;
+		vec2 ac = abs(c);
+		float hd = 0.5 - max(ac.y, ac.x * 0.8660254 + ac.y * 0.5);
+		float line = 1.0 - smoothstep(0.02, 0.09, hd);
+		float pole = 1.0 - smoothstep(0.72, 0.92, abs(n.y));   // 위아래 끝은 칸이 뭉개져서 비운다
+		float beat = 0.5 + 0.5 * sin(TIME * 7.0 - n.y * 5.0);
+		al = base + rim * 0.8 + line * pole * (0.45 + 0.35 * beat) + flash * 0.45;
+		h = clamp(rim * 0.75 + line * pole * (0.60 + 0.30 * beat) + 0.2 + flash * 0.4, 0.0, 1.05);
+	} else {
+		float t = TIME * flow;
+		float a = fx_wrap(turn + t * 0.05, n.y * 3.0 * density - t, 14.0);
+		float b = fx_wrap(turn - t * 0.07, n.y * 4.0 * density + t * 0.7 + 9.0, 23.0);
+		float web = 1.0 - smoothstep(0.0, 0.07, abs(a - b));    // 두 결이 만나는 선: 물비늘
+		float low = foot * (1.0 - smoothstep(0.0, 0.10, abs(n.y)));
+		al = base + rim * 0.75 + web * (0.16 + 0.35 * fr) + low * (0.35 + 0.35 * a) + flash * 0.4;
+		h = clamp(0.18 + rim * 0.70 + web * 0.42 + low * 0.55 + flash * 0.4, 0.0, 1.05);
 	}
-	float a = (base + 0.9 * fr + lines * (1.0 - hex) + h * 0.55 + flash * 0.5) * fade;
-	ALBEDO = mix(tint.rgb, vec3(1.0), clamp(fr * 0.5 + flash * 0.6, 0.0, 1.0));
-	ALPHA = clamp(a, 0.0, 0.9);
+	al = clamp(al * fade, 0.0, 0.95);
+	ALBEDO = fx_heat(h, tint.rgb) * (0.75 + 1.4 * h * h) * al;
+	ALPHA = al * mix(0.95, 0.7, h);
 }

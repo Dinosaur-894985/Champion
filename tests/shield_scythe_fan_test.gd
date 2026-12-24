@@ -148,6 +148,10 @@ func _bash(p: Player, ai: Duelist) -> void:
 	if _f > 5 and not _v.has("go") and ai.sm.state == "windup" and ai._state_t > ai._windup_len - 0.2:
 		_v.go = true
 		p._request_attack("heavy")
+	# 막은 뒤 상대가 스스로 이어 때리는 것은 이 점검과 상관없다 (난수에 따라 달라진다)
+	if int(_v.get("me_blocked", 0)) >= 1 and not _v.has("held"):
+		_v.held = true
+		_hold_ai(ai)
 	if _f == 90:
 		_check("bash", _lost(p) == 0 and int(_v.get("me_blocked", 0)) == 1, "me_lost=%d blocked=%d" % [_lost(p), int(_v.get("me_blocked", 0))])
 		ai.active = false

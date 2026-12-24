@@ -36,8 +36,9 @@ const ULT_COLORS := {"vow": C_VOW, "colossus": C_GIANT, "dance": C_SHADOW, "jave
 		"bolt": C_BOLT, "bulwark": C_BULWARK, "reap": C_REAP, "tempest": C_TEMPEST}
 
 
+## 필살기 색. 부르기 전에 UltFx.use(주인) 을 부르면 그 사람의 숙련도 색
 static func color_of(effect: String) -> Color:
-	return ULT_COLORS.get(effect, Color(1.0, 0.85, 0.5))
+	return UltFx.glow(ULT_COLORS.get(effect, Color(1.0, 0.85, 0.5)))
 
 
 # ---------------- 2026-12-07 모든 필살기 공통 연출 ----------------
@@ -47,6 +48,7 @@ static func cast_fx(owner: Node3D, effect: String, rig: Node3D = null) -> void:
 	if owner == null or not owner.is_inside_tree():
 		return
 	var world := owner.get_parent()
+	UltFx.use(owner)
 	var c := color_of(effect)
 	if effect == "colossus":
 		# 대검: 문양·빛기둥 대신 칼과 발밑에서 직접 모인다 (GiantFx.Blade)
@@ -80,8 +82,10 @@ static func impact_fx(owner: Node3D, body: Node3D, info: Dictionary, effect: Str
 	var away := body.global_position - owner.global_position
 	away.y = 0
 	if effect == "colossus":
+		UltFx.use(owner)
 		GiantFx.hit(body.get_parent(), body.global_position + Vector3.UP * h, away.normalized(), size)
 		return
+	UltFx.use(owner)
 	UltFx.hit(body.get_parent(), effect, body.global_position + Vector3.UP * h, away.normalized(), size)
 
 
@@ -300,17 +304,20 @@ class Crescent extends Node3D:
 
 	func _ready() -> void:
 		top_level = true
+		UltFx.use(owner_body)
 		_mat = UltFx.moon(self, UltFx.color("vow"))
 		rotation.z = deg_to_rad(UltKit.rng.randf_range(-12.0, 12.0))
 
 	func _physics_process(delta: float) -> void:
 		if _trail == null:
+			UltFx.use(owner_body)
 			_trail = UltFx.flight(get_parent(), "vow", global_position, dir, speed, life, 1.5)
 		_t += delta
 		var from := global_position
 		var to := from + dir * speed * delta
 		if is_instance_valid(owner_body) and not UltKit.clear(owner_body, from, to):
 			UltFx.cut(_trail)
+			UltFx.use(owner_body)
 			UltFx.shatter(get_parent(), "vow", from, -dir, 1.4)
 			queue_free()
 			return
@@ -339,6 +346,7 @@ static func crescent(world: Node, by: Node3D, from: Vector3, dir: Vector3, hit_i
 	c.live = live
 	world.add_child(c)
 	c.global_transform = Transform3D(Basis.looking_at(c.dir, Vector3.UP), from)
+	Audio.play("ult_wave", from)
 	return c
 
 
@@ -357,14 +365,17 @@ class Orbit extends Node3D:
 	var _fly: Array = []      # 날아가는 날: [노드, 속도, 남은 시간, 맞힘]
 	var _cool := {}
 	var _spin := 0.0
+	var _hum: AudioStreamPlayer3D   # 날이 도는 소리 (날리면 멈춘다)
 	var _ring: ShaderMaterial   # 날 여섯이 끄는 빛 꼬리
 
 	func _ready() -> void:
 		top_level = true
+		UltFx.use(owner_body)
 		_ring = UltFx.blade_ring(self, radius, count)
+		_hum = Audio.loop_on(self, "ult_orbit_loop", 0.0, 0.25)
 		var mesh := UltKit.star_mesh(0.4)
 		for i in count:
-			var mi := UltKit._mi(mesh, UltKit.glow_mat(C_BLADE, 1.6, 1.0))
+			var mi := UltKit._mi(mesh, UltKit.glow_mat(UltKit.color_of("orbit"), 1.6, 1.0))
 			add_child(mi)
 			_blades.append(mi)
 
@@ -418,6 +429,7 @@ class Orbit extends Node3D:
 			var to := from + v * delta
 			n.rotation.y += delta * 40.0
 			if is_instance_valid(owner_body) and not UltKit.clear(owner_body, from, to):
+				UltFx.use(owner_body)
 				UltFx.shatter(get_parent(), "orbit", from, -v.normalized(), 0.5)
 				f[2] = 0.0
 				n.visible = false
@@ -439,7 +451,9 @@ class Orbit extends Node3D:
 		if fired:
 			return
 		fired = true
-		Audio.play("sp_storm", self)
+		Audio.play("ult_orbit_fire", global_position)
+		if is_instance_valid(_hum):
+			_hum.queue_free()
 		for n in get_children():
 			(n as Node3D).visible = n in _blades   # 고리와 바람은 거두고 날만 날아간다
 		for i in _blades.size():
@@ -450,6 +464,7 @@ class Orbit extends Node3D:
 			# 날마다 제자리에서 조준점으로 → 조준점에서 모여 꽂힌다
 			var dir := (aim - p).normalized()
 			_fly.append([b, dir * 34.0, 0.9, false])
+			UltFx.use(owner_body)
 			UltFx.beam(get_parent(), p, aim, UltFx.color("orbit"), 0.16, 0.3, false, true, p.distance_to(aim) / 34.0)
 
 
@@ -485,6 +500,7 @@ class Vortex extends Node3D:
 
 	func _ready() -> void:
 		top_level = true
+		UltFx.use(owner_body)
 		var link := BoxMesh.new()
 		link.size = Vector3(0.09, 0.06, 0.2)
 		var metal := StandardMaterial3D.new()
@@ -492,7 +508,7 @@ class Vortex extends Node3D:
 		metal.metallic = 0.8
 		metal.roughness = 0.35
 		metal.emission_enabled = true
-		metal.emission = C_CHAIN
+		metal.emission = UltKit.color_of("vortex")
 		metal.emission_energy_multiplier = 0.15
 		var mm := MultiMesh.new()
 		mm.transform_format = MultiMesh.TRANSFORM_3D
@@ -510,6 +526,7 @@ class Vortex extends Node3D:
 		add_child(_weight)
 		_fx = UltFx.vortex_floor(self, pull_radius)
 		_disc = get_child(get_child_count() - 1)
+		Audio.loop_on(self, "ult_vortex_loop", 0.0, 0.3)
 
 	func _exit_tree() -> void:
 		if is_instance_valid(_wind):
@@ -536,6 +553,7 @@ class Vortex extends Node3D:
 			_links.multimesh.set_instance_transform(i, Transform3D(face * Basis(Vector3.FORWARD, float(i) * 1.57), p))
 		_weight.position = tip
 		if _wind == null:
+			UltFx.use(owner_body)
 			_wind = UltFx.vortex_wind(get_parent(), global_position, pull_radius)
 		_wind.follow(global_position)
 		var amount := clampf(age * 3.0, 0.0, 1.0) * clampf((life - age) * 4.0, 0.0, 1.0)
@@ -546,7 +564,6 @@ class Vortex extends Node3D:
 		_fx[1].set_shader_parameter("phase", spin)
 		if age >= _next and age < life - 0.1:
 			_next += tick_gap
-			Audio.play(Audio.weapon_sound("swing", "kusarigama"), self, -4.0, 0.8)
 			if live:
 				for f in UltKit.in_radius(owner_body, owner_body.global_position, pull_radius, Vector3.ZERO, -1.0, 2.6):
 					var to: Vector3 = (f as Node3D).global_position - owner_body.global_position
@@ -556,14 +573,15 @@ class Vortex extends Node3D:
 						info = tick_info.duplicate()
 						info.push = 0.0   # 이미 코앞: 더 끌지 않고 베기만
 					UltKit.strike(owner_body, f, info, to.normalized() if to.length() > 0.01 else Vector3.FORWARD)
+					UltFx.use(owner_body)
 					UltFx.beam(get_parent(), global_position + tip, (f as Node3D).global_position + Vector3.UP * 1.1, UltFx.color("vortex"), 0.22, 0.24)
 		if age >= life:
 			_done = true
 			_finish()
 
 	func _finish() -> void:
-		Audio.play("sp_yank", self)
 		var fwd := -owner_body.global_transform.basis.z if is_instance_valid(owner_body) else Vector3.FORWARD
+		UltFx.use(owner_body)
 		UltFx.vortex_end(get_parent(), global_position, Vector3(fwd.x, 0, fwd.z))
 		if live and is_instance_valid(owner_body):
 			for f in UltKit.in_radius(owner_body, owner_body.global_position, 3.3, Vector3.ZERO, -1.0, 2.2):
@@ -613,7 +631,8 @@ class Javelin extends Node3D:
 		tip.top_radius = 0.0
 		tip.bottom_radius = 0.08
 		tip.height = 0.4
-		var t := UltKit._mi(tip, UltKit.glow_mat(C_SPEAR, 3.0, 1.0))
+		UltFx.use(owner_body)
+		var t := UltKit._mi(tip, UltKit.glow_mat(UltKit.color_of("javelin"), 3.0, 1.0))
 		t.rotation_degrees.x = -90
 		t.position.z = -1.15
 		add_child(t)
@@ -625,6 +644,7 @@ class Javelin extends Node3D:
 		var from := global_position
 		if _trail == null:
 			_start = from
+			UltFx.use(owner_body)
 			_trail = UltFx.flight(get_parent(), "javelin", from, dir, speed, max_dist / speed, 0.12)
 		var step := speed * delta
 		var to := from + dir * step
@@ -642,14 +662,16 @@ class Javelin extends Node3D:
 		if hit_body != null or not wall.is_empty() or _gone >= max_dist or not is_instance_valid(owner_body):
 			_done = true
 			UltFx.cut(_trail)
+			UltFx.use(owner_body)
 			UltFx.beam(get_parent(), _start, to, UltFx.color("javelin"), 0.42, 0.35, true)
 			if hit_body != null:
 				if live:
 					UltKit.strike(owner_body, hit_body, info, dir)
+				UltFx.use(owner_body)
 				UltFx.spear_land(get_parent(), to, dir)
 			elif not wall.is_empty():
+				UltFx.use(owner_body)
 				UltFx.spear_land(get_parent(), to, -(wall.normal as Vector3))
-				Audio.play("bullet_ricochet", self, -2.0, 0.7)
 			if is_instance_valid(owner_body) and owner_body.has_method("_ult_javelin_landed"):
 				owner_body.call("_ult_javelin_landed", to, hit_body)
 			var tw := create_tween()

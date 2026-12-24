@@ -4,6 +4,8 @@
 //   style 2: 표식 조준 문양 — 네 갈래 꺾쇠가 조여 들고 가운데 마름모 (billboard 로 늘 화면을 본다)
 // amount: 밝기(0 이면 안 보임), spin: 도는 각도, open: 0 → 1 로 펼쳐지는 정도
 
+#include "res://scripts/shaders/fx_noise.gdshaderinc"
+
 uniform vec4 tint : source_color = vec4(1.0, 0.8, 0.4, 1.0);
 uniform vec4 tint2 : source_color = vec4(1.0, 1.0, 1.0, 1.0);
 uniform int style = 0;
@@ -109,7 +111,8 @@ void fragment() {
 		hot = (1.0 - smoothstep(0.05, 0.1, dia));
 		a += band(r - 0.25, 0.4) * 0.12;
 	}
-	a *= amount;
-	ALBEDO = mix(tint.rgb, tint2.rgb, clamp(hot, 0.0, 1.0) * 0.8);
-	ALPHA = clamp(a, 0.0, 1.0);
+	float h = clamp(a * 0.62 + clamp(hot, 0.0, 1.0) * 0.45, 0.0, 1.05);
+	vec3 col = mix(fx_heat(h, tint.rgb), tint2.rgb, clamp(hot, 0.0, 1.0) * 0.45);
+	ALBEDO = col * (0.8 + 1.3 * h * h);
+	ALPHA = clamp(a * amount, 0.0, 1.0);
 }

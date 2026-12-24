@@ -59,6 +59,16 @@ const STYLES := {
 	"sprint": {"life": 0.32, "base": 1.0, "head": Color(1.0, 0.86, 0.45), "tail": Color(1.0, 0.35, 0.18), "alpha": 0.7},
 }
 
+## 무기마다 자취의 결 (fx_trail.gdshader): [결의 촘촘함, 뒤쪽이 찢어지는 정도, 날 끝 선의 밝기]
+const GRAIN := {
+	"sword": [22.0, 0.45, 1.0], "greatsword": [13.0, 0.95, 1.15], "daggers": [34.0, 0.3, 1.2], "spear": [30.0, 0.35, 1.1],
+	"staff": [18.0, 0.5, 0.9], "shuriken": [34.0, 0.3, 1.0], "fists": [10.0, 0.8, 0.9], "kusarigama": [24.0, 0.7, 1.05],
+	"bow": [24.0, 0.5, 0.9], "hammer": [9.0, 1.0, 1.1], "pistol": [16.0, 0.5, 0.9], "magic": [16.0, 0.8, 1.2],
+	"shield": [20.0, 0.45, 1.0], "scythe": [15.0, 0.9, 1.1], "fan": [44.0, 0.6, 0.75],
+}
+const GRAIN_ANY := [14.0, 0.6, 1.0]
+const TRAIL := preload("res://scripts/shaders/fx_trail.gdshader")
+
 ## 필살기는 더 진하고 오래 남는다
 const SPECIAL_BOOST := {"life": 1.5, "alpha": 1.15}
 
@@ -71,23 +81,31 @@ var emitting := false:
 	set(v):
 		if v and not emitting:
 			_seg += 1     # 새로 휘두르면 앞 자취와 잇지 않는다
+			_seg_run = _run
 		emitting = v
 var boost := false         # 필살기 중
 var force := false         # 설정에서 빛 자취를 꺼도 그린다 (질주 모드처럼 싸움에 필요한 표시)
 var auto_free := false     # 끝 노드가 사라지고 자취도 다 사라지면 스스로 지운다 (날아가는 수리검)
 var style := {}
+var weapon_name := ""
+var tail_shape := false    # 날아가는 것·질주의 꼬리: 양쪽 가장자리가 같고 가운데로 가늘어진다
 
-var _pts: Array = []       # [끝 위치, 손잡이 위치, 나이, 몇 번째 휘두름]
+var _pts: Array = []       # [끝 위치, 손잡이 위치, 나이, 몇 번째 휘두름, 지나온 거리, 이번에 휘두른 거리]
 var _seg := 0
 var _im := ImmediateMesh.new()
+var _mat: ShaderMaterial
+var _seg_run := 0.0        # 이번에 휘두르기 시작했을 때의 거리
+var _run := 0.0            # 지나온 거리 (결 무늬가 자취에 붙어 있게)
 
 
 ## 자취를 만들어 붙인다. space 가 null 이면 owner_node 아래에 세계 기준으로 둔다.
-static func attach(space: Node3D, owner_node: Node, tip_node: Node3D, base_node: Node3D, weapon: String) -> SwingTrail:
+static func attach(space: Node3D, owner_node: Node, tip_node: Node3D, base_node: Node3D, weapon: String, paint := "") -> SwingTrail:
 	var t := SwingTrail.new()
 	t.tip = tip_node
+	t.weapon_name = weapon
+	t.tail_shape = weapon.ends_with("_tail") or weapon == "sprint"
 	t.base = base_node
-	t.style = STYLES.get(weapon, STYLES.sword)
+	t.style = look(weapon, paint)
 	if space != null:
 		space.add_child(t)
 	else:
@@ -95,6 +113,16 @@ static func attach(space: Node3D, owner_node: Node, tip_node: Node3D, base_node:
 		owner_node.add_child(t)
 		t.global_transform = Transform3D.IDENTITY
 	return t
+
+
+## 이 무기의 자취 모양. paint 가 있으면 색만 숙련도로 연 색으로 바꾼다 (WeaponMastery.COLORS)
+static func look(weapon: String, paint := "") -> Dictionary:
+	var st: Dictionary = STYLES.get(weapon, STYLES.sword)
+	if WeaponMastery.COLORS.has(paint):
+		st = st.duplicate()
+		st.head = WeaponMastery.COLORS[paint].head
+		st.tail = WeaponMastery.COLORS[paint].tail
+	return st
 
 
 ## 손잡이 쪽 점을 무기 끝과 같은 부모 안에 만든다 (style.base 만큼 손잡이 쪽으로)
@@ -109,19 +137,16 @@ static func make_base(tip_node: Node3D, weapon: String) -> Node3D:
 func _ready() -> void:
 	mesh = _im
 	cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	var m := StandardMaterial3D.new()
-	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	m.cull_mode = BaseMaterial3D.CULL_DISABLED
-	m.vertex_color_use_as_albedo = true
-	m.vertex_color_is_srgb = true
-	m.disable_receive_shadows = true
-	m.disable_fog = true
-	# 카메라 바로 앞을 지나는 자취(1인칭에서 망치·대검을 크게 휘두를 때)는 화면을 덮는 큰 얼룩으로 보여서 흐리게 지운다
-	m.distance_fade_mode = BaseMaterial3D.DISTANCE_FADE_PIXEL_ALPHA
-	m.distance_fade_min_distance = 0.25
-	m.distance_fade_max_distance = 0.75
-	material_override = m
+	_mat = ShaderMaterial.new()
+	_mat.shader = TRAIL
+	_mat.render_priority = 1
+	var g: Array = GRAIN.get(weapon_name, GRAIN_ANY)
+	_mat.set_shader_parameter("lines", g[0])
+	_mat.set_shader_parameter("tear", g[1])
+	_mat.set_shader_parameter("glow", g[2])
+	_mat.set_shader_parameter("both", tail_shape)
+	_mat.set_shader_parameter("seed", Vfx.rand(0.0, 50.0))
+	material_override = _mat
 	extra_cull_margin = 16.0
 	if top_level:
 		global_transform = Transform3D.IDENTITY
@@ -142,7 +167,10 @@ func _process(delta: float) -> void:
 		queue_free()
 		return
 	if emitting and is_instance_valid(tip) and is_instance_valid(base) and tip.is_visible_in_tree():
-		_pts.append([to_local(tip.global_position), to_local(base.global_position), 0.0, _seg])
+		var at := to_local(tip.global_position)
+		if not _pts.is_empty() and _pts[-1][3] == _seg:
+			_run += at.distance_to(_pts[-1][0])
+		_pts.append([at, to_local(base.global_position), 0.0, _seg, _run, _run - _seg_run])
 		if _pts.size() > MAX_POINTS:
 			_pts.pop_front()
 	_rebuild(life)
@@ -153,9 +181,10 @@ func _rebuild(life: float) -> void:
 	_im.clear_surfaces()
 	if _pts.size() < 2:
 		return
-	var head: Color = style.head
-	var tail: Color = style.tail
-	var alpha := minf(float(style.alpha) * (SPECIAL_BOOST.alpha if boost else 1.0), 0.95)
+	_mat.set_shader_parameter("head", style.head)
+	_mat.set_shader_parameter("tail", style.tail)
+	_mat.set_shader_parameter("alpha", minf(float(style.alpha) * (SPECIAL_BOOST.alpha if boost else 1.0), 0.95))
+	var mid := 0.5 if tail_shape else 0.0
 	var began := false
 	var i := 0
 	while i < _pts.size() - 1:
@@ -179,45 +208,29 @@ func _rebuild(life: float) -> void:
 			if not began:
 				_im.surface_begin(Mesh.PRIMITIVE_TRIANGLES)
 				began = true
-			_quad(ta, ba, age_a, tb, bb, age_b, head, tail, alpha)
+			_quad(ta, ba, age_a, Vector2(lerpf(p1[4], p2[4], a), lerpf(p1[5], p2[5], a)), tb, bb, age_b, Vector2(lerpf(p1[4], p2[4], b), lerpf(p1[5], p2[5], b)), mid)
 		i += 1
 	if began:
 		_im.surface_end()
 
 
-## 한 칸(사각형 = 삼각형 두 개). 뒤로 갈수록(나이가 많을수록) 손잡이 쪽 점이 끝으로 모여 가늘어진다.
-func _quad(ta: Vector3, ba: Vector3, age_a: float, tb: Vector3, bb: Vector3, age_b: float,
-		head: Color, tail: Color, alpha: float) -> void:
-	var wa := 1.0 - age_a
-	var wb := 1.0 - age_b
-	var ia := ta.lerp(ba, wa * wa)          # 안쪽 가장자리 (가늘어짐)
-	var ib := tb.lerp(bb, wb * wb)
-	var ca := _col(head, tail, age_a, alpha)
-	var cb := _col(head, tail, age_b, alpha)
-	# 날 끝이 지나간 바깥선이 가장 밝다: 바깥 띠(폭의 18%)는 진하게, 안쪽은 손잡이 쪽으로 옅어진다
-	var ea := ta.lerp(ia, 0.25)
-	var eb := tb.lerp(ib, 0.25)
-	var ca_edge := Color(ca, minf(ca.a * 1.25, 1.0))
-	var cb_edge := Color(cb, minf(cb.a * 1.25, 1.0))
-	var ca_mid := Color(ca, ca.a * 0.6)
-	var cb_mid := Color(cb, cb.a * 0.6)
-	var ca_in := Color(ca, 0.0)
-	var cb_in := Color(cb, 0.0)
-	_v(ta, ca_edge); _v(tb, cb_edge); _v(eb, cb_mid)
-	_v(ta, ca_edge); _v(eb, cb_mid); _v(ea, ca_mid)
-	_v(ea, ca_mid); _v(eb, cb_mid); _v(ib, cb_in)
-	_v(ea, ca_mid); _v(ib, cb_in); _v(ia, ca_in)
+## 한 칸(사각형 = 삼각형 두 개). 뒤로 갈수록(나이가 많을수록) 손잡이 쪽 점이 끝으로 모여 가늘어진다 (꼬리는 가운데로).
+func _quad(ta: Vector3, ba: Vector3, age_a: float, run_a: Vector2, tb: Vector3, bb: Vector3, age_b: float, run_b: Vector2, mid: float) -> void:
+	var wa := 1.0 - age_a * age_a
+	var wb := 1.0 - age_b * age_b
+	var ca := ta.lerp(ba, mid)
+	var cb := tb.lerp(bb, mid)
+	var oa := ca.lerp(ta, wa)
+	var ob := cb.lerp(tb, wb)
+	var ia := ca.lerp(ba, wa)
+	var ib := cb.lerp(bb, wb)
+	_v(oa, age_a, 0.0, run_a); _v(ob, age_b, 0.0, run_b); _v(ib, age_b, 1.0, run_b)
+	_v(oa, age_a, 0.0, run_a); _v(ib, age_b, 1.0, run_b); _v(ia, age_a, 1.0, run_a)
 
 
-func _col(head: Color, tail: Color, age: float, alpha: float) -> Color:
-	# 밝은 경기장 바닥에서도 보이도록 앞쪽도 바로 색이 들기 시작한다
-	var c := head.lerp(tail, 0.25 + 0.75 * smoothstep(0.0, 0.5, age))
-	c.a = alpha * pow(1.0 - age, 1.3)
-	return c
-
-
-func _v(p: Vector3, c: Color) -> void:
-	_im.surface_set_color(c)
+func _v(p: Vector3, age: float, across: float, run: Vector2) -> void:
+	_im.surface_set_uv(Vector2(age, across))
+	_im.surface_set_uv2(run)
 	_im.surface_add_vertex(p)
 
 

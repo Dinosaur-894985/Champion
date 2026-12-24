@@ -9,6 +9,7 @@ audio/sfx/*.wav 와 scripts/audio/sound_bank.gd (소리 목록) 를 새로 만�
 """
 import os
 import sys
+import wave
 
 import numpy as np
 
@@ -17,7 +18,11 @@ from synth import (SR, T, ad, at, bell, bp, drive, drop_sine, expenv, fade, hp, 
                    lp, mix, modal, n_of, noise, pad_to, reverb, saw, square,
                    svf, sweep_sine, trim_tail, write_wav)
 import arena_sounds  # noqa: E402
-from samples import ken, loudest, oc, peak_time, seg, vs  # noqa: E402
+import skill_sounds  # noqa: E402
+import ult_sounds  # noqa: E402
+from materials import (align, body_thump, chain_rattle, crack, ear_level, heft, kn, metal, norm, rec,  # noqa: E402
+                       rubble, seq, whoosh)
+from samples import ken, oc, seg, vs  # noqa: E402
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 OUT = os.path.join(ROOT, "audio", "sfx")
@@ -34,7 +39,8 @@ def rng_for(name, i):
     return np.random.default_rng(sum(map(ord, name)) * 131 + i * 7919)
 
 
-def add(name, fn, variants=1, vol=0.0, bus="SFX", peak=-1.0, rt=None):
+def add(name, fn, variants=1, vol=0.0, bus="SFX", peak=-1.0, level=None):
+    """level 을 주면 귀에 들리는 크기(ear_level + 음량)가 그 값이 되게 음량을 정한다. 안 주면 예전 크기에 맞춘다."""
     files = []
     for i in range(variants):
         rng = rng_for(name, i)
@@ -43,7 +49,16 @@ def add(name, fn, variants=1, vol=0.0, bus="SFX", peak=-1.0, rt=None):
         fname = f"{name}_{i + 1}.wav" if variants > 1 else f"{name}.wav"
         write_wav(os.path.join(OUT, fname), x, peak_db=peak, rate=RATE)
         files.append(fname)
-    SOUNDS[name] = {"files": files, "vol": _keep_level(name, files, vol), "bus": bus}
+    SOUNDS[name] = {"files": files, "vol": _keep_level(name, files, vol) if level is None else _level_vol(files, level), "bus": bus}
+
+
+def _level_vol(files, level):
+    loud = np.mean([ear_level(*read_wav(os.path.join(OUT, f))) for f in files])
+    return round(float(np.clip(level - loud, -20.0, MAX_VOL)), 1)
+
+
+# 이보다 키우면 음량을 다 올렸을 때 웹(눌러 주는 장치 없음)에서 찢어질 수 있다
+MAX_VOL = 4.0
 
 
 # 예전 소리와 크기가 같게 들리도록 맞춘다 (진짜 녹음을 섞으면 같은 최고 음량이어도 더 크게/작게 들려서
@@ -51,11 +66,13 @@ def add(name, fn, variants=1, vol=0.0, bus="SFX", peak=-1.0, rt=None):
 OLD_LEVEL = {}
 
 
+def read_wav(path):
+    with wave.open(path, "rb") as f:
+        return np.frombuffer(f.readframes(f.getnframes()), "<i2").astype(float) / 32768.0, f.getframerate()
+
+
 def loudness(path):
-    import wave as _w
-    with _w.open(path, "rb") as f:
-        x = np.frombuffer(f.readframes(f.getnframes()), "<i2").astype(float) / 32768.0
-        rate = f.getframerate()
+    x, rate = read_wav(path)
     w = max(1, int(rate * 0.1))
     if len(x) < w:
         return 20 * np.log10(np.sqrt(np.mean(x ** 2)) + 1e-9)
@@ -68,95 +85,6 @@ def _keep_level(name, files, vol):
         return vol
     new = np.mean([loudness(os.path.join(OUT, f)) for f in files])
     return round(float(np.clip(OLD_LEVEL[name] - new, vol - 8.0, vol + 3.0)), 1)
-
-
-# ------------------------------------------------------------------
-# 재료가 되는 소리들
-# ------------------------------------------------------------------
-
-def whoosh(rng, d, f0, f1, f2, q=1.2, peak=0.5, air=0.25):
-    """휙: 잡음을 중심 주파수가 움직이는 필터에 통과시킨다."""
-    n = n_of(d)
-    t = np.linspace(0, 1, n, endpoint=False)
-    rise = np.clip(t / peak, 0, 1)
-    fall = np.clip((t - peak) / (1 - peak), 0, 1)
-    fc = np.where(t < peak, f0 + (f1 - f0) * np.sin(rise * np.pi / 2), f1 + (f2 - f1) * fall)
-    x = svf(noise(d, rng), fc, q)
-    x += hp(noise(d, rng), 3000) * air * 0.25
-    return x * bell(d, peak, 1.6)
-
-
-def body_thump(rng, d=0.3, f_hi=170.0, f_lo=55.0, k=26.0, decay=14.0):
-    b = drop_sine(d, f_hi, f_lo, k) * ad(d, 0.002, decay)
-    b += lp(noise(d, rng), 1500) * expenv(d, 45) * 0.6
-    return b
-
-
-def crack(rng, d=0.06, f=2500.0, k=110.0):
-    return hp(noise(d, rng), f) * expenv(d, k)
-
-
-def rubble(rng, d, count, k=4.0, lo=300, hi=3500):
-    """작은 돌 부스러기가 우르르 떨어지는 소리."""
-    out = np.zeros(n_of(d) + n_of(0.1))
-    for _ in range(count):
-        t0 = rng.exponential(1.0 / k)
-        if t0 >= d:
-            continue
-        gd = rng.uniform(0.008, 0.04)
-        g = bp(noise(gd + 0.02, rng), rng.uniform(lo, lo * 2), rng.uniform(hi * 0.6, hi)) * expenv(gd + 0.02, rng.uniform(60, 160))
-        s = n_of(t0)
-        out[s:s + len(g)] += g * rng.uniform(0.3, 1.0) * np.exp(-t0 * 1.2)
-    return out
-
-
-def metal(rng, d, base, ratios, decays, amps, transient=0.5, scrape=0.0):
-    x = modal(d, [base * r for r in ratios], decays, amps, rng)
-    x = mix(x, crack(rng, 0.03, 2000, 160) * transient)
-    if scrape > 0:
-        sd = min(d, 0.25)
-        x = mix(x, svf(noise(sd, rng), np.linspace(5000, 2500, n_of(sd)), 3.0) * bell(sd, 0.15) * scrape)
-    return x
-
-
-def chime(rng, freqs, gap, d=0.9, decay=5.0, wet=0.35):
-    """작은 종소리 여러 개를 차례로 (아이템, 필살기 준비)."""
-    out = np.zeros(n_of(d + gap * len(freqs)))
-    for i, f in enumerate(freqs):
-        c = modal(d, [f, f * 2.01, f * 3.03], [decay, decay * 1.8, decay * 3], [1, 0.35, 0.15], rng, 0.001)
-        s = n_of(i * gap)
-        out[s:s + len(c)] += c
-    return reverb(out, 1.2, wet, rng)
-
-
-def kn(name, take=0, ratio=1.0, takes=5):
-    """Kenney 소리 (번호가 붙은 것은 take 로 골라 돌려 쓴다)."""
-    if takes:
-        name = f"{name}_{take % takes:03d}"
-    return vs(ken(name), ratio)
-
-
-def norm(x):
-    return x / (np.abs(x).max() + 1e-12)
-
-
-def rec(name, take=1, ratio=1.0, n_takes=None):
-    """실제 녹음 하나 (Oculus Audio Pack). take 가 녹음 수보다 크면 돌려 쓴다. ratio 로 높낮이."""
-    if n_takes:
-        take = (take - 1) % n_takes + 1
-    return vs(oc(name, take), ratio)
-
-
-def align(real, peak_at):
-    """녹음 소리의 가장 큰 곳이 peak_at 초에 오도록 앞을 비운다 (합성 소리와 박자 맞추기)."""
-    return at(real, max(0.0, peak_at - peak_time(real)))
-
-
-def chain_rattle(rng, d, ratio=1.15, take=1):
-    """진짜 사슬이 '차르륵' 하는 부분만 잘라 쓴다."""
-    x = oc("CHAINMvmt_ChainsCreepy_OS", take, raw=True)
-    s0 = loudest(x, d) + rng.uniform(-0.15, 0.15)
-    return hp(norm(vs(seg(x, max(0.0, s0), d * ratio, 0.003, 0.04), ratio)), 900)
 
 
 # 무기마다 휘두를 때 밑에 까는 진짜 '휙' 녹음과 높낮이 (짧은 무기는 높고 짧게, 무거운 무기는 낮고 길게)
@@ -285,7 +213,7 @@ def make_clash(w):
             parts.append(norm(real) * g)
         if w == "kusarigama":
             parts.append(at(chain_rattle(rng, 0.22, 1.25, 2) * 0.3, 0.03))
-        return mix(*parts)
+        return heft(rng, mix(*parts), *CLASH_HEFT[w])
     return fn
 
 
@@ -336,6 +264,22 @@ BLADE_HIT = {"sword": ("knifeSlice", 0.9), "greatsword": ("chop", 0.8), "daggers
              "spear": ("knifeSlice", 0.95), "kusarigama": ("knifeSlice", 1.0), "shuriken": ("knifeSlice2", 1.2)}
 
 
+# 맞는 소리의 무게 (2026-12-24): (낮은 '쿵' 의 양, 몸통 음 Hz, 들리는 크기). 예전엔 맞는 소리가 휘두르는 소리보다도 작아서
+# 손맛이 가벼웠다. 무거운 무기일수록 낮고 크게, 짧은 무기는 짧고 단단하게.
+HEFT = {
+    "sword": (0.7, 72, -11.5), "greatsword": (1.1, 50, -8.8), "daggers": (0.45, 92, -13.5), "spear": (0.65, 76, -12.0),
+    "staff": (0.85, 62, -11.0), "shuriken": (0.35, 98, -15.0), "fists": (0.8, 66, -10.8), "kusarigama": (0.6, 78, -12.3),
+    "bow": (0.6, 80, -12.8), "hammer": (1.2, 44, -8.3), "pistol": (0.65, 74, -12.5), "magic": (0.65, 70, -12.5),
+    "shield": (0.85, 60, -10.5), "scythe": (0.95, 54, -9.8), "fan": (0.4, 88, -13.5),
+}
+# 막히는 소리: 쇠가 맑게만 울리지 않게 몸통을 싣는다 (낮은 '쿵' 의 양, 몸통 음)
+CLASH_HEFT = {"greatsword": (0.8, 58), "hammer": (0.9, 52), "scythe": (0.6, 62), "shield": (0.7, 64), "sword": (0.4, 80),
+              "kusarigama": (0.35, 84), "spear": (0.45, 80), "staff": (0.6, 74), "fists": (0.6, 72), "bow": (0.45, 84), "magic": (0.5, 78),
+              "pistol": (0.35, 90), "daggers": (0.25, 100), "shuriken": (0.2, 105), "fan": (0.2, 100)}
+CLASH_LEVEL = {"greatsword": -11.0, "hammer": -10.5, "scythe": -11.8, "shield": -11.2, "sword": -11.8, "kusarigama": -12.2, "spear": -13.0,
+               "staff": -14.0, "bow": -15.5, "magic": -15.0, "fists": -14.0, "daggers": -13.7, "shuriken": -14.5, "fan": -13.0}
+
+
 def make_hit(w):
     synth = make_hit_synth(w)
 
@@ -352,7 +296,7 @@ def make_hit(w):
                                 0.85 if w == "hammer" else 1.0)) * 0.6)
         if w == "fists" and i == 2:
             x = mix(x, norm(rec("FGHTImpt_Kick_OS", 2, 1.0)) * 0.5)
-        return x
+        return heft(rng, x, *HEFT[w][:2])
     return fn
 
 
@@ -408,21 +352,21 @@ def build():
     for w in WEAPONS:
         add(f"swing_{w}", make_swing(w, False), 3, vol=-4.0)
         add(f"swing_{w}_heavy", make_swing(w, True), 2, vol=-2.0)
-        add(f"clash_{w}", make_clash(w), 3, vol=-3.0)
-        add(f"hit_{w}", make_hit(w), 3, vol=-1.0)
+        add(f"clash_{w}", make_clash(w), 3, level=CLASH_LEVEL.get(w, -13.0))
+        add(f"hit_{w}", make_hit(w), 3, level=HEFT[w][2])
 
     # 크게 맞음 (넘어질 때): 낮게 '쿵'
-    add("hit_big", lambda r, i: reverb(mix(norm(rec("FGHTImpt_PunchHardest_OS", 1, 0.85 + 0.08 * i)),
+    add("hit_big", lambda r, i: reverb(heft(r, mix(norm(rec("FGHTImpt_PunchHardest_OS", 1, 0.85 + 0.08 * i)),
                                            norm(rec("FGHTImpt_PunchHarder_OS", 4 - i, 0.7)) * 0.6,
                                            norm(drive(mix(body_thump(r, 0.7, 120, 32, 14, 6) * 1.3,
                                                           crack(r, 0.08, 1800, 60),
-                                                          lp(noise(0.4, r), 2200) * expenv(0.4, 12) * 0.6), 2.0)) * 0.55), 0.8, 0.14, r),
-        2, vol=0.0)
+                                                          lp(noise(0.4, r), 2200) * expenv(0.4, 12) * 0.6), 2.0)) * 0.55), 0.9, 46), 0.8, 0.12, r),
+        2, level=-8.6)
     # 내가 맞았을 때 (화면 안에서 들리는 둔탁한 소리 + 귀가 살짝 울림)
     # 내 몸에 맞은 소리라 귀 가까이서 먹먹하게 (진짜 '퍽' 을 낮은 쪽만 남김)
     add("hurt", lambda r, i: mix(norm(lp(rec("FGHTImpt_PunchHarder_OS", i + 1, 0.9), 1400)) * 1.1,
                                  lp(body_thump(r, 0.4, 150, 40, 20, 10), 900) * 0.6,
-                                 lp(noise(0.15, r), 600) * expenv(0.15, 30) * 0.5), 3, vol=-2.0)
+                                 lp(noise(0.15, r), 600) * expenv(0.15, 30) * 0.5), 3, level=-11.5)
 
     # 튕겨내기: 맑고 길게 '챙~' + 칼날이 미끄러지는 '쉬잉'
     # 완벽한 회피: 시간이 느려지는 '우우웅' (거꾸로 빨려 드는 소리)
@@ -582,9 +526,6 @@ def build():
         crackle = bp(noise(d, r), 2500, 9000) * (0.3 + 0.7 * (r.uniform(0, 1, n_of(d)) > 0.985)) * 0.5
         return reverb((buzz + crackle) * bell(d, 0.85, 1.0) * np.linspace(0.4, 1.0, n_of(d)), 0.6, 0.2, r)
     add("bolt_warn", bolt_warn, 1, vol=-6.0)
-    add("bolt_strike", lambda r, i: reverb(mix(drive(crack(r, 0.06, 2400, 40) * 2.0, 2.0),
-                                               drive(body_thump(r, 1.2, 80, 24, 7, 2.5) * 1.5, 2.4),
-                                               lp(noise(1.4, r), 1400) * expenv(1.4, 3.5) * 0.9), 1.8, 0.35, r), 1, vol=1.0)
 
     # 이동
     def step(r, i):
@@ -686,10 +627,6 @@ def build():
     # 필살기 준비 완료: 칼을 뽑는 '스릉' + 묵직한 '척'
     add("special_ready", lambda r, i: reverb(mix(norm(ken("drawKnife2")), at(norm(kn("impactPlate_heavy", 1, 0.8)) * 0.5, 0.12)), 0.8, 0.2, r),
         1, vol=-5.0, bus="UI")
-    # 필살기 시전 전 모으기: 바람이 빨려 드는 소리 + 옷자락 + 칼 뽑기
-    add("special_windup", lambda r, i: reverb(mix(svf(noise(0.7, r), np.geomspace(300, 6000, n_of(0.7)), 2.0) * bell(0.7, 0.92, 1.3) * 0.7,
-                                                  norm(rec("CLOTHMvmt_MovementWithGear_OS", 3, 1.0)) * 0.5,
-                                                  at(norm(ken("drawKnife1")) * 0.6, 0.35)), 1.0, 0.3, r), 1, vol=-2.0)
     add("charge_ready", lambda r, i: mix(norm(ken("drawKnife3")), norm(ken("metalClick")) * 0.3), 1, vol=-6.0)
     # 차지 중: 활대·가죽이 팽팽해지는 삐걱 (낮게)
     add("charge_hum", lambda r, i: pad_to(lp(norm(seg(vs(ken("creak2"), 0.8), 0.0, 1.0, 0.05, 0.3)), 2500), n_of(1.0)) * bell(1.0, 0.95, 1), 1, vol=-14.0)
@@ -770,8 +707,6 @@ def build():
     add("orb_cast", orb_cast, 3, vol=-5.0)
     add("orb_hit", lambda r, i: reverb(mix(norm(kn("impactPunch_medium", i + 1)) * 0.8, norm(kn("impactGlass_light", i + 1, 0.9)) * 0.5,
                                            svf(noise(0.3, r), np.geomspace(6000, 900, n_of(0.3)), 2.0) * ad(0.3, 0.003, 12) * 0.5), 0.7, 0.25, r), 2, vol=-3.0)
-    add("sp_bolt", lambda r, i: reverb(mix(norm(seg(oc("MAGSpel_MagicSpell_OS", 2), 0.0, 1.2, 0.003, 0.4)) * 0.7,
-                                           svf(noise(0.6, r), np.geomspace(300, 7000, n_of(0.6)), 3.0) * bell(0.6, 0.7, 1.3) * 0.5), 1.2, 0.35, r), 1, vol=-2.0)
 
     # 쇠·나무 물건 소리: 합성 쇳소리 대신 진짜 녹음
     add("zip_attach", lambda r, i: mix(norm(ken("metalLatch")), at(norm(kn("impactMetal_light", 2)) * 0.6, 0.05)), 1, vol=-5.0)
@@ -783,76 +718,13 @@ def build():
     add("bullet_ricochet", lambda r, i: mix(norm(kn("impactMetal_light", i + 1, 1.3)), norm(rec("WHSH_WhooshSmall_OS", i + 1, 1.6)) * 0.5), 2, vol=-8.0)
 
 
-    # ------------------------------------------------------------------
-    # 무기별 필살기 11종 (2026-12-15): 다른 소리를 빌려 쓰던 것을 저마다 진짜 녹음으로
-    # ------------------------------------------------------------------
-    def seq_(*parts):
-        return mix(*(at(x, t) for t, x in parts))
-
-    # 검 '맹세의 반격': 방패처럼 세운 칼에 '철컹' + 칼 뽑기 + 앞으로 퍼지는 바람
-    add("sp_vow", lambda r, i: reverb(seq_((0.0, norm(kn("impactPlate_heavy", 1, 0.85)) * 0.9), (0.02, norm(ken("drawKnife2")) * 0.7),
-                                           (0.18, norm(rec("SWSH_Swoosh_OS", 1, 0.8)) * 0.8)), 0.9, 0.25, r), 1, vol=-1.0)
-    # 대검 '거인의 칼': 낮게 '스르릉' 커지는 칼 + 큰 휘두르기 + 땅이 울리는 '쾅'
-    add("sp_colossus", lambda r, i: reverb(seq_((0.0, norm(vs(ken("drawKnife3"), 0.6)) * 0.8), (0.05, norm(rec("CLOTHMvmt_MovementWithGear_OS", 4, 0.8)) * 0.5),
-                                                (0.35, norm(rec("SWSH_Swoosh_OS", 6, 0.55)) * 1.0),
-                                                (0.62, norm(rec("FGHTImpt_PunchHardest_OS", 1, 0.55)) * 1.1), (0.62, norm(kn("impactMetal_heavy", 4, 0.6)) * 0.6),
-                                                (0.64, norm(rec("WOODImpt_LargeWoodDrop_OS", 1, 0.55)) * 0.7)), 1.6, 0.3, r), 1, vol=3.0)
-    # 쌍검 '그림자 연무': 뛰어오르는 옷자락 + 다섯 번 '쉭쉭' 베기, 마지막은 세게
-    add("sp_dance", lambda r, i: reverb(seq_((0.0, norm(rec("CLOTHMvmt_ClothingMovement_OS", 2, 1.2)) * 0.6), (0.0, norm(rec("WHSH_WhooshMedium_OS", 2, 0.9)) * 0.6),
-                                             *((0.16 + k * 0.1, mix(norm(rec("WHSH_WhooshSmall_OS", k + 1, 1.15 + 0.04 * k, 3)) * 0.6,
-                                                                    norm(ken("knifeSlice" if k % 2 == 0 else "knifeSlice2")) * (0.5 + 0.1 * k))) for k in range(5))),
-                                        0.8, 0.25, r), 1, vol=-1.0)
-    # 창 '비상 투창': 몸을 젖히는 '끼익' + 묵직하게 던지는 '후웅' + 멀리 꽂히는 '쿵'
-    add("sp_javelin", lambda r, i: reverb(seq_((0.0, norm(seg(vs(ken("creak3"), 1.3), 0.0, 0.3, 0.005, 0.1)) * 0.5),
-                                               (0.15, norm(rec("SWSH_Swoosh_OS", 3, 0.7)) * 1.0), (0.17, norm(rec("WHSH_WhooshMedium_OS", 3, 1.15)) * 0.6),
-                                               (0.7, norm(kn("impactWood_heavy", 2, 0.7)) * 0.8), (0.7, norm(rec("FGHTImpt_PunchHarder_OS", 2, 0.7)) * 0.7)), 1.2, 0.3, r), 1, vol=-0.5)
-    # 봉 '회전 방벽': 봉이 빠르게 돌며 '휭휭휭' (점점 빨라짐)
-    def spinwall(r, i):
-        parts, t, gap = [], 0.0, 0.2
-        for k in range(7):
-            parts.append((t, norm(rec("SWSH_Swoosh_OS", k % 6 + 1, 0.85 + 0.03 * k)) * (0.6 + 0.05 * k)))
-            t += gap
-            gap = max(0.11, gap * 0.85)
-        parts.append((0.0, norm(ken("clothBelt")) * 0.4))
-        return reverb(seq_(*parts), 0.8, 0.2, r)
-    add("sp_spinwall", spinwall, 1, vol=0.0)
-    # 수리검 '칼날 궤도': 여섯 장이 '촥' 펼쳐지며 쇠끼리 '차라락' + 도는 바람
-    def orbit(r, i):
-        parts = [(0.0, norm(ken("drawKnife1")) * 0.6)]
-        for k in range(6):
-            parts.append((0.06 + k * 0.05, norm(kn("impactMetal_light", k, 1.3 + 0.04 * k)) * 0.45))
-        spin = bp(noise(1.0, r), 2500, 8000) * (0.5 + 0.5 * np.abs(np.sin(2 * np.pi * 9 * T(1.0)))) * bell(1.0, 0.3, 1.2) * 0.35
-        parts.append((0.3, spin))
-        return reverb(seq_(*parts), 0.8, 0.25, r)
-    add("sp_orbit", orbit, 1, vol=-1.0)
-    # 맨몸 '백열 연권': 달려드는 바람 + 다섯 번 '퍽퍽퍽퍽' 마지막 한 방은 크게
-    add("sp_meteor", lambda r, i: reverb(seq_((0.0, norm(rec("SWSH_Swoosh_OS", 4, 0.75)) * 0.8), (0.0, norm(rec("FEETHmn_ShoeConcreteRun_OS", 2)) * 0.5),
-                                              *((0.3 + k * 0.12, norm(kn("impactPunch_medium" if k < 4 else "impactPunch_heavy", k, 1.0 - 0.04 * k)) * (0.6 + 0.08 * k)) for k in range(5)),
-                                              (0.78, norm(rec("FGHTImpt_PunchHardest_OS", 1, 0.9)) * 0.9)), 0.9, 0.2, r), 1, vol=2.0)
-    # 사슬낫 '사슬 소용돌이': 사슬이 길게 '차르르르' 돌고 바람이 빨려 든다
-    add("sp_vortex", lambda r, i: reverb(mix(chain_rattle(r, 1.2, 1.0, 1) * 0.8, at(chain_rattle(r, 0.8, 1.2, 2) * 0.5, 0.3),
-                                             svf(noise(1.4, r), 800 + 2500 * np.abs(np.sin(np.linspace(0, 6 * np.pi, n_of(1.4)))), 1.5) * bell(1.4, 0.4, 1.2) * 0.5,
-                                             norm(rec("SWSH_Swoosh_OS", 2, 0.7))[::-1] * 0.5), 1.0, 0.3, r), 1, vol=-0.5)
-    # 활 '별빛 저격': 시위를 길게 '끼이익' 당겼다가 '퉁' + 날카롭게 가르는 '쉬익'
-    add("sp_snipe", lambda r, i: reverb(seq_((0.0, norm(seg(vs(ken("creak1"), 0.9), 0.0, 0.7, 0.05, 0.1)) * 0.6), (0.0, norm(ken("handleSmallLeather")) * 0.4),
-                                             (0.7, lp(modal(0.25, [120, 240], [22, 35], [1, 0.3], r), 900) * 0.8),
-                                             (0.7, norm(rec("WHSH_WhooshMedium_OS", 1, 1.35)) * 0.9), (0.72, norm(rec("WHSH_WhooshSmall_OS", 3, 1.6)) * 0.6)),
-                                        0.9, 0.25, r), 1, vol=-1.0)
-    # 망치 '천둥 낙하': 높이 뛰는 '후웅' + 떨어지는 바람 + 땅을 찍는 '콰앙' + 돌가루
-    add("sp_leap", lambda r, i: reverb(seq_((0.0, norm(rec("CLOTHMvmt_MovementWithGear_OS", 1, 0.85)) * 0.6), (0.0, norm(rec("SWSH_Swoosh_OS", 5, 0.65)) * 0.8),
-                                            (0.35, svf(noise(0.45, r), np.linspace(600, 3500, n_of(0.45)), 1.0) * bell(0.45, 0.9, 1.2) * 0.6),
-                                            (0.8, norm(rec("FGHTImpt_PunchHardest_OS", 1, 0.5)) * 1.2), (0.8, norm(kn("impactMining", 1, 0.6)) * 0.8),
-                                            (0.82, rubble(r, 0.9, 90, 4, 250, 3000) * 0.8)), 1.5, 0.3, r), 1, vol=2.0)
-    # 권총 '총잡이의 춤': 세 번 구르는 옷자락·발 디딤 (총소리는 쏠 때 따로 난다)
-    add("sp_gundance", lambda r, i: reverb(seq_(*((k * 0.3, mix(norm(rec("CLOTHMvmt_MovementWithGear_OS", k + 1, 1.15)) * 0.7,
-                                                                at(norm(rec("FEETHmn_ShoeConcreteLand_OS", k % 2 + 1, 1.1)) * 0.6, 0.2))) for k in range(3)),
-                                                (0.0, norm(ken("metalClick")) * 0.4)), 0.7, 0.2, r), 1, vol=-2.0)
+    # 무기별 필살기 15종은 ult_sounds.py 에 있다 (이펙트가 터지는 순간마다 소리가 따로 난다)
 
     # ------------------------------------------------------------------
     # 경기 연출 (2026-12-15): VS 소개, 3·2·1, 라운드 결과, 승리 포즈, 위급 심장 박동, 웹스윙 바람
     # ------------------------------------------------------------------
     # "나 VS 상대" 판이 양쪽에서 날아와 '쾅' 부딪힌다
-    add("versus", lambda r, i: reverb(seq_((0.0, norm(rec("WHSH_WhooshMedium_OS", 2, 0.75)) * 0.7), (0.05, norm(rec("WHSH_WhooshMedium_OS", 3, 0.8)) * 0.6),
+    add("versus", lambda r, i: reverb(seq((0.0, norm(rec("WHSH_WhooshMedium_OS", 2, 0.75)) * 0.7), (0.05, norm(rec("WHSH_WhooshMedium_OS", 3, 0.8)) * 0.6),
                                            (0.22, norm(kn("impactPlate_heavy", 2, 0.7)) * 1.0), (0.22, norm(rec("WEAPSwrd_SwordClash_OS", 1, 0.8)) * 0.7),
                                            (0.23, lp(drop_sine(0.6, 140, 45, 18), 400) * expenv(0.6, 6) * 0.8)), 1.4, 0.3, r), 1, vol=-2.0, bus="UI")
     # 3·2·1: 큰 나무북, 숫자가 줄수록 조금 높고 세게
@@ -861,12 +733,12 @@ def build():
                                                              lp(drop_sine(0.35, 160 * ratio / 0.55, 60, 25), 450) * expenv(0.35, 10) * 0.7), 0.8, 0.2, r))(ratio, take),
             1, vol=-5.0 + (take - 1) * 1.0, bus="UI")
     # 라운드 결과: 이기면 칼을 털어 '챙', 지면 낮게 '쿵' 하고 옷자락
-    add("round_win", lambda r, i: reverb(seq_((0.0, norm(rec("WHSH_WhooshSmall_OS", 1, 1.0)) * 0.6), (0.08, norm(rec("WEAPSwrd_SwordClash_OS", 1, 1.05)) * 0.9),
+    add("round_win", lambda r, i: reverb(seq((0.0, norm(rec("WHSH_WhooshSmall_OS", 1, 1.0)) * 0.6), (0.08, norm(rec("WEAPSwrd_SwordClash_OS", 1, 1.05)) * 0.9),
                                               (0.08, norm(kn("impactWood_heavy", 4, 0.6)) * 0.7)), 1.2, 0.3, r), 1, vol=-3.0, bus="UI")
-    add("round_lose", lambda r, i: reverb(seq_((0.0, norm(kn("impactSoft_heavy", 1, 0.6)) * 0.9), (0.0, lp(drop_sine(0.6, 110, 40, 12), 300) * expenv(0.6, 5) * 0.7),
+    add("round_lose", lambda r, i: reverb(seq((0.0, norm(kn("impactSoft_heavy", 1, 0.6)) * 0.9), (0.0, lp(drop_sine(0.6, 110, 40, 12), 300) * expenv(0.6, 5) * 0.7),
                                                (0.1, norm(rec("CLOTHMvmt_ClothingMovement_OS", 3, 0.85)) * 0.5)), 1.4, 0.3, r), 1, vol=-4.0, bus="UI")
     # 승리 포즈: 무기를 두 번 휘둘러 멈추는 '휙-휙-척'
-    add("pose", lambda r, i: reverb(seq_((0.0, norm(rec("CLOTHMvmt_MovementWithGear_OS", 3, 1.0)) * 0.6), (0.1, norm(rec("SWSH_Swoosh_OS", 1, 0.95)) * 0.7),
+    add("pose", lambda r, i: reverb(seq((0.0, norm(rec("CLOTHMvmt_MovementWithGear_OS", 3, 1.0)) * 0.6), (0.1, norm(rec("SWSH_Swoosh_OS", 1, 0.95)) * 0.7),
                                          (0.38, norm(rec("SWSH_Swoosh_OS", 4, 1.05)) * 0.6), (0.62, norm(kn("impactPlate_medium", 1, 0.9)) * 0.6),
                                          (0.62, norm(ken("beltHandle1")) * 0.4)), 0.9, 0.25, r), 1, vol=-5.0)
     # 위급할 때 심장 박동: '쿵-쿵' (먹먹하게, 화면 깜빡임과 박자가 같다)
@@ -878,10 +750,7 @@ def build():
 
 def made(fname, ratio=1.0):
     """이미 만들어 둔 소리(audio/sfx)를 불러온다. ratio 가 1 보다 작으면 낮고 길게."""
-    import wave as _w
-    with _w.open(os.path.join(OUT, fname + ".wav"), "rb") as f:
-        x = np.frombuffer(f.readframes(f.getnframes()), "<i2").astype(float) / 32768.0
-        rate = f.getframerate()
+    x, rate = read_wav(os.path.join(OUT, fname + ".wav"))
     n = int(len(x) * SR / rate / ratio)
     return norm(np.interp(np.linspace(0, len(x) - 1, n), np.arange(len(x)), x))
 
@@ -891,43 +760,46 @@ def layered(*parts):
     return lambda r, i: mix(*[at(made(p[0] % (i + 1) if "%d" in p[0] else p[0], p[1]) * p[2], p[3] if len(p) > 3 else 0.0) for p in parts])
 
 
+def weighty(weight, *parts):
+    """겹친 소리에 무게를 싣는다 (밑재료가 이미 무거워서 절반만)."""
+    base = layered(*parts)
+    return lambda r, i: heft(r, base(r, i), weight[0] * 0.5, weight[1])
+
+
 def build_new_weapons():
     """방패와 한손검 · 대낫 · 쌍부채 (2026-12): 위에서 만든 우리 소리를 겹쳐 저마다의 결을 낸다."""
     # 방패와 한손검: 짧은 칼바람 / 쇠와 나무가 함께 울리는 두툼한 '텅'
     add("swing_shield", layered(("swing_sword_%d", 1.12, 0.9)), 3, vol=-4.0)
     add("swing_shield_heavy", layered(("swing_hammer_heavy_%d", 1.1, 0.8), ("swing_sword_heavy_%d", 0.95, 0.5, 0.04)), 2, vol=-2.0)
-    add("clash_shield", layered(("clash_hammer_%d", 1.15, 0.8), ("clash_sword_%d", 0.72, 0.6)), 3, vol=-3.0)
-    add("hit_shield", layered(("hit_sword_%d", 0.95, 0.9), ("hit_hammer_%d", 1.3, 0.35)), 3, vol=-1.0)
+    add("clash_shield", weighty(CLASH_HEFT["shield"], ("clash_hammer_%d", 1.15, 0.8), ("clash_sword_%d", 0.72, 0.6)), 3, level=CLASH_LEVEL["shield"])
+    add("hit_shield", weighty(HEFT["shield"][:2], ("hit_sword_%d", 0.95, 0.9), ("hit_hammer_%d", 1.3, 0.35)), 3, level=HEFT["shield"][2])
     # 대낫: 길고 낮게 휘감는 바람 / 얇은 날이 길게 운다
     add("swing_scythe", layered(("swing_greatsword_%d", 1.08, 0.8), ("swing_kusarigama_%d", 0.72, 0.6, 0.05)), 3, vol=-4.0)
     add("swing_scythe_heavy", layered(("swing_greatsword_heavy_%d", 0.95, 0.8), ("swing_kusarigama_heavy_%d", 0.65, 0.7, 0.06)), 2, vol=-2.0)
-    add("clash_scythe", layered(("clash_kusarigama_%d", 0.78, 0.8), ("clash_greatsword_%d", 1.12, 0.6)), 3, vol=-3.0)
-    add("hit_scythe", layered(("hit_greatsword_%d", 1.08, 0.8), ("hit_kusarigama_%d", 0.85, 0.6, 0.02)), 3, vol=-1.0)
+    add("clash_scythe", weighty(CLASH_HEFT["scythe"], ("clash_kusarigama_%d", 0.78, 0.8), ("clash_greatsword_%d", 1.12, 0.6)), 3, level=CLASH_LEVEL["scythe"])
+    add("hit_scythe", weighty(HEFT["scythe"][:2], ("hit_greatsword_%d", 1.08, 0.8), ("hit_kusarigama_%d", 0.85, 0.6, 0.02)), 3, level=HEFT["scythe"][2])
     # 쌍부채: 짧고 가벼운 바람 / 여러 장의 쇠살이 촤르륵
     add("swing_fan", layered(("swing_daggers_%d", 0.88, 0.7), ("swing_fists_%d", 1.25, 0.7, 0.03)), 3, vol=-4.0)
     add("swing_fan_heavy", layered(("swing_staff_heavy_%d", 0.8, 0.9), ("swing_fists_heavy_%d", 0.7, 0.7, 0.05)), 2, vol=-1.0)
-    add("clash_fan", layered(("clash_daggers_%d", 1.15, 0.8), ("clash_shuriken_%d", 1.2, 0.5, 0.03), ("clash_shuriken_%d", 1.35, 0.35, 0.06)), 3, vol=-3.0)
-    add("hit_fan", layered(("hit_daggers_%d", 1.05, 0.9), ("hit_shuriken_%d", 1.1, 0.4, 0.02)), 3, vol=-1.0)
-    # 필살기: 성벽 돌격 / 영혼 수확 / 폭풍의 눈
-    add("sp_bulwark", layered(("reflect", 0.7, 0.7), ("sp_quake", 0.9, 0.7), ("sp_rush", 0.85, 0.8, 0.1)), 1, vol=0.0)
-    add("sp_reap", layered(("sp_shadow", 0.6, 0.8), ("swing_greatsword_heavy_1", 0.7, 0.9), ("sp_yank", 0.8, 0.5, 0.2)), 1, vol=0.0)
-    add("sp_tempest", layered(("sp_whirl", 0.8, 0.9), ("swing_wind", 0.9, 0.7), ("swing_staff_heavy_1", 0.6, 0.6)), 1, vol=0.0)
+    add("clash_fan", weighty(CLASH_HEFT["fan"], ("clash_daggers_%d", 1.15, 0.8), ("clash_shuriken_%d", 1.2, 0.5, 0.03), ("clash_shuriken_%d", 1.35, 0.35, 0.06)), 3, level=CLASH_LEVEL["fan"])
+    add("hit_fan", weighty(HEFT["fan"][:2], ("hit_daggers_%d", 1.05, 0.9), ("hit_shuriken_%d", 1.1, 0.4, 0.02)), 3, level=HEFT["fan"][2])
 
 
 SOUNDS_LOOP = []
 
 
-def add_loop(name, fn, vol=0.0, bus="SFX"):
+def add_loop(name, fn, vol=0.0, bus="SFX", level=None):
     """반복용 소리: 꼬리를 자르거나 페이드하지 않는다 (처음과 끝이 이어지게 만든다)."""
     rng = rng_for(name, 0)
     x = fn(rng, 0)
     write_wav(os.path.join(OUT, name + ".wav"), x, peak_db=-1.0, rate=RATE)
+    vol = vol if level is None else _level_vol([name + ".wav"], level)
     SOUNDS[name] = {"files": [name + ".wav"], "vol": vol, "bus": bus, "loop": True}
 
 
 # 다른 소리를 그대로 다시 쓰는 이름: 이름 -> (원래 소리, 원래 소리보다 더할 음량 dB)
 # (무기별 필살기 2026-12 개편 때 결이 맞는 소리를 다시 쓰기로 한 것)
-ALIASES = {}  # 2026-12-15: 무기별 필살기 11종은 이제 저마다 소리가 있다 (아래 build 의 '무기별 필살기')
+ALIASES = {}  # 지금은 없다: 무기별 필살기는 저마다 소리가 있다 (ult_sounds.py)
 
 
 def write_bank():
@@ -991,6 +863,8 @@ if __name__ == "__main__":
             os.remove(os.path.join(OUT, f))
     build()
     build_new_weapons()
+    skill_sounds.register(SOUNDS, OUT)
+    ult_sounds.register(add, add_loop)
     write_bank()
     total = sum(os.path.getsize(os.path.join(OUT, f)) for f in os.listdir(OUT) if f.endswith(".wav"))
     print(f"{sum(len(s['files']) for s in SOUNDS.values())} files, {len(SOUNDS)} sounds, {total / 1e6:.2f} MB")

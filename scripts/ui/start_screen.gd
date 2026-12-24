@@ -28,6 +28,8 @@ var button_holder: VBoxContainer
 var settings_button: Button
 var nick_button: Button
 var slot_row: HBoxContainer
+var group_title: Label      # 열린 묶음 이름 (맨 위에서는 숨김)
+var _esc: Label
 
 var _vp: SubViewport
 var _world: Node3D
@@ -98,9 +100,23 @@ func _ready() -> void:
 	var gap := Control.new()
 	gap.custom_minimum_size = Vector2(0, 22)
 	left.add_child(gap)
+	# 버튼 수가 달라도 로고가 오르내리지 않게 버튼 자리 높이는 늘 같게 (처음 하는 사람의 다섯 줄만큼)
+	var menu := VBoxContainer.new()
+	menu.custom_minimum_size = Vector2(0, 414)
+	menu.add_theme_constant_override("separation", 8)
+	left.add_child(menu)
+	group_title = _label("", 30, Color.WHITE)
+	group_title.add_theme_font_override("font", UiStyle.display())
+	group_title.add_theme_color_override("font_outline_color", UiStyle.INK_LINE)
+	group_title.add_theme_constant_override("outline_size", 9)
+	group_title.visible = false
+	var indent := StyleBoxEmpty.new()
+	indent.content_margin_left = 46
+	group_title.add_theme_stylebox_override("normal", indent)
+	menu.add_child(group_title)
 	button_holder = VBoxContainer.new()
 	button_holder.add_theme_constant_override("separation", 12)
-	left.add_child(button_holder)
+	menu.add_child(button_holder)
 
 	# 오른쪽 위: 설정 (Esc 로도 열린다)
 	settings_button = Button.new()
@@ -160,6 +176,7 @@ func _ready() -> void:
 	esc.offset_bottom = 112
 	esc.modulate.a = 0.7
 	add_child(esc)
+	_esc = esc
 
 	# 오른쪽 아래: 내 캐릭터 이름, 요약, 저장 칸 3개
 	var right := VBoxContainer.new()
@@ -200,6 +217,13 @@ func _ready() -> void:
 	card.offset_right = 1100
 	card.offset_top = 32
 	add_child(card)
+
+
+## 열린 묶음 이름 ("" = 맨 위). 묶음 안에서 Esc 는 '뒤로'라서 설정 아래 Esc 표시는 숨긴다
+func set_group(title: String) -> void:
+	group_title.text = title
+	group_title.visible = title != ""
+	_esc.visible = title == ""
 
 
 ## 오른쪽 위 닉네임 버튼 글자
@@ -251,6 +275,35 @@ func stagger(box: Node) -> void:
 		if m:
 			m.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 			m.add_theme_constant_override("margin_left", int(round(46.0 * sin(PI * (i + 0.5) / n))))
+
+
+## 처음 화면 큰 버튼: 이름 아래에 작은 설명 한 줄 (설명이 없으면 낮은 버튼)
+static func make_button(text: String, desc: String, primary: bool) -> Button:
+	var b := Button.new()
+	b.text = text
+	b.custom_minimum_size = Vector2(400, 54 if desc == "" else 78)
+	b.add_theme_font_size_override("font_size", 21 if desc == "" else 25)
+	b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	style_button(b, "primary" if primary else "plain")
+	if desc == "":
+		return b
+	for s in ["normal", "hover", "pressed", "hover_pressed"]:
+		b.get_theme_stylebox(s).content_margin_bottom = 30   # 이름을 위로 올려 설명 자리를 비운다
+	var l := Label.new()
+	l.text = desc
+	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	l.add_theme_font_size_override("font_size", 16)
+	l.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
+	l.offset_left = 28
+	l.offset_top = -34
+	l.offset_bottom = -10
+	b.add_child(l)
+	var paint := func(hovered: bool):   # 금색으로 밝아질 땐 글자도 남색으로
+		l.add_theme_color_override("font_color", C_NAVY if hovered and not primary else Color(1, 1, 1, 0.85))
+	paint.call(false)
+	b.mouse_entered.connect(paint.bind(true))
+	b.mouse_exited.connect(paint.bind(false))
+	return b
 
 
 ## 처음 화면 버튼 모양: 비스듬한 판. kind: primary(산호색) / plain(남색) / ghost(빈 칸)

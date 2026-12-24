@@ -34,21 +34,8 @@ static func hook_bonus(data: Dictionary, body: Node3D, dir: Vector3, info: Dicti
 
 
 ## 빛으로 된 낫날이 앞으로 뻗었다가 끌려 돌아온다
-static func hook_fx(world: Node, from: Vector3, dir: Vector3, reach: float, time: float) -> void:
-	var n := Node3D.new()
-	world.add_child(n)
-	n.global_transform = Transform3D(_look(dir), from)
-	var m := UltKit.glow_mat(UltKit.C_REAP, 2.6, 0.85)
-	var blade := UltKit._mi(UltKit.crescent_mesh(0.95, 130.0, 0.3), m)
-	blade.position.z = -0.8
-	blade.rotation.y = deg_to_rad(65.0)
-	n.add_child(blade)
-	var tw := blade.create_tween()
-	tw.tween_property(blade, "position:z", -reach + 0.9, time * 0.5).set_trans(Tween.TRANS_EXPO).set_ease(Tween.EASE_OUT)
-	tw.parallel().tween_property(blade, "rotation:y", deg_to_rad(-20.0), time * 0.5)
-	tw.tween_property(blade, "position:z", -1.0, time * 0.8).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
-	tw.parallel().tween_property(m, "albedo_color:a", 0.0, time * 0.8).set_ease(Tween.EASE_IN)
-	tw.tween_callback(n.queue_free)
+static func hook_fx(world: Node, from: Vector3, dir: Vector3, reach: float, time: float, paint := "") -> void:
+	HitFx.hook(world, from, dir, reach, time, WeaponMastery.COLORS[paint].tail if paint != "" else UltKit.C_REAP)
 
 
 # ---------------- 돌풍 ----------------
@@ -65,24 +52,9 @@ static func deflect(owner: Node3D, from: Vector3, dir: Vector3, reach: float, mi
 	return n
 
 
-## 바람결 초승달 넷이 앞으로 퍼져 나간다
-static func gust_fx(world: Node, from: Vector3, dir: Vector3, reach: float, up := false) -> void:
-	var n := Node3D.new()
-	world.add_child(n)
-	n.global_transform = Transform3D(_look(dir), from)
-	for i in 4:
-		var m := UltKit.glow_mat(UltKit.C_TEMPEST.lerp(Color.WHITE, 0.25 * i), 1.6, 0.55)
-		var c := UltKit._mi(UltKit.crescent_mesh(0.7, 120.0, 0.16), m)
-		c.rotation.z = deg_to_rad(-60.0 + 45.0 * i)
-		c.position.z = -0.4
-		n.add_child(c)
-		var t := 0.34 + 0.05 * i
-		var tw := c.create_tween().set_parallel(true)
-		tw.tween_property(c, "position", Vector3(0, reach * 0.35 if up else 0.0, -reach * (0.55 if up else 0.9)), t).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
-		tw.tween_property(c, "scale", Vector3.ONE * (2.4 + 0.3 * i), t).set_ease(Tween.EASE_OUT)
-		tw.tween_property(c, "rotation:z", c.rotation.z + 1.6, t)
-		tw.tween_property(m, "albedo_color:a", 0.0, t).set_ease(Tween.EASE_IN)
-	n.get_tree().create_timer(0.6, false).timeout.connect(n.queue_free)
+## 바람결 초승달들이 앞으로 퍼져 나간다
+static func gust_fx(world: Node, from: Vector3, dir: Vector3, reach: float, up := false, paint := "") -> void:
+	HitFx.gust(world, from, dir, reach, up, WeaponMastery.COLORS[paint].tail if paint != "" else UltKit.C_TEMPEST)
 
 
 static func _look(dir: Vector3) -> Basis:
@@ -125,7 +97,9 @@ class Tempest extends Node3D:
 
 	func _ready() -> void:
 		top_level = true
+		UltFx.use(owner_body)
 		_look = UltFx.storm(self, radius)
+		Audio.loop_on(self, "ult_storm_loop", 0.0, 0.3)
 
 	func _exit_tree() -> void:
 		if is_instance_valid(_wind):
@@ -141,6 +115,7 @@ class Tempest extends Node3D:
 		var grow := clampf(age * 5.0, 0.2, 1.0)
 		scale = Vector3.ONE * grow
 		if _wind == null:
+			UltFx.use(owner_body)
 			_wind = UltFx.storm_wind(get_parent(), global_position, radius)
 		_wind.follow(global_position)
 		_wind.strength(grow)
@@ -195,8 +170,8 @@ class Tempest extends Node3D:
 
 	func _burst() -> void:
 		var at := global_position
+		UltFx.use(owner_body)
 		UltFx.storm_end(get_parent(), at, radius)
-		Audio.play("sp_whirl", at, 0.0, 1.15)
 		if live:
 			for f in UltKit.foes(owner_body, 60.0):
 				if _inside(f, radius * 1.25):
