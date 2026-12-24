@@ -273,6 +273,7 @@ func _process(_delta: float) -> bool:
 			_check("처음 화면에서 알트탭해도 그대로", hud._menu_kind == "start" and not hud._overlay.visible and paused)
 			_alt_tab(false)
 			_check_home_groups(hud)
+			_check_map_backdrop(hud)
 			hud.open_build_editor(_game.player.build)
 		44:
 			_check_editor_size(hud)
@@ -326,6 +327,28 @@ func _check_home_groups(hud) -> void:
 	hud.open_home_group("me")
 	_game._on_menu_choice("home")
 	_check("'처음 화면으로'는 맨 위", hud.home_group == "")
+
+
+## 상대 고르기: 맵을 고를 때마다 뒤 배경이 그 맵으로, 맵과 상관없는 메뉴에서는 꺼진다
+func _check_map_backdrop(hud) -> void:
+	var before := Game.get_map_choice()
+	var bg: MapBackdrop = hud._map_backdrop
+	hud.show_menu("opponent")
+	for m in Arena.MAP_ORDER:
+		_check("맵 배경 사진 있음: " + m, ResourceLoader.exists(MapBackdrop.path(m)))
+		_game._on_menu_choice("map_" + m)
+		_check("맵을 고르면 배경도: " + m, bg.visible and bg.shown == m and bg._tex != null)
+	hud.show_menu("presets")
+	_check("정해진 상대 목록에서도 그대로", bg.visible and bg.shown == Arena.MAP_ORDER[-1])
+	hud.show_menu("opponent")
+	_game._on_menu_choice("map_random")
+	var first := bg.shown
+	bg._t = MapBackdrop.RANDOM_STAY
+	bg._process(0.01)
+	_check("랜덤은 맵을 돌아가며", bg.visible and first in Arena.MAP_ORDER and bg.shown in Arena.MAP_ORDER and bg.shown != first)
+	_game._on_menu_choice("map_" + before)
+	hud.show_menu("start")
+	_check("다른 메뉴에서는 배경 꺼짐", not bg.visible)
 
 
 func _press_home(hud, text: String) -> void:
