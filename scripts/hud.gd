@@ -67,6 +67,7 @@ var _vignette: TextureRect
 var _counter_vignette: TextureRect
 var _counter := 0.0
 var _overlay: Control
+var _map_backdrop: MapBackdrop   # 맵을 고르는 메뉴 뒤의 맵 사진
 var _menu_title: Label
 var _menu_sub: Label
 var _menu_buttons: VBoxContainer
@@ -693,6 +694,8 @@ func _make_overlay() -> Control:
 	# 뒤 경기장이 비치는 짙은 남색 막 + 비스듬한 색 띠 (scripts/ui/ui_style.gd 의 색)
 	var panel := Backdrop.new()
 	panel.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_map_backdrop = MapBackdrop.new()
+	panel.add_child(_map_backdrop)
 	var center := CenterContainer.new()
 	center.set_anchors_preset(Control.PRESET_FULL_RECT)
 	panel.add_child(center)
@@ -742,10 +745,27 @@ func _make_overlay() -> Control:
 
 ## 메뉴 뒤 막: 짙은 남색 + 왼쪽 아래와 오른쪽 위의 비스듬한 색 띠
 class Backdrop extends Control:
+	const VEIL := 0.78
+	const PHOTO_VEIL := [0.28, 0.62]   # 맵 사진이 깔렸을 때: 양옆은 맵이 잘 보이게, 글자가 있는 가운데는 짙게
+	var photo := false:
+		set(v):
+			if v != photo:
+				photo = v
+				queue_redraw()
+
 	func _draw() -> void:
 		var w := size.x
 		var h := size.y
-		draw_rect(Rect2(Vector2.ZERO, size), Color(UiStyle.NAVY_DEEP, 0.78))
+		if photo:
+			var side := Color(UiStyle.NAVY_DEEP, PHOTO_VEIL[0])
+			var mid := Color(UiStyle.NAVY_DEEP, PHOTO_VEIL[1])
+			var xs := [0.0, w * 0.2, w * 0.8, w]
+			var cs := [side, mid, mid, side]
+			for i in 3:
+				draw_polygon(PackedVector2Array([Vector2(xs[i], 0), Vector2(xs[i + 1], 0), Vector2(xs[i + 1], h), Vector2(xs[i], h)]),
+						PackedColorArray([cs[i], cs[i + 1], cs[i + 1], cs[i]]))
+		else:
+			draw_rect(Rect2(Vector2.ZERO, size), Color(UiStyle.NAVY_DEEP, VEIL))
 		var k := h * 0.35
 		draw_colored_polygon(PackedVector2Array([Vector2(-40, h), Vector2(w * 0.10, h), Vector2(w * 0.10 + k * 0.6, h * 0.4), Vector2(-40 + k * 0.6, h * 0.4)]), Color(UiStyle.TEAL, 0.10))
 		draw_colored_polygon(PackedVector2Array([Vector2(w * 0.12, h), Vector2(w * 0.135, h), Vector2(w * 0.135 + k * 0.6, h * 0.4), Vector2(w * 0.12 + k * 0.6, h * 0.4)]), Color(UiStyle.GOLD, 0.22))
@@ -1066,6 +1086,8 @@ func show_menu(kind: String) -> void:
 	_menu_title.add_theme_color_override("font_color", tc)
 	_menu_title.add_theme_color_override("font_outline_color", UiStyle.INK_LINE)
 	_overlay.visible = kind != "start"
+	_map_backdrop.show_choice(_backdrop_map())
+	(_overlay as Backdrop).photo = _map_backdrop.visible
 	_home_button.visible = kind != "start"
 	_fight.visible = false
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
@@ -1479,6 +1501,21 @@ func _score_text() -> String:
 	return "\n경기 결과  %d : %d" % [Game.match_wins[0], Game.match_wins[1]]
 
 
+## 메뉴 뒤에 보여 줄 맵 사진 (맵을 고르는 화면과 거기서 이어지는 화면만. "" = 뒤 경기장 그대로)
+func _backdrop_map() -> String:
+	if not _menu_kind in ["opponent", "presets", "online", "online_wait", "rules", "team_lobby"]:
+		return ""
+	var team = Net.link().team
+	if team == null:
+		return Game.get_map_choice()
+	if team.coop():
+		return ""   # 보스전은 맵을 고르지 않는다
+	if team.is_host():
+		return Game.get_map_choice()
+	var m := str(Net.link().settings.get("map", "a"))   # 손님: 방장이 고른 맵
+	return m if Arena.MAPS.has(m) or m == "random" else "a"
+
+
 ## 상대 고르기 화면: 맵 고르기 (고른 것이 밝게). 맵마다 지형과 테마가 한 벌로 정해져 있다
 func _add_arena_row() -> void:
 	var items := []
@@ -1528,7 +1565,7 @@ func _add_difficulty_row(with_info := true) -> void:
 	info.text = DIFFICULTY_INFO[now]
 	info.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	info.add_theme_font_size_override("font_size", 15)
-	info.add_theme_color_override("font_color", Color(1, 1, 1, 0.7))
+	info.add_theme_color_override("font_color", Color(0.86, 0.9, 1.0))
 	_menu_buttons.add_child(info)
 	var gap := Control.new()
 	gap.custom_minimum_size = Vector2(0, 6)
@@ -1956,6 +1993,7 @@ func _on_editor_finished(saved: bool) -> void:
 func hide_menu() -> void:
 	_anim_kind = ""
 	_overlay.visible = false
+	_map_backdrop.show_choice("")
 	_fight.visible = true
 	_use_start(false)
 	_menu_kind = ""
