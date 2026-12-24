@@ -317,6 +317,8 @@ func _watch_zone(tm: TeamMatch) -> void:
 		f.hp_changed.connect(func(v: int, m: int):
 			if was[0] and v == m and not f.dead:
 				was[0] = false
+				if tm._decided:
+					return   # 라운드가 끝나 승리 동작을 하려고 그 자리에서 일어난 것 (TeamMatch): 다시 나오기가 아니다
 				_ups += 1
 				var home := Conquest.camp(_game.arena, TeamNet.team_of(f.seat))
 				if home.all(func(p): return f.global_position.distance_to(p) > 1.0):

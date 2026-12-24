@@ -901,6 +901,7 @@ func _warmup() -> void:
 			d.warmup(p)
 	DamageNumber.warmup(self, p)
 	GiantFx.warmup(player, p)
+	UltFx.warmup(player, p)
 
 
 func _countdown() -> void:

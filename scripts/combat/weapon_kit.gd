@@ -90,70 +90,7 @@ static func _look(dir: Vector3) -> Basis:
 	return Basis.looking_at(dir, Vector3.UP if absf(dir.y) < 0.98 else Vector3.FORWARD)
 
 
-# ---------------- 성벽 돌격 (방패와 한손검) ----------------
-
-## 몸 앞에 뜨는 커다란 육각 빛 방패 (앞 = -Z)
-static func make_bulwark(parent: Node3D, size := 1.25, fade := 1.0) -> Node3D:
-	var n := Node3D.new()
-	parent.add_child(n)
-	for k: float in [1.0, 0.55]:
-		var cm := CylinderMesh.new()
-		cm.top_radius = size * k
-		cm.bottom_radius = size * k
-		cm.height = 0.02
-		cm.radial_segments = 6
-		cm.rings = 1
-		var m := ShaderMaterial.new()
-		m.shader = SkillFx.GHOST_SHADER
-		m.set_shader_parameter("tint", UltKit.C_BULWARK)
-		m.set_shader_parameter("fade", 0.75 * fade)
-		m.set_shader_parameter("lines", 0.4)
-		m.set_shader_parameter("flow", 1.2)
-		var plate := UltKit._mi(cm, m)
-		plate.rotation_degrees = Vector3(90, 0, 0)
-		plate.position.z = -0.04 if k < 1.0 else 0.0
-		n.add_child(plate)
-		var tm := TorusMesh.new()
-		tm.inner_radius = size * k * 0.94
-		tm.outer_radius = size * k
-		tm.rings = 6
-		tm.ring_segments = 4
-		plate.add_child(UltKit._mi(tm, UltKit.glow_mat(UltKit.C_BULWARK, 2.4, 0.9 * fade)))
-	n.scale = Vector3.ONE * 0.2
-	n.create_tween().tween_property(n, "scale", Vector3(1.0, 1.15, 1.0), 0.16).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-	return n
-
-
-static func bulwark_end_fx(world: Node, at: Vector3, fwd: Vector3, wall: bool) -> void:
-	SkillFx.ring(world, at + Vector3.UP * 1.1, UltKit.C_BULWARK, 3.4 if wall else 2.4, 0.4, fwd)
-	SkillFx.wave(world, at, UltKit.C_BULWARK, 4.5 if wall else 3.2, 0.4)
-	Fx.sparks(world, at + Vector3.UP * 1.1, fwd, 30 if wall else 16, UltKit.C_BULWARK)
-
-
 # ---------------- 영혼 수확 (대낫) ----------------
-
-## 앞쪽을 휩쓰는 아주 큰 빛의 낫 (발목~허리 높이)
-static func reap_fx(world: Node, at: Vector3, fwd: Vector3, radius: float) -> void:
-	for i in 3:
-		var pivot := Node3D.new()
-		world.add_child(pivot)
-		pivot.global_transform = Transform3D(_look(fwd), at + Vector3.UP * (0.45 + 0.35 * i))
-		var m := UltKit.glow_mat(UltKit.C_REAP if i != 1 else Color(0.95, 0.88, 1.0), 2.8, 0.85)
-		var c := UltKit._mi(UltKit.crescent_mesh(radius * (1.0 - 0.12 * i), 75.0, radius * (0.16 - 0.03 * i)), m)
-		pivot.add_child(c)
-		pivot.rotate_object_local(Vector3.UP, deg_to_rad(75.0))
-		var tw := pivot.create_tween()
-		tw.tween_property(pivot, "rotation:y", pivot.rotation.y - deg_to_rad(150.0), 0.26).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT).set_delay(0.03 * i)
-		tw.tween_property(m, "albedo_color:a", 0.0, 0.18)
-		tw.tween_callback(pivot.queue_free)
-
-
-## 거두어 베기: 세로로 떨어지는 초승달과 솟는 빛
-static func reap_cut_fx(world: Node, at: Vector3, fwd: Vector3) -> void:
-	UltKit.cross_slash(world, at + Vector3.UP * 1.1, fwd, UltKit.C_REAP)
-	SkillFx.pillar(world, at, UltKit.C_REAP, 5.0, 1.1, 0.5)
-	SkillFx.ring(world, at + Vector3.UP * 0.1, UltKit.C_REAP, 3.4, 0.4)
-
 
 ## 체력이 많이 깎인 상대일수록 세다
 static func reap_damage(data: Dictionary, body: Node3D) -> float:
@@ -183,37 +120,16 @@ class Tempest extends Node3D:
 	var _holding := false          # 상대를 품고 있으면 느려진다 (스쳐 지나가지 않고 휘감게)
 	var _next := 0.05
 	var _done := false
-	var _funnel: MeshInstance3D
-	var _mat: ShaderMaterial
-	var _bands: Array[MeshInstance3D] = []
+	var _look: Array[ShaderMaterial] = []   # [바깥 깔때기, 안 깔때기, 바닥 소용돌이]
+	var _wind: Vfx.Sprites
 
 	func _ready() -> void:
 		top_level = true
-		var cm := CylinderMesh.new()
-		cm.top_radius = radius
-		cm.bottom_radius = radius * 0.28
-		cm.height = 4.2
-		cm.radial_segments = 28
-		cm.rings = 4
-		cm.cap_top = false
-		cm.cap_bottom = false
-		_mat = ShaderMaterial.new()
-		_mat.shader = SkillFx.GHOST_SHADER
-		_mat.set_shader_parameter("tint", UltKit.C_TEMPEST)
-		_mat.set_shader_parameter("fade", 0.5)
-		_mat.set_shader_parameter("lines", 0.7)
-		_mat.set_shader_parameter("flow", 4.0)
-		_funnel = UltKit._mi(cm, _mat)
-		_funnel.position.y = 2.1
-		add_child(_funnel)
-		for i in 7:
-			var k := float(i) / 6.0
-			var b := UltKit._mi(UltKit.crescent_mesh(lerpf(0.7, radius * 1.02, k), 200.0, lerpf(0.12, 0.34, k)),
-					UltKit.glow_mat(UltKit.C_TEMPEST.lerp(Color.WHITE, 0.6 if i % 2 == 0 else 0.1), 1.8, 0.75))
-			b.position.y = 0.25 + k * 3.8
-			b.rotation = Vector3(deg_to_rad(8.0 * (1.0 if i % 2 == 0 else -1.0)), float(i) * 2.1, 0)
-			add_child(b)
-			_bands.append(b)
+		_look = UltFx.storm(self, radius)
+
+	func _exit_tree() -> void:
+		if is_instance_valid(_wind):
+			_wind.fade_out = 0.2
 
 	func _physics_process(delta: float) -> void:
 		if _done:
@@ -224,9 +140,13 @@ class Tempest extends Node3D:
 		age += delta
 		var grow := clampf(age * 5.0, 0.2, 1.0)
 		scale = Vector3.ONE * grow
-		for i in _bands.size():
-			_bands[i].rotate_y(delta * (15.0 - float(i)))
-		_mat.set_shader_parameter("fade", 0.5 * clampf(age * 4.0, 0.0, 1.0))
+		if _wind == null:
+			_wind = UltFx.storm_wind(get_parent(), global_position, radius)
+		_wind.follow(global_position)
+		_wind.strength(grow)
+		for i in 2:
+			_look[i].set_shader_parameter("fade", (0.9 - 0.15 * i) * clampf(age * 4.0, 0.0, 1.0))
+		_look[2].set_shader_parameter("phase", -age * 8.0)
 		_steer(delta)
 		_holding = false
 		for f in UltKit.foes(owner_body, 60.0):
@@ -275,9 +195,7 @@ class Tempest extends Node3D:
 
 	func _burst() -> void:
 		var at := global_position
-		SkillFx.burst(get_parent(), at + Vector3.UP * 1.3, UltKit.C_TEMPEST, 1.8)
-		SkillFx.wave(get_parent(), at, UltKit.C_TEMPEST, radius * 2.0, 0.45)
-		WeaponKit.gust_fx(get_parent(), at + Vector3.UP * 0.4, Vector3.UP, 4.0)
+		UltFx.storm_end(get_parent(), at, radius)
 		Audio.play("sp_whirl", at, 0.0, 1.15)
 		if live:
 			for f in UltKit.foes(owner_body, 60.0):
