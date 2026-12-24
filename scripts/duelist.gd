@@ -1723,6 +1723,11 @@ func _attack_answer(result: String, info: Dictionary) -> void:
 		"guard_broken", "hit", "wrong_guard":
 			Fx.impact(get_parent(), target.global_position + Vector3(0, 1.3, 0), _dir + Vector3.UP * 0.3,
 					Color(0.75, 0.1, 0.08), 14)
+			# 무기 자국은 남이 맞을 때만: 내 눈앞에 그리면 화면을 가린다
+			if not target is Player:
+				FpFeel.impact(get_parent(), target.global_position + Vector3(0, 1.25, 0) - _dir * 0.35, _dir,
+						Vector3.DOWN if str(info.react) == "stagger" else _dir.cross(Vector3.UP) + Vector3.DOWN * 0.25,
+						weapon, str(info.react) == "stagger" or _attack == "special", build.accent())
 			# 맞는 순간 멈춤: 맞는 쪽도 '쿵' 느끼게 (때릴 때보다 조금 짧게)
 			_hitstop(str(info.react) == "stagger" or _attack == "special")
 
@@ -4356,8 +4361,8 @@ func _throw_projectiles(data: Dictionary, count: int, spread_deg: float, speed: 
 	if uses_ammo and not Weapons.can_pick_up(weapon):
 		info.no_pick = true
 	if shot in ["bullet", "orb"] and rig.blade_tip != null:
-		Fx.sparks(get_parent(), rig.blade_tip.global_position, base_dir, 10,
-				Color(1.0, 0.8, 0.35) if shot == "bullet" else build.accent().lightened(0.3))
+		HitFx.muzzle(get_parent(), rig.blade_tip.global_position, base_dir, shot,
+				Color(1.0, 0.74, 0.28) if shot == "bullet" else build.accent().lightened(0.15))
 	if lv >= 0.999 and data.has("damage_max"):
 		info.guard = "break"
 		info.react = data.get("react_full", info.react)

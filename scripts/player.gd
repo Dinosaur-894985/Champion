@@ -711,9 +711,9 @@ func _throw_shuriken(count: int, spread_deg: float, speed: float, homing: float,
 		_bow_nock_t = 0.22   # 새 화살을 거는 시간
 	if shot == "bullet":
 		# 총구 불꽃 (반동은 _shot_feel)
-		Fx.sparks(get_parent(), _blade_tip.global_position, fwd, 10, Color(1.0, 0.8, 0.35))
+		HitFx.muzzle(get_parent(), _blade_tip.global_position, fwd, "bullet", Color(1.0, 0.74, 0.28))
 	elif shot == "orb":
-		Fx.sparks(get_parent(), _blade_tip.global_position, fwd, 12, build.accent().lightened(0.3))
+		HitFx.muzzle(get_parent(), _blade_tip.global_position, fwd, "orb", build.accent().lightened(0.15))
 	_shot_feel(shot)
 	if shot in ["bullet", "orb"]:
 		from = _blade_tip.global_position.lerp(from, 0.5)
