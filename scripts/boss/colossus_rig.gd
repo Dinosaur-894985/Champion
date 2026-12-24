@@ -18,8 +18,9 @@ const HIP_SIDE := 0.62
 const GHOST := Decoy.LAYER                     # 맞기만 하고 몸을 막지 않는 층
 const SOLID := 1 | 2
 
-const REST := {"hip": Vector3.ZERO, "hr": Vector3(3, 0, 0), "cr": Vector3(7, 0, 0), "hd": Vector3(-8, 0, 0),
-	"l": Vector3(2.45, 2.3, 0.75), "r": Vector3(-2.45, 2.3, 0.75)}
+## 서 있는 자세: 무릎과 허리를 펴고 가슴을 내민 채, 팔은 몸 옆에 늘어뜨리고 고개만 숙여 내려다본다
+const REST := {"hip": Vector3(0, 0.56, 0), "hr": Vector3(-1, 0, 0), "cr": Vector3(-3, 0, 0), "hd": Vector3(12, 0, 0),
+	"l": Vector3(2.5, 2.85, 0.3), "r": Vector3(-2.5, 2.85, 0.3)}
 
 
 ## 몸 조각 하나. 맞으면 보스에게 알린다 (갑옷이라 조금만 다친다)
