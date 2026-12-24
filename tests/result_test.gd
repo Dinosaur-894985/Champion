@@ -158,14 +158,16 @@ func _match_process() -> bool:
 		_v.round_pose = 0
 	if key == 1 and int(_v.get("round_pose", -1)) >= 0:
 		_v.round_pose += 1
+		if _v.round_pose == 10:
+			g.player._ult_cleanup()   # 필살기로 이기면 승리 포즈 도중에 필살기가 끝나며 무기를 다시 켠다
 		if _v.round_pose == 20:
 			var cam := g.get_viewport().get_camera_3d()
 			var chest: Vector3 = g.player.global_position + Vector3.UP * 1.1
 			_check("3판: 라운드 승리에도 내 모습이 화면에", g._pose_rig != null and g._pose_rig.is_visible_in_tree()
 				and cam == g._cine_cam and cam.is_position_in_frustum(chest) and cam.global_position.distance_to(chest) > 1.0,
 				"거리 %.1f" % cam.global_position.distance_to(chest))
-			var left := g.player.camera.get_children().filter(func(c): return c is Node3D and c.visible)
-			_check("3판: 1인칭 무기·방패는 숨김", left.is_empty(), str(left))
+			var left := g.player.camera.get_children().filter(func(c): return c is Node3D and c.is_visible_in_tree())
+			_check("3판: 1인칭 무기·팔은 숨김 (필살기가 끝나도)", left.is_empty(), str(left))
 			_v.round_pose_ok = true
 			_shot("result4_round_pose")
 	if key == 1 and t == 330:

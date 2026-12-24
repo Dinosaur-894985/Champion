@@ -722,10 +722,7 @@ func on_team_up() -> void:
 		_spec_cam.queue_free()
 		_spec_cam = null
 		hud.end_spectating()
-		for c in _fp_hidden:
-			if is_instance_valid(c):
-				c.visible = true
-		_fp_hidden.clear()
+		player.camera.visible = true
 	player.camera.current = true
 	_update_focus(true)
 
@@ -762,15 +759,10 @@ func _spectate_update(delta: float) -> void:
 		_spec_cam.global_basis = Basis(_spec_cam.global_basis.get_rotation_quaternion().slerp(to, k))
 
 
-var _fp_hidden := []            # 숨긴 1인칭 조각들 (점령전에서 다시 나오면 되돌린다)
-
-
-## 1인칭 무기·팔·손은 눈앞에만 붙어 있는 것이라 다른 카메라에 비치지 않게 숨긴다
+## 1인칭 무기·팔·손은 눈앞에만 붙어 있는 것이라 다른 카메라에 비치지 않게 숨긴다.
+## 조각을 하나씩 끄면 필살기가 끝나며 무기를 다시 켜서 팔·무기가 두 벌로 보이므로, 부모인 카메라째 숨긴다
 func _hide_first_person() -> void:
-	for c in player.camera.get_children():
-		if c is Node3D and c.visible:
-			_fp_hidden.append(c)
-			c.visible = false
+	player.camera.visible = false
 
 
 ## 온라인: 둘 다 준비되면 NetMatch 가 부른다
