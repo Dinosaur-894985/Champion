@@ -339,6 +339,7 @@ static func crescent(world: Node, by: Node3D, from: Vector3, dir: Vector3, hit_i
 	c.live = live
 	world.add_child(c)
 	c.global_transform = Transform3D(Basis.looking_at(c.dir, Vector3.UP), from)
+	Audio.play("ult_wave", from)
 	return c
 
 
@@ -357,11 +358,13 @@ class Orbit extends Node3D:
 	var _fly: Array = []      # 날아가는 날: [노드, 속도, 남은 시간, 맞힘]
 	var _cool := {}
 	var _spin := 0.0
+	var _hum: AudioStreamPlayer3D   # 날이 도는 소리 (날리면 멈춘다)
 	var _ring: ShaderMaterial   # 날 여섯이 끄는 빛 꼬리
 
 	func _ready() -> void:
 		top_level = true
 		_ring = UltFx.blade_ring(self, radius, count)
+		_hum = Audio.loop_on(self, "ult_orbit_loop", 0.0, 0.25)
 		var mesh := UltKit.star_mesh(0.4)
 		for i in count:
 			var mi := UltKit._mi(mesh, UltKit.glow_mat(C_BLADE, 1.6, 1.0))
@@ -439,7 +442,9 @@ class Orbit extends Node3D:
 		if fired:
 			return
 		fired = true
-		Audio.play("sp_storm", self)
+		Audio.play("ult_orbit_fire", global_position)
+		if is_instance_valid(_hum):
+			_hum.queue_free()
 		for n in get_children():
 			(n as Node3D).visible = n in _blades   # 고리와 바람은 거두고 날만 날아간다
 		for i in _blades.size():
@@ -510,6 +515,7 @@ class Vortex extends Node3D:
 		add_child(_weight)
 		_fx = UltFx.vortex_floor(self, pull_radius)
 		_disc = get_child(get_child_count() - 1)
+		Audio.loop_on(self, "ult_vortex_loop", 0.0, 0.3)
 
 	func _exit_tree() -> void:
 		if is_instance_valid(_wind):
@@ -546,7 +552,6 @@ class Vortex extends Node3D:
 		_fx[1].set_shader_parameter("phase", spin)
 		if age >= _next and age < life - 0.1:
 			_next += tick_gap
-			Audio.play(Audio.weapon_sound("swing", "kusarigama"), self, -4.0, 0.8)
 			if live:
 				for f in UltKit.in_radius(owner_body, owner_body.global_position, pull_radius, Vector3.ZERO, -1.0, 2.6):
 					var to: Vector3 = (f as Node3D).global_position - owner_body.global_position
@@ -562,7 +567,6 @@ class Vortex extends Node3D:
 			_finish()
 
 	func _finish() -> void:
-		Audio.play("sp_yank", self)
 		var fwd := -owner_body.global_transform.basis.z if is_instance_valid(owner_body) else Vector3.FORWARD
 		UltFx.vortex_end(get_parent(), global_position, Vector3(fwd.x, 0, fwd.z))
 		if live and is_instance_valid(owner_body):
@@ -649,7 +653,6 @@ class Javelin extends Node3D:
 				UltFx.spear_land(get_parent(), to, dir)
 			elif not wall.is_empty():
 				UltFx.spear_land(get_parent(), to, -(wall.normal as Vector3))
-				Audio.play("bullet_ricochet", self, -2.0, 0.7)
 			if is_instance_valid(owner_body) and owner_body.has_method("_ult_javelin_landed"):
 				owner_body.call("_ult_javelin_landed", to, hit_body)
 			var tw := create_tween()

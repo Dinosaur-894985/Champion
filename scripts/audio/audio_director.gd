@@ -14,6 +14,11 @@ const POOL_3D := 24
 const POOL_2D := 16
 ## 같은 소리를 이 시간(초) 안에 또 내면 무시한다 (한 번에 두 번 겹쳐 들리는 것 방지)
 const REPEAT_GUARD := 0.035
+## 한순간에 겹치는 '맞는 소리' (무기 소리 + 크게 맞음 + 필살기 한 방 + 터지는 소리): 뒤에 온 것일수록 이만큼씩 줄인다.
+## 낮은 '쿵' 끼리 그대로 더해지면 웹(눌러 주는 장치 없음)에서 찢어진다
+const STACK_TIME := 0.05
+const STACK_DB := -3.5
+const STACK_MOST := 2
 const MUSIC_DB := -2.0
 ## 효과음 전체를 조금 낮춰서 여러 소리가 겹쳐도 찢어지지 않게 한다
 const SFX_DB := -3.0
@@ -30,6 +35,8 @@ var _i3 := 0
 var _i2 := 0
 var _last_variant := {}
 var _last_time := {}
+var _stack_t := -1.0   # 마지막으로 맞는 소리가 겹치기 시작한 때
+var _stack_n := 0
 var _music: Array[AudioStreamPlayer] = []
 var _music_i := 0
 var _music_name := ""
@@ -133,10 +140,20 @@ func play(sound: String, at: Variant = null, vol_db := 0.0, pitch := 1.0) -> voi
 	else:
 		p = _next_2d()
 	p.stream = stream
-	p.volume_db = float(info.vol) + vol_db + SFX_DB
+	p.volume_db = float(info.vol) + vol_db + SFX_DB + _stack_db(sound, now)
 	p.pitch_scale = pitch * _rng.randf_range(0.96, 1.04)
 	p.bus = info.bus
 	p.play()
+
+
+func _stack_db(sound: String, now: float) -> float:
+	if not (sound.begins_with("hit_") or sound.begins_with("ult_") or sound == "bolt_strike"):
+		return 0.0
+	if now - _stack_t > STACK_TIME:
+		_stack_t = now
+		_stack_n = 0
+	_stack_n += 1
+	return STACK_DB * float(mini(_stack_n - 1, STACK_MOST))
 
 
 ## 발소리 (걷는 속도에 맞춰 부른다)
@@ -164,6 +181,27 @@ func loop_start(key: String, sound: String, follow: Node3D, vol_db := 0.0) -> vo
 	follow.add_child(p)
 	p.play()
 	_loops[key] = p
+
+
+## 이펙트 노드에 붙는 이어지는 소리 (회오리, 도는 칼날 등). node 와 같이 사라진다
+func loop_on(node: Node3D, sound: String, vol_db := 0.0, fade_in := 0.12) -> AudioStreamPlayer3D:
+	var info: Dictionary = SoundBank.SFX.get(sound, {})
+	if info.is_empty() or node == null or not node.is_inside_tree():
+		return null
+	var p := AudioStreamPlayer3D.new()
+	p.stream = info.streams[0]
+	p.bus = info.bus
+	p.unit_size = 7.0
+	p.max_distance = 70.0
+	p.panning_strength = 0.8
+	var base := float(info.vol) + SFX_DB
+	p.set_meta("base", base)
+	p.volume_db = base + vol_db
+	node.add_child(p)
+	p.play()
+	if fade_in > 0.0:
+		p.create_tween().tween_property(p, "volume_db", base + vol_db, fade_in).from(base + vol_db - 24.0)
+	return p
 
 
 ## 계속 나는 소리의 크기를 바꾼다 (기본 음량에서 더할 dB). 없으면 아무 일도 안 한다
@@ -405,7 +443,9 @@ func _apply_volume(bus: String) -> void:
 		return
 	var v: float = volumes[bus]
 	# 귀는 소리 크기를 로그로 느끼므로 막대 값을 제곱해서 dB 로 바꾼다 (가운데쯤이 '절반' 으로 들림)
-	AudioServer.set_bus_volume_db(idx, linear_to_db(maxf(v * v, 0.0001)))
+	# 웹에는 마지막에 눌러 주는 장치(HardLimiter)가 없어서 전체를 조금 낮춰 자리를 남긴다
+	var room := -2.0 if bus == "Master" and OS.has_feature("web") else 0.0
+	AudioServer.set_bus_volume_db(idx, linear_to_db(maxf(v * v, 0.0001)) + room)
 	AudioServer.set_bus_mute(idx, v <= 0.001)
 
 

@@ -47,10 +47,23 @@ def steal(r):
     return reverb(mix(*parts), 1.0, 0.28, r)
 
 
-if __name__ == "__main__":
-    root = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
-    for name, fn in {"swap": swap, "wall_rise": wall_rise, "steal": steal}.items():
+NAMES = {"swap": (swap, -4.0), "wall_rise": (wall_rise, -2.0), "steal": (steal, -5.0)}
+
+
+def build(out):
+    for name, (fn, _vol) in NAMES.items():
         rng = np.random.default_rng(sum(map(ord, name)) * 131)
         x = fade(trim_tail(fade(fn(rng))), 0.0, 0.04)
-        write_wav(os.path.join(root, "audio", "sfx", name + ".wav"), x)
+        write_wav(os.path.join(out, name + ".wav"), x)
         print(name, "%.2fs" % (len(x) / 44100.0))
+
+
+def register(sounds, out):
+    """make_sfx.py 가 전부 다시 만들 때 함께 만든다 (예전엔 빠져서 목록에서 사라졌다)."""
+    build(out)
+    for name, (_fn, vol) in NAMES.items():
+        sounds[name] = {"files": [name + ".wav"], "vol": vol, "bus": "SFX"}
+
+
+if __name__ == "__main__":
+    build(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "audio", "sfx"))
