@@ -53,19 +53,19 @@ const SEALS := [
 ]
 
 # 큰 동작들의 자세 (오른손 기준, 왼손은 뒤집는다)
-const P_SLAM_UP := {"hip": Vector3(0, -0.1, -0.4), "hr": Vector3(-4, 6, 0), "cr": Vector3(-24, 16, 0), "hd": Vector3(14, 0, 0), "r": Vector3(-1.7, 9.0, -0.7), "l": Vector3(2.7, 3.2, 1.9)}
+const P_SLAM_UP := {"hip": Vector3(0, 0.35, -0.4), "hr": Vector3(-4, 6, 0), "cr": Vector3(-24, 16, 0), "hd": Vector3(14, 0, 0), "r": Vector3(-1.7, 9.0, -0.7), "l": Vector3(2.7, 3.2, 1.9)}
 const P_SLAM := {"hip": Vector3(0, -1.75, 0.7), "hr": Vector3(12, 0, 0), "cr": Vector3(56, 6, 0), "hd": Vector3(-44, 0, 0), "l": Vector3(2.7, 1.9, -0.6)}
-const P_BOTH_UP := {"hip": Vector3(0, 0.1, -0.5), "hr": Vector3(-4, 0, 0), "cr": Vector3(-26, 0, 0), "hd": Vector3(8, 0, 0), "r": Vector3(-1.2, 9.2, -0.4), "l": Vector3(1.2, 9.2, -0.4)}
+const P_BOTH_UP := {"hip": Vector3(0, 0.5, -0.5), "hr": Vector3(-4, 0, 0), "cr": Vector3(-26, 0, 0), "hd": Vector3(8, 0, 0), "r": Vector3(-1.2, 9.2, -0.4), "l": Vector3(1.2, 9.2, -0.4)}
 const P_BOTH := {"hip": Vector3(0, -1.4, 0.7), "hr": Vector3(12, 0, 0), "cr": Vector3(46, 0, 0), "hd": Vector3(-34, 0, 0), "r": Vector3(-1.3, 1.0, 3.6), "l": Vector3(1.3, 1.0, 3.6)}
-const P_STOMP_UP := {"hip": Vector3(0.45, 0.15, -0.2), "hr": Vector3(-6, 0, -5), "cr": Vector3(-8, -10, 0), "hd": Vector3(16, 0, 0), "r": Vector3(-3.0, 4.0, 0.2), "l": Vector3(3.1, 3.4, 0.9)}
+const P_STOMP_UP := {"hip": Vector3(0.45, 0.5, -0.2), "hr": Vector3(-6, 0, -5), "cr": Vector3(-8, -10, 0), "hd": Vector3(16, 0, 0), "r": Vector3(-3.0, 4.0, 0.2), "l": Vector3(3.1, 3.4, 0.9)}
 const P_STOMP := {"hip": Vector3(-0.2, -0.75, 0.35), "hr": Vector3(8, 0, 3), "cr": Vector3(20, 6, 0), "hd": Vector3(-14, 0, 0), "r": Vector3(-3.1, 2.2, -0.4), "l": Vector3(3.0, 2.2, 0.6)}
 const P_GRAB := {"hip": Vector3(-0.2, -1.4, 0.2), "hr": Vector3(8, -14, 0), "cr": Vector3(40, -22, 0), "hd": Vector3(-26, 20, 0), "r": Vector3(-2.7, 1.25, 1.7), "l": Vector3(2.5, 2.6, 0.2)}
-const P_THROW_UP := {"hip": Vector3(-0.2, -0.1, -0.5), "hr": Vector3(-4, -12, 0), "cr": Vector3(-20, -26, 0), "hd": Vector3(12, 26, 0), "r": Vector3(-2.2, 8.4, -1.4), "l": Vector3(2.4, 4.6, 2.4)}
+const P_THROW_UP := {"hip": Vector3(-0.2, 0.35, -0.5), "hr": Vector3(-4, -12, 0), "cr": Vector3(-20, -26, 0), "hd": Vector3(12, 26, 0), "r": Vector3(-2.2, 8.4, -1.4), "l": Vector3(2.4, 4.6, 2.4)}
 const P_THROW := {"hip": Vector3(0.1, -0.5, 0.7), "hr": Vector3(6, 12, 0), "cr": Vector3(30, 26, 0), "hd": Vector3(-18, -20, 0), "r": Vector3(-0.7, 4.4, 4.4), "l": Vector3(2.6, 2.2, -1.0)}
 const P_BEAM := {"hip": Vector3(0, -0.7, 0.2), "hr": Vector3(4, 0, 0), "cr": Vector3(20, 0, 0), "hd": Vector3(0, 0, 0), "r": Vector3(-2.9, 1.7, 1.6), "l": Vector3(2.9, 1.7, 1.6)}
 const P_CHARGE_UP := {"hip": Vector3(0, -0.9, -0.7), "hr": Vector3(12, 0, 0), "cr": Vector3(24, 0, 0), "hd": Vector3(-24, 0, 0), "r": Vector3(-2.9, 1.9, -0.9), "l": Vector3(2.9, 1.9, -0.9)}
 const P_CHARGE := {"hip": Vector3(0, -0.8, 0.6), "hr": Vector3(18, 0, 0), "cr": Vector3(34, 0, 0), "hd": Vector3(-34, 0, 0), "r": Vector3(-2.2, 3.0, 2.7), "l": Vector3(2.2, 3.0, 2.7)}
-const P_ROAR := {"hip": Vector3(0, -0.2, 0.1), "hr": Vector3(-4, 0, 0), "cr": Vector3(-20, 0, 0), "hd": Vector3(-26, 0, 0), "r": Vector3(-3.9, 4.2, 0.9), "l": Vector3(3.9, 4.2, 0.9)}
+const P_ROAR := {"hip": Vector3(0, 0.4, 0.1), "hr": Vector3(-4, 0, 0), "cr": Vector3(-20, 0, 0), "hd": Vector3(-26, 0, 0), "r": Vector3(-3.9, 4.2, 0.9), "l": Vector3(3.9, 4.2, 0.9)}
 const P_KNEEL := {"hip": Vector3(0, -2.35, -0.2), "hr": Vector3(10, 0, 0), "cr": Vector3(46, 0, 0), "hd": Vector3(6, 0, 0), "r": Vector3(-2.1, 0.95, 2.7), "l": Vector3(2.1, 0.95, 2.7),
 	"fl": Vector3(1.05, 0.6, -1.5), "fr": Vector3(-1.05, 0.6, -1.5)}
 const P_BOUND := {"hip": Vector3(0, -2.2, -0.2), "hr": Vector3(12, 0, 0), "cr": Vector3(40, 0, 0), "hd": Vector3(26, 0, 0), "r": Vector3(-2.4, 0.95, 2.4), "l": Vector3(2.4, 0.95, 2.4),
@@ -742,6 +742,8 @@ func _open_right_seals() -> void:
 func _apply_pose(delta: float) -> void:
 	var goal := ColossusRig.REST.duplicate()
 	goal.merge(_want, true)
+	if not _want.has("hip"):
+		goal.hip.y -= minf(_vel.length() * 0.12, 0.3)   # 걸을 때는 발이 앞뒤로 닿게 무릎을 조금 굽힌다
 	var b := sin(_breath * 1.7)
 	goal.hip += Vector3(0, b * 0.05, 0)
 	goal.cr += Vector3(b * 1.2, 0, 0)
