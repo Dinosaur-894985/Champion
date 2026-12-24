@@ -1058,6 +1058,13 @@ func show_menu(kind: String) -> void:
 			for n in CharacterBuild.PRESET_ORDER:
 				var b := CharacterBuild.preset(n)
 				_add_button("%s   ·   %s" % [n, b.summary()], "vs_preset:" + n, false, 760)
+			# 상대가 많아 화면보다 길다: 상대 버튼만 스크롤 칸에 옮겨 담는다
+			var list := VBoxContainer.new()
+			list.add_theme_constant_override("separation", 10)
+			for row in _menu_buttons.get_children():
+				if not row.is_queued_for_deletion():
+					row.reparent(list, false)
+			_menu_buttons.add_child(_scroll_box(list))
 			_add_button("뒤로", "back")
 	if kind in ["pause", "win", "lose", "tutorial_done", "boss_win", "boss_lose"] and not OS.has_feature("web"):
 		_add_button("게임 종료", "quit")
@@ -1742,9 +1749,28 @@ func _add_records() -> void:
 			grid.add_child(gap2)
 		for sk in played.slice(0, 6):
 			_record_row(grid, "스킬 · " + str(CharacterBuild.SKILLS[sk].name), r.skills[sk])
-	var center := CenterContainer.new()
-	center.add_child(grid)
-	_menu_buttons.add_child(center)
+	_menu_buttons.add_child(_scroll_box(grid))
+
+
+## 화면보다 길어질 수 있는 목록을 담는 칸: 넘치면 마우스 휠이나 오른쪽 막대로 내려 본다.
+## 제목과 아래 버튼은 늘 화면 안에 남는다.
+const SCROLL_REST := 340.0   # 제목·설명·뒤로 버튼·위아래 여백이 쓰는 높이
+
+func _scroll_box(content: Control) -> ScrollContainer:
+	var sc := ScrollContainer.new()
+	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	sc.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	var pad := MarginContainer.new()
+	pad.add_theme_constant_override("margin_right", 20)   # 막대가 글자에 붙지 않게
+	pad.add_child(content)
+	sc.add_child(pad)
+	var fit := func() -> void:
+		sc.custom_minimum_size.y = minf(pad.get_combined_minimum_size().y, get_viewport().get_visible_rect().size.y - SCROLL_REST)
+	pad.minimum_size_changed.connect(fit)
+	sc.ready.connect(fit)
+	get_viewport().size_changed.connect(fit)
+	sc.tree_exiting.connect(func(): get_viewport().size_changed.disconnect(fit))
+	return sc
 
 
 func _record_row(grid: GridContainer, title: String, rec: Array) -> void:
