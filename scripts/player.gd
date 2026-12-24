@@ -99,7 +99,7 @@ var _coyote := 0.0
 var _jump_buffer := 0.0
 var _jump_released := true
 var _bob_t := 0.0
-var _gravity: float = ProjectSettings.get_setting("physics/3d/default_gravity")
+var _gravity := PartyRules.gravity()
 var _sprinting := false
 
 # 대시
@@ -220,7 +220,7 @@ func _ready() -> void:
 	if build == null:
 		build = CharacterBuild.new()
 	add_to_group("grabbable")
-	max_hp = build.max_hp()
+	max_hp = PartyRules.max_hp(build)
 	hp = max_hp
 	max_stamina = build.max_stamina()
 	stamina = max_stamina
@@ -1193,7 +1193,7 @@ func spend_stamina(amount: float) -> void:
 
 
 func _use_stamina(amount: float) -> void:
-	stamina = maxf(stamina - amount, 0.0)
+	stamina = maxf(stamina - PartyRules.stamina(amount), 0.0)
 	_regen_wait = REGEN_DELAY
 	stamina_changed.emit(stamina, max_stamina)
 
@@ -1932,7 +1932,9 @@ func _grab_result(result: String, target: Node3D) -> void:
 func take_grab(info: Dictionary, attacker: Node3D) -> String:
 	if passes(attacker):
 		return "none"
+	var before := hp
 	var r := _take_grab(info, attacker)
+	party_hit(before - hp, attacker, info)
 	attack_received.emit("grabbed" if r == "thrown" else "grab_" + r)
 	return r
 
@@ -2093,14 +2095,17 @@ func hit_by(info: Dictionary, attacker: Node3D) -> String:
 func receive_attack(info: Dictionary, attacker: Node3D) -> String:
 	if passes(attacker):
 		return "none"   # 우리 편 공격은 그냥 지나간다
+	var before := hp
 	if sm.state == "hang" and not dead:
 		var hung := _hit_while_hanging(info, attacker)
+		party_hit(before - hp, attacker, info)
 		attack_received.emit(hung)
 		return hung
 	var result := _resolve_attack(info, attacker)
 	_hit_weapon = ""
 	_after_skill_hit(result)
 	_after_received(result, info, attacker)
+	party_hit(before - hp, attacker, info)
 	attack_received.emit(result)
 	return result
 
@@ -4116,7 +4121,7 @@ func add_gauge(amount: float) -> void:
 	if amount <= 0.0 or dead or sm.state == "special":
 		return
 	var before := gauge
-	gauge = minf(gauge + amount, Weapons.GAUGE_MAX)
+	gauge = minf(gauge + PartyRules.gauge(amount), Weapons.GAUGE_MAX)
 	if gauge != before:
 		gauge_changed.emit(gauge, Weapons.GAUGE_MAX)
 		if before < Weapons.GAUGE_MAX and gauge >= Weapons.GAUGE_MAX:

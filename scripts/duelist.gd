@@ -135,7 +135,7 @@ var _combo_left := 0
 var _hit_done := false
 var _alert := 0.0               # 맞은 직후 경계 상태 (더 잘 막음)
 var _push := Vector3.ZERO       # 밀려남, 대시
-var _gravity: float = ProjectSettings.get_setting("physics/3d/default_gravity")
+var _gravity := PartyRules.gravity()
 var _hits_in_row := 0
 var _hits_reset := 0.0
 var _iframes := 0.0
@@ -180,7 +180,7 @@ func _ready() -> void:
 	if build == null:
 		build = CharacterBuild.preset("검객")
 	add_to_group("grabbable")
-	max_hp = build.max_hp()
+	max_hp = PartyRules.max_hp(build)
 	hp = max_hp
 	max_stamina = build.max_stamina()
 	stamina = max_stamina
@@ -360,7 +360,7 @@ func _regen(delta: float) -> void:
 
 
 func spend_stamina(amount: float) -> void:
-	stamina = maxf(stamina - amount, 0.0)
+	stamina = maxf(stamina - PartyRules.stamina(amount), 0.0)
 	_regen_wait = REGEN_DELAY
 	stamina_changed.emit(stamina, max_stamina)
 
@@ -1818,7 +1818,9 @@ func take_grab(info: Dictionary, attacker: Node3D) -> String:
 	if passes(attacker):
 		return "none"
 	last_hit_by = attacker
+	var before := hp
 	var r := _take_grab(info, attacker)
+	party_hit(before - hp, attacker, info)
 	stats["got_grab_" + r] = stats.get("got_grab_" + r, 0) + 1
 	return r
 
@@ -1874,6 +1876,10 @@ func _wall_slam() -> void:
 
 # ---------------- 맞을 때 ----------------
 
+func _in_special() -> bool:
+	return _attack == "special" and state in ["windup", "strike"]
+
+
 func hit_by(info: Dictionary, attacker: Node3D) -> String:
 	var dir := global_position - attacker.global_position
 	dir.y = 0
@@ -1886,6 +1892,7 @@ func take_hit(info: Dictionary, dir: Vector3, _attacker: Node3D = null) -> Strin
 	if passes(_attacker):
 		return "none"   # 우리 편 공격은 그냥 지나간다
 	last_hit_by = _attacker
+	var before := hp
 	var r := ""
 	if state == "hang" and not dead:
 		r = _hit_while_hanging(info, dir)
@@ -1896,6 +1903,7 @@ func take_hit(info: Dictionary, dir: Vector3, _attacker: Node3D = null) -> Strin
 	stats["got_" + r] = stats.get("got_" + r, 0) + 1
 	if float(info.get("pull", 0.0)) > 0.0 and r == "hit" and not dead and _attacker != null:
 		start_pull(_attacker, float(info.pull))   # 사슬에 감겼다
+	party_hit(before - hp, _attacker, info)
 	return r
 
 
@@ -3517,7 +3525,7 @@ func add_gauge(amount: float) -> void:
 	if amount <= 0.0 or dead or (_attack == "special" and state in ["windup", "strike"]):
 		return
 	var before := gauge
-	gauge = minf(gauge + amount, Weapons.GAUGE_MAX)
+	gauge = minf(gauge + PartyRules.gauge(amount), Weapons.GAUGE_MAX)
 	if gauge != before:
 		gauge_changed.emit(gauge, Weapons.GAUGE_MAX)
 

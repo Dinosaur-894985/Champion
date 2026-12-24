@@ -167,6 +167,11 @@ func send_wall_hit(_owner: Fighter, dmg: int) -> void:
 	net.send({"t": "wh", "d": dmg})
 
 
+## 흡혈(변칙 규칙): 내가 맞은 만큼 때린 상대가 체력을 되찾는다
+func send_drain(_victim: Fighter, _by: NetDuelist, dmg: int) -> void:
+	net.send({"t": "drain", "d": dmg})
+
+
 ## 상대가 자리를 바꾸자고 했다: 내가 바뀔 수 있으면 상대 자리로 옮겨 가고, 있던 자리를 알려 준다
 func _on_swap(m: Dictionary) -> void:
 	var to := vec(m.get("p"))
@@ -286,6 +291,9 @@ func _on_msg(m: Dictionary) -> void:
 			puppet.show_emote(str(m.get("e", "")))
 		"swr":
 			_on_swap_answer(m)
+		"drain":
+			if not game.round_over:
+				player.drain(clampi(int(m.get("d", 0)), 0, 999))
 		"wh":
 			if is_instance_valid(player.skill_wall):
 				player.skill_wall.hurt(clampi(int(m.get("d", 0)), 0, 999), player.global_position - puppet.global_position)

@@ -889,11 +889,14 @@ func show_menu(kind: String) -> void:
 			_add_section("친구와 대결 (방 코드)")
 			_add_note("한 명이 방을 만들어 코드를 알려 주면 친구가 코드로 들어와요. 2대2 방은 넷까지, 빈자리는 AI가 채워요 (점수 없음)")
 			_add_rounds_row()
+			_add_rules_row()
 			_add_arena_row()
 			_add_room_row()
 			_add_join_row()
 			_add_net_status()
 			_add_button("뒤로", "back")
+		"rules":
+			_rules_menu()
 		"online_search":
 			_menu_title.text = "상대를 찾는 중"
 			_menu_sub.text = "내 점수:  " + Rank.describe()
@@ -905,6 +908,9 @@ func show_menu(kind: String) -> void:
 			_menu_title.text = "방을 만들었어요"
 			_menu_sub.text = "친구에게 아래 코드를 알려 주세요.\n친구가 '친구와 대결'에서 이 코드를 넣으면 바로 시작해요."
 			_add_room_code()
+			var rules := PartyRules.names(PartyRules.chosen())
+			if rules != "":
+				_add_note("변칙 규칙:  " + rules)
 			_add_net_status()
 			_add_button("취소", "online_cancel")
 		"win":
@@ -1084,6 +1090,10 @@ func _team_lobby() -> void:
 		_add_arena_row()
 	else:
 		_add_note(TeamLobby.rules_text(net.settings))
+		var rules := PartyRules.names(net.settings.get("rules", []))
+		if rules != "":
+			_add_note("변칙 규칙:  " + rules)
+			_menu_buttons.get_child(-1).add_theme_color_override("font_color", UiStyle.GOLD)
 	_add_net_status()
 	if team.is_host():
 		var empty := TeamNet.SEATS - team.humans()
@@ -1098,8 +1108,80 @@ func _add_team_mode_row() -> void:
 	for m in Game.TEAM_MODES:
 		items.append([Game.TEAM_MODES[m], "team_mode:" + m, m])
 	_choice_row("모드", items, Game.team_mode(), 160)
+	_add_rules_row()
 	if Game.team_mode() == "zone":
 		_add_note("가운데 자리를 먼저 %d초 지키면 라운드 승리  ·  쓰러져도 %d초 뒤 다시 나와요" % [Conquest.need, Conquest.RESPAWN])
+
+
+## 앞 줄 옆에: 지금 고른 변칙 규칙이 보이는 단추 (누르면 고르는 화면)
+func _add_rules_row() -> void:
+	var before := _menu_buttons.get_child(-1)
+	var list := PartyRules.chosen()
+	var label := "없음  ·  고르기"
+	if list.size() == 1:
+		label = PartyRules.title(list[0])
+	elif list.size() > 1:
+		label = "%s 외 %d개" % [PartyRules.title(list[0]), list.size() - 1]
+	_choice_row("변칙 규칙", [[label, "rules_open", "on"]], "on" if not list.is_empty() else "", 210)
+	_join_row(before)
+
+
+## 변칙 규칙 화면을 어디서 열었나 (다 고르면 그리로 돌아간다)
+var rules_from := "online"
+
+
+func open_rules() -> void:
+	rules_from = _menu_kind
+	show_menu("rules")
+
+
+const RULE_CARD := Vector2(300, 78)
+
+
+## 변칙 규칙 고르기: 규칙마다 카드 하나 (켠 것은 산호색)
+func _rules_menu() -> void:
+	_menu_title.text = "변칙 규칙"
+	_menu_sub.text = "켜고 싶은 규칙을 모두 고르세요. 이 방에 있는 모두에게 똑같이 적용돼요"
+	var list := PartyRules.chosen()
+	var grid := GridContainer.new()
+	grid.columns = 3
+	grid.add_theme_constant_override("h_separation", 12)
+	grid.add_theme_constant_override("v_separation", 12)
+	grid.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	for r in PartyRules.INFO:
+		if r != "surprise":
+			grid.add_child(_rule_card(r, r in list, RULE_CARD))
+	_menu_buttons.add_child(grid)
+	var wide := _rule_card("surprise", "surprise" in list, Vector2(RULE_CARD.x * 3 + 24, RULE_CARD.y))
+	wide.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	_menu_buttons.add_child(wide)
+	_add_button("다 골랐어요", "rules_done", true)
+	if not list.is_empty():
+		_add_button("모두 끄기", "rules_clear")
+
+
+func _rule_card(rule: String, picked: bool, card: Vector2) -> Button:
+	var b := Button.new()
+	b.custom_minimum_size = card
+	b.toggle_mode = true
+	b.button_pressed = picked
+	b.set_meta("sfx", "ui_click")
+	b.pressed.connect(func(): menu_choice.emit("rule:" + rule))
+	var box := VBoxContainer.new()
+	box.set_anchors_preset(Control.PRESET_FULL_RECT)
+	box.alignment = BoxContainer.ALIGNMENT_CENTER
+	box.add_theme_constant_override("separation", 2)
+	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	b.add_child(box)
+	for it in [[PartyRules.title(rule), 21, Color.WHITE if picked else UiStyle.GOLD], [PartyRules.INFO[rule][1], 15, Color(1, 1, 1, 0.95 if picked else 0.75)]]:
+		var l := Label.new()
+		l.text = it[0]
+		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		l.add_theme_font_size_override("font_size", it[1])
+		l.add_theme_color_override("font_color", it[2])
+		box.add_child(l)
+	return b
 
 
 ## 방금 넣은 줄을 앞 줄 옆에 붙인다
@@ -1282,6 +1364,8 @@ func match_line() -> String:
 	var need := Game.wins_needed()
 	if Net.online:
 		var head := ("2대2 대결 중" if Net.link().team else "친구와 대결 중") + "  ·  핑 %dms" % int(Net.link().ping_ms)
+		if not PartyRules.active.is_empty():
+			head = "변칙 규칙:  " + PartyRules.names(PartyRules.active) + "\n" + head
 		if need <= 1:
 			return head + "  ·  단판"
 		return head + "  ·  %s  ·  %d 라운드  ·  %d : %d" % [Game.ROUND_NAMES[need], Game.match_round, Game.match_wins[0], Game.match_wins[1]]
@@ -1762,6 +1846,8 @@ func _update_help() -> void:
 	_help.visible = _mode != "tutorial" and open   # 튜토리얼은 단계마다 필요한 조작만 보여 준다
 	_help_panel.visible = _help.visible
 	_help_chip.visible = _mode != "tutorial" and not open
+	if _party_box:
+		_party_box.visible = not _help.visible   # 조작법 판이 같은 자리에 펼쳐진다
 
 
 func toggle_help() -> void:
@@ -1781,6 +1867,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			open_settings()   # 처음 화면에서 Esc = 설정 (오른쪽 위 버튼과 같음)
 		elif _menu_kind in ["opponent", "presets", "records"]:
 			go_back()
+		elif _menu_kind == "rules":
+			menu_choice.emit("rules_done")
 		elif _menu_kind in ["online", "online_wait", "online_search"]:
 			menu_choice.emit("online_cancel" if _menu_kind in ["online_wait", "online_search"] else "back")
 		elif _menu_kind == "pause":
@@ -1904,7 +1992,7 @@ func set_enemy(b: CharacterBuild, nick := "") -> void:
 	_enemy_name.text = ("" if head == weapon_name else head + "   ·   ") + weapon_name + ("   ·   " + ", ".join(sk) if not sk.is_empty() else "")
 	_board.foe = _enemy_title
 	_board.queue_redraw()
-	_enemy_bar.set_value_now(b.max_hp(), b.max_hp())
+	_enemy_bar.set_value_now(PartyRules.max_hp(b), PartyRules.max_hp(b))
 	_enemy_stamina.set_value_now(b.max_stamina(), b.max_stamina())
 
 
@@ -2292,6 +2380,35 @@ var _beat_i := 0
 func _heartbeat() -> float:
 	var t := fposmod(Time.get_ticks_msec() / 1000.0, 0.95)
 	return maxf(exp(-pow((t - 0.08) / 0.06, 2.0)), 0.7 * exp(-pow((t - 0.3) / 0.07, 2.0)))
+
+
+## 변칙 규칙: 왼쪽 위에 켜진 규칙을 늘어놓는다. 처음엔 설명까지, 싸움이 시작되고 조금 지나면 이름만
+var _party_box: VBoxContainer
+
+
+func set_party(rules: Array) -> void:
+	if rules.is_empty():
+		return
+	_party_box = VBoxContainer.new()
+	_party_box.position = Vector2(16, 52)
+	_party_box.add_theme_constant_override("separation", 4)
+	_party_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_fight.add_child(_party_box)
+	for r in rules:
+		var l := _chip_label("%s  ·  %s" % PartyRules.INFO[r], 15)
+		l.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+		l.add_theme_color_override("font_color", UiStyle.GOLD)
+		l.set_meta("short", PartyRules.title(r))
+		_party_box.add_child(l)
+	_update_help()
+
+
+func fold_party() -> void:
+	if _party_box == null:
+		return
+	await get_tree().create_timer(6.0, false).timeout
+	for l in _party_box.get_children():
+		(l as Label).text = l.get_meta("short")
 
 
 ## 온라인 대결 중: 핑과 연결 상태. 느리거나 끊길 듯하면 색으로 알려 준다
