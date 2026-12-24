@@ -767,6 +767,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		emotes.release()
 	elif not controls_enabled:
 		return
+	elif sm.state == "zip":
+		return   # 짚라인을 타는 동안에는 점프 키로만 내린다 (다른 키를 눌러도 떨어지지 않게: 점프는 _zip_update)
 	elif event.is_action_pressed("attack"):
 		attack_pressed(_flick.dir(), _flick.side_sign())
 	elif event.is_action_released("attack"):
@@ -953,6 +955,7 @@ func _after_move(was_on_floor: bool, input: Vector2) -> void:
 			# 착지: 무릎을 굽히듯 화면이 내려갔다 올라온다 (낮은 점프도 살짝)
 			_land_v -= clampf(-_fall_speed * 0.22, 0.4, 3.2)
 		_climb_used = false
+		_zip_skip = null   # 땅을 밟으면 방금 내린 줄도 다시 잡을 수 있다
 		_last_run_n = Vector3.ZERO
 		skills.landed()
 		if not was_on_floor:
@@ -3739,6 +3742,7 @@ var _zip: Zipline
 var _zip_t := 0.0
 var _zip_s := 1                  # 짚라인 방향: +1 = a→b, -1 = b→a
 var _zip_cd := 0.0
+var _zip_skip: Zipline = null    # 방금 내린 줄: 땅을 밟기 전에는 다시 저절로 잡지 않는다 (뛰어내렸는데 또 매달리지 않게)
 var _zip_stall := 0.0
 
 
@@ -3748,8 +3752,7 @@ func _vertical_attack(kind: String) -> bool:
 		_mantle_from_hang("ledge_slash")
 		return true
 	if sm.state == "zip":
-		_zip_release(_zip.dir_s(_zip_s) * Zipline.SPEED * 0.6 if is_instance_valid(_zip) else Vector3.ZERO)
-		# 줄에서 손을 놓으며 그대로 아래로 찍거나 벤다
+		return true   # 짚라인에서는 공격으로 손을 놓지 않는다 (점프 키로만 내린다)
 	if is_on_floor() or not sm.is_in(["free", "dash", "wallrun", "climb"]):
 		return false
 	var h := vkit.height_above_ground(14.0)
@@ -3875,7 +3878,7 @@ func _try_hang_or_zip(input: Vector2) -> bool:
 		return false   # 바람 발판으로 날아가는 중에는 줄이나 난간을 잡지 않는다
 	if arena and _zip_cd <= 0.0 and sm.is_in(["free", "wallrun", "climb"]):
 		# 중간: 손이 닿으면 저절로 잡고, 바라보는 방향으로 이어 간다
-		var z := arena.zipline_near(global_position, -head.global_transform.basis.z)
+		var z := arena.zipline_near(global_position, -head.global_transform.basis.z, _zip_skip)
 		if not z.is_empty():
 			sm.go("zip", {"z": z[0], "t": z[1], "s": z[2]})
 			return true
@@ -4014,14 +4017,14 @@ func _zip_update(delta: float) -> void:
 			return
 	if not _can_act():
 		return
+	# 내리는 키는 점프 하나뿐 (뒤로 키·공격으로는 떨어지지 않는다)
 	if Input.is_action_just_pressed("jump"):
 		_zip_release(_zip.dir_s(_zip_s) * Zipline.SPEED * 0.7 + Vector3.UP * 4.5)
-	elif Input.is_action_pressed("move_back") and sm.time > 0.25:
-		_zip_release(_zip.dir_s(_zip_s) * Zipline.SPEED * 0.5)
 
 
 func _zip_release(v: Vector3) -> void:
 	velocity = v
+	_zip_skip = _zip if is_instance_valid(_zip) else null
 	_zip_cd = 0.6
 	vkit.reset_fall()
 	if sm.state == "zip":

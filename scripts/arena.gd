@@ -2805,10 +2805,10 @@ func is_doomed(p: Vector3) -> bool:
 
 ## 짚라인 중간: 발 위치에서 손이 닿는 줄이 있으면 [줄, 위치, 방향], 없으면 [].
 ## 방향은 바라보는 쪽 look 에 가까운 쪽 (양방향)
-func zipline_near(feet: Vector3, look: Vector3) -> Array:
+func zipline_near(feet: Vector3, look: Vector3, skip: Zipline = null) -> Array:
 	for z in ziplines:
 		# 무너져 사라진 줄은 건너뛴다 (사라진 뒤에 부르면 게임이 멈출 수 있다)
-		if not is_instance_valid(z):
+		if not is_instance_valid(z) or z == skip:
 			continue
 		var s := z.side_for(look)
 		var t := z.grab_t(feet, s)

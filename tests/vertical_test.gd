@@ -205,9 +205,15 @@ func _zip_up(p: Player, ai: Duelist) -> void:
 	if _f == 20:
 		_v.hint = not p.zip_end_here().is_empty()
 		p.try_zip_end()   # F 키가 부르는 것과 같다 (점검에선 마우스가 잠겨 있지 않아 키 입력이 안 들어간다)
+	# 타는 도중 뒤로 키를 꾹 눌러도 떨어지지 않는다 (점프 키로만 내린다)
+	if _f == 50:
+		Input.action_press("move_back")
+	if _f == 80:
+		_v.held = p.sm.state == "zip"
+		Input.action_release("move_back")
 	if _f == 240:
-		_check("ZIP_UP", _v.get("hint", false) and p.sm.counts.get("zip", 0) >= 1 and p.global_position.x > 8.0 and p.global_position.y > 5.5,
-				"hint=%s zips=%d pos=%s" % [_v.get("hint", false), p.sm.counts.get("zip", 0), p.global_position])
+		_check("ZIP_UP", _v.get("hint", false) and _v.get("held", false) and p.sm.counts.get("zip", 0) == 1 and p.global_position.x > 8.0 and p.global_position.y > 5.5,
+				"hint=%s held_on_back=%s zips=%d pos=%s" % [_v.get("hint", false), _v.get("held", false), p.sm.counts.get("zip", 0), p.global_position])
 		_next()
 
 
@@ -222,10 +228,20 @@ func _zip_mid(p: Player, ai: Duelist) -> void:
 		p.velocity = Vector3.ZERO
 	if _f == 14:
 		_v.x0 = p.global_position.x
+	# 가다가 점프 키를 누르면 내린다
+	if _f == 50:
+		_v.x1 = p.global_position.x
+		_v.riding = p.sm.state == "zip"
+		Input.action_press("jump")
+	if _f == 52:
+		Input.action_release("jump")
+	if _f == 56:
+		_v.off = p.sm.state != "zip"
 	if _f == 120:
 		var x0: float = _v.get("x0", 0.0)
-		_check("ZIP_MID", p.sm.counts.get("zip", 0) >= 1 and p.global_position.x > x0 + 4.0,
-				"zips=%d x0=%.1f pos=%s" % [p.sm.counts.get("zip", 0), x0, p.global_position])
+		var x1: float = _v.get("x1", 0.0)
+		_check("ZIP_MID", p.sm.counts.get("zip", 0) == 1 and x1 > x0 + 4.0 and _v.get("riding", false) and _v.get("off", false),
+				"zips=%d x0=%.1f x1=%.1f riding=%s jumped_off=%s" % [p.sm.counts.get("zip", 0), x0, x1, _v.get("riding", false), _v.get("off", false)])
 		_next()
 
 
