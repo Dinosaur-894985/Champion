@@ -18,6 +18,11 @@ var _skill_buttons := {}  # 스킬 → Button
 var _weapon_buttons := {} # 무기 → Button
 var _weapon_desc: Label
 var _mastery: MasteryRow
+var can_try := true        # 연습장으로 갈 수 있나 (온라인 방에 있을 때는 아니다)
+var to_practice := false   # "연습장에서 써 보기"로 닫았다
+var _tried := {}           # 미리 보는 안 열린 색 {종류: 색}. 고른 색은 그대로 둔다
+var _tried_key := ""       # 미리 보던 칸과 무기 (바뀌면 미리 보기를 끝낸다)
+var _try_button: Button
 var _paints := {}         # 무기 → 고르던 칼빛·이펙트 색 (저장 전까지 남는다)
 var _desc_w := 0.0
 var _desc: Label
@@ -171,6 +176,8 @@ func _ready() -> void:
 	buttons.alignment = BoxContainer.ALIGNMENT_CENTER
 	buttons.add_theme_constant_override("separation", 12)
 	buttons.add_child(_button("저장하고 시작", _on_save, true))
+	_try_button = _button("저장하고 연습장에서 써 보기", _on_try)
+	buttons.add_child(_try_button)
 	buttons.add_child(_button("랜덤", _on_random))
 	buttons.add_child(_button("처음 값으로", _on_reset))
 	_delete_button = _button("이 칸 지우기", _on_delete)
@@ -228,9 +235,15 @@ func _on_weapon(w: String) -> void:
 	_refresh()
 
 
-## 칼빛·이펙트 색을 골랐다: 오른쪽 미리보기에서 한 번 보여 준다
+## 칼빛·이펙트 색을 눌렀다: 오른쪽 미리보기에서 한 번 보여 준다. 안 열린 색은 보여 주기만 하고 고르지 않는다
 func _on_paint(kind: String, id: String) -> void:
-	build.paint[kind] = id
+	if WeaponMastery.unlocked(build.weapon, kind, id):
+		build.paint[kind] = id
+		_tried.erase(kind)
+	else:
+		_tried[kind] = id
+		_desc.text = "%s %s 미리 보기예요. 숙련도 %d에 열리고, 그때부터 경기에서 쓸 수 있어요." % [
+			WeaponMastery.KIND_NAMES[kind], WeaponMastery.COLORS[id].name, int(WeaponMastery.UNLOCKS[kind][id])]
 	_refresh()
 	if not is_instance_valid(_rig):
 		return
@@ -242,8 +255,16 @@ func _on_paint(kind: String, id: String) -> void:
 			var tilt := Basis(Vector3.BACK, deg_to_rad(50.0 if i == 0 else -50.0)) * Basis(Vector3.RIGHT, deg_to_rad(68.0))
 			UltFx.slash(_vp_root(), face * Transform3D(tilt.scaled(Vector3.ONE * 1.05), Vector3.ZERO), c, 170.0, 0.6, 0.12, 0.5, 0.22 * i)
 	else:
+		var chosen := build.paint
+		build.paint = _shown_paint()
 		UltFx.use(self)
 		UltFx.cast(_rig, str(Weapons.get_weapon(build.weapon).special.effect))
+		build.paint = chosen
+
+
+## 고른 색 위에 미리 보는 색을 덮은 것
+func _shown_paint() -> Dictionary:
+	return build.paint.merged(_tried, true)
 
 
 func _on_skill(s: String) -> void:
@@ -269,10 +290,18 @@ func _on_reset() -> void:
 func _on_save() -> void:
 	if not build.is_valid():
 		return
+	WeaponMastery.trial = {"weapon": build.weapon, "paint": _shown_paint()} if to_practice else {}
 	for w in _paints:
 		WeaponMastery.set_picks(w, _paints[w])
 	build.save_to_slot(_slot)
 	finished.emit(true)
+
+
+## 안 열린 색을 연습장에서 직접 휘둘러 본다. 저장되는 것은 고른 색뿐이다
+func _on_try() -> void:
+	if build.is_valid():
+		to_practice = true
+		_on_save()
 
 
 # ---------------- 저장 칸 ----------------
@@ -390,7 +419,12 @@ func _refresh() -> void:
 	if not _paints.has(build.weapon):
 		_paints[build.weapon] = WeaponMastery.picks(build.weapon)
 	build.paint = _paints[build.weapon]
-	_mastery.show_weapon(build.weapon, build.paint)
+	var key := "%d %s" % [_slot, build.weapon]
+	if key != _tried_key:
+		_tried_key = key
+		_tried = {}
+	_mastery.show_weapon(build.weapon, build.paint, _tried)
+	_try_button.visible = can_try and not _tried.is_empty()
 	for s in _skill_buttons:
 		var b: Button = _skill_buttons[s]
 		b.set_pressed_no_signal(build.has(s))

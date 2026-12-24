@@ -2,6 +2,7 @@ class_name MasteryRow
 extends HBoxContainer
 ## 캐릭터 만들기 화면의 숙련도 한 줄: [숙련도 3 막대] 칼빛 ■■■■■■  이펙트 ■■■■■■
 ## 첫 칸은 무기 기본 색. 아직 안 열린 색은 어둡게, 열리는 레벨 숫자를 적어 둔다. 규칙은 WeaponMastery.
+## 안 열린 색도 누를 수 있다: 고르는 게 아니라 미리 보기만 한다 (화면이 가른다).
 
 signal picked(kind: String, id: String)
 
@@ -33,7 +34,8 @@ func _ready() -> void:
 			_buttons[kind][id] = b
 
 
-func show_weapon(weapon: String, paint: Dictionary) -> void:
+## tried: 미리 보는 중인 안 열린 색 {종류: 색}. 금색 테두리로 표시한다
+func show_weapon(weapon: String, paint: Dictionary, tried := {}) -> void:
 	if _box:
 		_box.queue_free()
 		remove_child(_box)
@@ -47,11 +49,10 @@ func show_weapon(weapon: String, paint: Dictionary) -> void:
 			var b: Button = _buttons[kind][id]
 			var need := int(WeaponMastery.UNLOCKS[kind].get(id, 1))
 			var open := lv >= need
-			b.disabled = not open
 			b.set_pressed_no_signal(paint[kind] == id)
 			b.text = "" if open else str(need)
-			b.tooltip_text = ("기본 색" if id == "" else str(WeaponMastery.COLORS[id].name)) + ("" if open else " (숙련도 %d에 열려요)" % need)
-			_paint_button(b, color_for(weapon, kind, id), id == "aurora")
+			b.tooltip_text = ("기본 색" if id == "" else str(WeaponMastery.COLORS[id].name)) + ("" if open else " (숙련도 %d에 열려요. 누르면 미리 보기)" % need)
+			_paint_button(b, color_for(weapon, kind, id), id == "aurora", not open, tried.get(kind, "") == id and not open)
 
 
 ## 그 무기에 이 색을 골랐을 때 보이는 대표 색
@@ -63,21 +64,24 @@ static func color_for(weapon: String, kind: String, id: String) -> Color:
 	return WeaponMastery.COLORS[id].c
 
 
-static func _paint_button(b: Button, c: Color, two_tone: bool) -> void:
-	for st in ["normal", "hover", "pressed", "hover_pressed", "disabled"]:
+static func _paint_button(b: Button, c: Color, two_tone: bool, locked := false, trying := false) -> void:
+	if locked and not trying:
+		c = c.lerp(UiStyle.NAVY_DEEP, 0.6)
+	for st in ["normal", "hover", "pressed", "hover_pressed"]:
 		var sb := StyleBoxFlat.new()
 		sb.bg_color = c.lightened(0.15) if st == "hover" else c
-		if st == "disabled":
-			sb.bg_color = c.lerp(UiStyle.NAVY_DEEP, 0.72)
 		sb.set_corner_radius_all(4)
 		sb.set_content_margin_all(0)
 		if two_tone:
 			# 오로라: 아래쪽에 두 번째 색 띠
 			sb.border_width_bottom = 9
-			sb.border_color = WeaponMastery.COLORS.aurora.tail if st != "disabled" else (WeaponMastery.COLORS.aurora.tail as Color).lerp(UiStyle.NAVY_DEEP, 0.72)
+			sb.border_color = (WeaponMastery.COLORS.aurora.tail as Color).lerp(UiStyle.NAVY_DEEP, 0.6 if locked and not trying else 0.0)
 		if st in ["pressed", "hover_pressed"]:
 			sb.set_border_width_all(3)
 			sb.border_color = Color.WHITE
+		if trying:
+			sb.set_border_width_all(3)
+			sb.border_color = UiStyle.GOLD
 		b.add_theme_stylebox_override(st, sb)
 
 

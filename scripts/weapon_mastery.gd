@@ -87,6 +87,20 @@ static func add_match(weapon: String, rounds: int, won: bool, before: int) -> Di
 
 # ---------------- 색 고르기 ----------------
 
+## 연습장에서만 써 보는 색 {"weapon": 무기, "paint": 색}. 안 열린 색도 된다. 저장하지 않고, 다른 모드로 가면 사라진다
+static var trial := {}
+
+
+## 게임을 새로 불러올 때: 연습장이면 써 보는 색을 입히고(true), 다른 모드면 지운다
+static func apply_trial(b: CharacterBuild, mode: String) -> bool:
+	if mode != "practice":
+		trial = {}
+	if trial.is_empty() or trial.weapon != b.weapon:
+		return false
+	b.paint = clean(trial.paint)
+	return true
+
+
 static func unlocked(weapon: String, kind: String, id: String) -> bool:
 	return id == "" or (UNLOCKS[kind].has(id) and level(weapon) >= int(UNLOCKS[kind][id]))
 
