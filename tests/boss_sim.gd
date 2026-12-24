@@ -1,0 +1,163 @@
+extends SceneTree
+## 보스전 난이도 재기: 바닥 표시를 보고 피하고 약점을 때리는 봇이 한 판을 끝까지 한다 (CI 에는 없음)
+## 실행: godot --headless --fixed-fps 60 -s res://tests/boss_sim.gd -- diff=normal seed=1 weapon=sword skill=0.75
+## skill = 피할 공격을 제때 피하는 비율. 결과 한 줄: 이겼나, 걸린 시간, 단계, 남은 체력, 봉인·휘청임 횟수, 맞은 공격
+
+const GAME := preload("res://scenes/main.tscn")
+
+var _o := {"diff": "normal", "seed": "1", "weapon": "sword", "skill": "0.75", "limit": "600"}
+var _game: Game
+var p: Player
+var b: Colossus
+var _rng := RandomNumberGenerator.new()
+var _plan := ""                  # 이번 공격에 할 일
+var _seen := ""
+var _swing := 0.0
+var _release := 0.0
+var _jump_t := 0.0
+var _side := 1.0
+var _hits := {}
+var _marks := {1: 0.0, 2: 0.0, 3: 0.0}
+
+
+func _initialize() -> void:
+	for a in OS.get_cmdline_user_args():
+		var kv := a.split("=")
+		_o[kv[0]] = kv[1]
+	seed(int(_o.seed))
+	_rng.seed = int(_o.seed)
+	Game.record_results = false
+	Game.difficulty = _o.diff
+	BossFight.seen_intro = true
+	Game.test_player_build = CharacterBuild.new()
+	Game.test_player_build.weapon = _o.weapon
+	Game.next_mode = "boss"
+	_game = GAME.instantiate()
+	root.add_child(_game)
+
+
+func _hold(a: String, on: bool) -> void:
+	if on:
+		Input.action_press(a)
+	else:
+		Input.action_release(a)
+
+
+func _physics_process(delta: float) -> bool:
+	if _game.boss_fight == null or not _game.boss_fight.running:
+		if _game.boss_fight and _game.boss_fight.over:
+			_report()
+			return true
+		return false
+	if p == null:
+		p = _game.player
+		b = _game.boss_fight.boss
+		b._rng.seed = int(_o.seed)
+		p.hp_changed.connect(func(v: int, _m: int):
+			var k: String = b.attack if b.attack != "" else b.state
+			if v < int(_marks.get("hp", p.max_hp)):
+				_hits[k] = int(_hits.get(k, 0)) + int(_marks.get("hp", p.max_hp)) - v
+			_marks["hp"] = v)
+	_marks[b.phase] += delta
+	if _game.boss_fight.time > float(_o.limit):
+		_report()
+		return true
+	_think(delta)
+	return false
+
+
+func _think(delta: float) -> void:
+	_swing -= delta
+	_release -= delta
+	if _release <= 0.0 and _release + delta > 0.0:
+		p.attack_released()
+	_jump_t -= delta
+	var now := "%s/%d" % [b.attack, 0 if b.state != "attack" else 1]
+	if now != _seen:
+		_seen = now
+		_plan = b.attack if _rng.randf() < float(_o.skill) else "miss"
+		_side = 1.0 if _rng.randf() < 0.5 else -1.0
+	var goal := b.global_position
+	var target := b.best_seal(p.camera.global_position, (b.global_position - p.global_position).normalized())
+	if target:
+		var best := INF
+		for s in b.open_seals():
+			var d: float = s.center().distance_to(p.global_position + Vector3.UP) + (6.0 if s.center().y > 3.4 else 0.0)
+			if d < best:
+				best = d
+				target = s
+		goal = target.center()
+	var flat := goal - p.global_position
+	var high := flat.y
+	flat.y = 0
+	# 바라보기
+	p.rotation.y = lerp_angle(p.rotation.y, atan2(-flat.x, -flat.z), minf(delta * 9.0, 1.0))
+	p.head.rotation.x = clampf(atan2(high - 1.6, maxf(flat.length(), 0.5)), -1.2, 1.2)
+	var ranged: bool = p.weapon in ["bow", "pistol", "magic", "shuriken"]
+	var near := (12.0 if ranged else 1.7)
+	var move := Vector2.ZERO
+	if flat.length() > near:
+		move.y = 1.0
+	# 피하기
+	var t := b._t
+	var duck := false
+	match _plan:
+		"slam":
+			if b._step in [1, 2] and p.global_position.distance_to(b._aim) < 4.0:
+				move = Vector2(_side, -0.4)
+			if b._step == 3 and t < 0.12:
+				_jump()
+		"stomp":
+			if b._step == 0 and p.global_position.distance_to(b._aim) < 4.6:
+				move = Vector2(0, -1)
+		"sweep_low":
+			if b._step == 1 and t < 0.1:
+				_jump()
+		"sweep_high":
+			duck = b._step <= 1
+		"charge", "throw":
+			move = Vector2(_side, 0.0)
+		"beam":
+			move = Vector2(_side, 0.2)
+		"quake":
+			move = Vector2(_side * 0.6, -1) if b._step == 0 else Vector2(_side, 0)
+	if _plan != "miss" and _plan != "":
+		for w in _game.arena.get_children():
+			if w is BossDebris.Wave and not w._done.has(p):
+				var gap: float = Vector2(p.global_position.x - w.global_position.x, p.global_position.z - w.global_position.z).length() - w._r
+				if gap > 0.3 and gap < 1.9:
+					_jump()
+			elif w is BossMark and w.scale.x < 2.4:
+				var to: Vector3 = p.global_position - w.global_position
+				to.y = 0
+				if to.length() < w.scale.x + 0.4:
+					var l := p.global_basis.inverse() * (to.normalized() if to.length() > 0.1 else p.global_basis.x)
+					move = Vector2(l.x, -l.z)
+	_hold("jump", _jump_t > 0.0)
+	_hold("crouch", duck)
+	_hold("move_forward", move.y > 0.3)
+	_hold("move_back", move.y < -0.3)
+	_hold("move_right", move.x > 0.3)
+	_hold("move_left", move.x < -0.3)
+	# 때리기
+	if target and _swing <= 0.0 and (flat.length() < near + 0.8) and (ranged or absf(high - 1.2) < 2.0) and not duck:
+		_swing = 0.55
+		if ranged:
+			p._request_attack("heavy")   # 원거리 무기는 강공격 키가 쏘기
+		else:
+			p.attack_pressed()
+			_release = 0.1
+	if p.gauge >= Weapons.GAUGE_MAX and target and flat.length() < 3.5 and high < 3.0:
+		p.try_special()
+
+
+func _jump() -> void:
+	if _jump_t < -0.5:
+		_jump_t = 0.08
+
+
+func _report() -> void:
+	print("RESULT diff=%s weapon=%s skill=%s seed=%s  %s  %.0f초  %d단계  내 체력 %d  거상 %d/%d  봉인 %d 휘청 %d 탑 %d  단계별 %s  맞은 것 %s" % [_o.diff, _o.weapon, _o.skill, _o.seed,
+			"승" if b.dead else ("패" if p.dead else "시간"), _game.boss_fight.time, b.phase, p.hp, b.hp, b.max_hp, b.stats.seals, b.stats.topples, b.stats.lured,
+			[roundi(_marks[1]), roundi(_marks[2]), roundi(_marks[3])], _hits])
+	quit(0)

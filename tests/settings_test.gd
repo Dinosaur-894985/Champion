@@ -312,7 +312,7 @@ func _check_home_groups(hud) -> void:
 		_check("묶음에서 뒤로: " + g, hud.home_group == "" and not hud._start.group_title.visible)
 	hud.menu_choice.disconnect(cb)
 	hud.menu_choice.connect(_game._on_menu_choice)
-	_check("처음 화면 메뉴가 모두 묶음 안에", got == ["opponent", "online", "practice", "tutorial", "build", "records"], str(got))
+	_check("처음 화면 메뉴가 모두 묶음 안에", got == ["opponent", "boss_menu", "online", "practice", "tutorial", "build", "records"], str(got))
 	# 상대 고르기 → 뒤로: 보던 묶음으로, Esc: 맨 위로 (설정이 열리지 않는다)
 	hud.open_home_group("play")
 	hud.show_menu("opponent")

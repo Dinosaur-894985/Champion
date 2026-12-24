@@ -23,6 +23,7 @@ const SCENES := [
 	["e 1v3", "duel", "e", 3],
 	["f 1v3", "duel", "f", 3],
 	["practice", "practice", "", 0],
+	["boss", "boss", "boss", 0],
 ]
 
 ## 한도: 내장 그래픽 노트북·웹에서도 60fps 를 지키려고 잡은 값
@@ -86,7 +87,8 @@ func _next() -> void:
 	Game.current_squad = []
 	Game.squad_size = s[3]
 	Game.test_practice_map = s[1] == "practice"
-	Game.map_choice = s[2] if s[2] != "" else "a"
+	BossFight.seen_intro = true
+	Game.map_choice = s[2] if Arena.MAPS.has(s[2]) else "a"
 	Game.next_mode = s[1]
 	_game = GAME.instantiate()
 	root.add_child(_game)
@@ -112,8 +114,9 @@ func _process(_delta: float) -> bool:
 		_samples.prims.append(Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME))
 		_samples.objs.append(Performance.get_monitor(Performance.RENDER_TOTAL_OBJECTS_IN_FRAME))
 		# 내 시선을 가장 가까운 상대 쪽으로 (상대와 효과가 화면에 들어오게)
-		if p and _game.duelist and is_instance_valid(_game.duelist):
-			var to: Vector3 = _game.duelist.global_position - p.global_position
+		var foe: Node3D = _game.boss_fight.boss if _game.boss_fight else _game.duelist
+		if p and foe and is_instance_valid(foe):
+			var to: Vector3 = foe.global_position - p.global_position
 			to.y = 0
 			if to.length() > 0.5:
 				p.rotation.y = atan2(-to.x, -to.z)

@@ -604,7 +604,7 @@ def build():
             horn[s:s + len(h)] += h
         return reverb(mix(rum, cr, horn), 1.0, 0.25, r)
     add("floor_warn", floor_warn, 1, vol=-3.0)
-    arena_sounds.register(add)   # 열차 기적, 시계탑 종 (E, F 맵)
+    arena_sounds.register(add, add_loop)   # 열차 기적, 시계탑 종 (E, F 맵)
     add("floor_collapse", lambda r, i: reverb(mix(drive(lp(noise(3.0, r), 200, 4) * 4.0, 1.5) * bell(3.0, 0.1, 0.8),
                                                   rubble(r, 2.6, 400, 1.2, 200, 3500) * 1.3,
                                                   body_thump(r, 1.2, 80, 25, 6, 3) * 1.0), 1.8, 0.3, r), 1, vol=0.0)

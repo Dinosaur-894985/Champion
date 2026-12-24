@@ -151,11 +151,11 @@ static func wall_hit(owner: Node3D, a: Vector3, b: Vector3) -> Dictionary:
 	if owner is CollisionObject3D:
 		ex.append((owner as CollisionObject3D).get_rid())
 	var space := owner.get_world_3d().direct_space_state
-	# 사람 몸(플레이어는 1번 층에도 있다)은 벽이 아니다: 걸리면 빼고 다시 본다
-	for i in 4:
+	# 사람 몸(플레이어는 1번 층에도 있다)과 거상의 몸 조각은 벽이 아니다: 걸리면 빼고 다시 본다
+	for i in 10:
 		q.exclude = ex
 		var r := space.intersect_ray(q)
-		if r.is_empty() or not (r.collider is Node and (r.collider as Node).is_in_group("grabbable")):
+		if r.is_empty() or not (r.collider is Node and ((r.collider as Node).is_in_group("grabbable") or (r.collider as Node).is_in_group("boss_part"))):
 			return r
 		ex.append((r.collider as CollisionObject3D).get_rid())
 	return {}

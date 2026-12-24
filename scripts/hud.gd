@@ -768,8 +768,9 @@ func _add_button(text: String, choice: String, primary: bool = false, width: int
 ## 처음 화면 버튼: 묶음 네 개만 보이고, 묶음을 누르면 같은 자리에서 그 안의 버튼으로 바뀐다.
 ## 새 메뉴는 알맞은 묶음의 items 에 [이름, 설명, 선택] 한 줄을 더하면 된다.
 const HOME_GROUPS := {
-	"play": {"title": "대전하기", "desc": "AI와 대결 · 온라인 대전 · 친구와 방", "items": [
+	"play": {"title": "대전하기", "desc": "AI와 대결 · 거대 보스전 · 온라인 대전", "items": [
 		["AI와 대결", "난이도와 인원(1대1~1대3)을 골라서", "opponent"],
+		["거대 보스전", "8미터 거상에게 올라타 봉인을 부수기", "boss_menu"],
 		["온라인 대전", "빠른 대전 · 친구와 방 코드 · 2대2", "online"]]},
 	"train": {"title": "연습하기", "desc": "연습장 · 튜토리얼", "items": [
 		["연습장", "허수아비 · 표적 · 에임 · 대련", "practice"],
@@ -822,7 +823,7 @@ func _add_home_button(text: String, desc: String, action: Callable, primary := f
 func show_menu(kind: String) -> void:
 	if _player:
 		_player.emotes.cancel_wheel()
-	if kind in ["start", "pause", "win", "lose", "tutorial_done", "aim_done"]:
+	if kind in ["start", "pause", "win", "lose", "tutorial_done", "aim_done", "boss_win", "boss_lose"]:
 		menu_return = kind
 	_menu_kind = kind
 	_forget_away()
@@ -870,6 +871,13 @@ func show_menu(kind: String) -> void:
 				_add_button("계속하기", "resume", true)
 				_add_button("처음부터 다시", "retry")
 				_add_button("연습장으로", "practice")
+				_add_button("처음 화면으로", "home")
+				_add_button("설정 (감도 · 키 · 화면 · 소리)", "settings")
+			elif _mode == "boss":
+				_menu_sub.text = "거대 보스전  ·  " + Duelist.DIFFICULTY_NAMES.get(Game.ai_difficulty(), "") + "\n\n내 캐릭터:  " + my_build
+				_add_button("계속하기", "resume", true)
+				_add_button("처음부터 다시", "retry")
+				_add_button("난이도 · 캐릭터 바꾸기", "boss_menu")
 				_add_button("처음 화면으로", "home")
 				_add_button("설정 (감도 · 키 · 화면 · 소리)", "settings")
 			else:
@@ -966,6 +974,32 @@ func show_menu(kind: String) -> void:
 			_add_button("다른 상대 고르기", "opponent")
 			_add_button("캐릭터 만들기", "build")
 			_add_button("처음 화면으로", "home")
+		"boss":
+			_menu_title.text = "거대 보스전"
+			_menu_sub.text = "묶인 거상이 잠든 제단이에요. 갑옷은 잘 안 다쳐요. 빛나는 봉인을 노리세요"
+			_add_character_row()
+			_add_difficulty_row(false)
+			var best := BossFight.best_time(Game.ai_difficulty())
+			_add_note(BOSS_INFO[Game.ai_difficulty()] + ("  ·  가장 빠른 승리 " + Records.clock(best) if best > 0.0 else ""))
+			_add_note("발목 봉인 → 내리친 팔을 타고 손목과 목덜미 → 드러난 심장")
+			_add_note("거상의 돌진을 탑으로 끌어들이면 탑에 깔려요. 던진 바위는 막는 순간을 맞추면 되돌아가요")
+			_add_button("싸우러 가기", "boss", true)
+			_add_button("뒤로", "back")
+		"boss_win", "boss_lose":
+			var bw := kind == "boss_win"
+			_menu_title.text = "승리!" if bw else "패배"
+			_menu_sub.text = "거상을 쓰러뜨렸어요  ·  %s" % Duelist.DIFFICULTY_NAMES.get(Game.ai_difficulty(), "") if bw \
+					else "거상의 %d단계에서 쓰러졌어요  ·  %s" % [int(boss_result.get("phase", 1)), Duelist.DIFFICULTY_NAMES.get(Game.ai_difficulty(), "")]
+			_add_result_panel(bw)
+			if bw:
+				_add_note(("새 기록! " if boss_result.get("new", false) else "가장 빠른 승리  ") + Records.clock(float(boss_result.get("best", 0.0))))
+			else:
+				_add_note(BOSS_TIPS[int(boss_result.get("phase", 1))])
+				if Game.ai_difficulty() != "easy":
+					_add_note("너무 어렵다면 난이도를 낮춰 보세요")
+			_add_button("다시 도전", "retry", true)
+			_add_button("난이도 · 캐릭터 바꾸기", "boss_menu")
+			_add_button("처음 화면으로", "home")
 		"aim_done":
 			_menu_title.text = "에임 연습 끝!"
 			var r: Array = aim_result if aim_result.size() == 3 else [0, 0, false]
@@ -1003,7 +1037,7 @@ func show_menu(kind: String) -> void:
 				var b := CharacterBuild.preset(n)
 				_add_button("%s   ·   %s" % [n, b.summary()], "vs_preset:" + n, false, 760)
 			_add_button("뒤로", "back")
-	if kind in ["pause", "win", "lose", "tutorial_done"] and not OS.has_feature("web"):
+	if kind in ["pause", "win", "lose", "tutorial_done", "boss_win", "boss_lose"] and not OS.has_feature("web"):
 		_add_button("게임 종료", "quit")
 	if kind == "start":
 		_start.stagger(_menu_buttons)
@@ -1038,6 +1072,16 @@ func show_menu(kind: String) -> void:
 		Audio.duck(true)
 
 
+const BOSS_INFO := {
+	"easy": "쉬움 · 거상이 느리고 덜 아파요",
+	"normal": "보통 · 바닥 표시를 보고 바로 움직여야 해요",
+	"hard": "어려움 · 거상이 빠르고 쉬지 않아요",
+}
+const BOSS_TIPS := {
+	1: "발을 구르면 퍼지는 고리를 뛰어넘고, 바로 발목 봉인을 치세요",
+	2: "주먹이 땅에 박혔을 때가 기회예요. 손목을 치거나 팔을 밟고 올라가세요",
+	3: "탑과 기둥이 다시 솟았어요. 거상의 돌진을 탑으로 끌어들여 보세요",
+}
 const DIFFICULTY_INFO := {
 	"easy": "쉬움 · 느리게 휘두르고 잘 안 막아요. 처음 연습할 때",
 	"normal": "보통 · 막고, 피하고, 버릇을 읽어요",
@@ -1896,7 +1940,7 @@ func set_mode(m: String) -> void:
 	_mode = m
 	_enemy_box.visible = m == "duel"
 	_enemy_stamina.visible = m == "duel"
-	_hp_box.visible = m in ["duel", "tutorial"]
+	_hp_box.visible = m in ["duel", "tutorial", "boss"]
 	_stats_panel.visible = m in ["practice", "aim"]
 	_update_help()
 
@@ -1932,7 +1976,7 @@ func _unhandled_input(event: InputEvent) -> void:
 				open_home_group("")
 			else:
 				open_settings()   # 처음 화면에서 Esc = 설정 (오른쪽 위 버튼과 같음)
-		elif _menu_kind in ["opponent", "presets", "records"]:
+		elif _menu_kind in ["opponent", "presets", "records", "boss"]:
 			go_back()
 		elif _menu_kind == "rules":
 			menu_choice.emit("rules_done")
@@ -2330,6 +2374,16 @@ func set_stats_text(text: String) -> void:
 
 ## 에임 연습 결과 [맞힌 수, 최고 기록, 새 기록인가] (Game 이 정하고 "aim_done" 메뉴가 쓴다)
 var aim_result: Array = []
+
+
+## 보스전 결과 {"best": 초, "new": 새 기록인가, "phase": 쓰러진 단계}
+var boss_result := {}
+
+
+## 보스전 화면 표시 (scripts/ui/boss_bar.gd)
+func add_boss_bar(bar: Control) -> void:
+	_fight.add_child(bar)
+	_fight.move_child(bar, 0)
 
 
 func set_counter_window(open: bool) -> void:

@@ -44,7 +44,7 @@ func _physics_process(delta: float) -> void:
 	if _t < track and is_instance_valid(target) and target.get("dead") != true:
 		var want := target.global_position
 		global_position = global_position.lerp(Vector3(want.x, global_position.y, want.z), clampf(delta * 12.0, 0.0, 1.0))
-		if absf(want.y - global_position.y) < 3.0 and (target as Node).call("is_on_floor"):
+		if absf(want.y - global_position.y) < 3.0 and target.has_method("is_on_floor") and target.call("is_on_floor"):
 			global_position.y = want.y
 	var k := clampf(_t / delay, 0.0, 1.0)
 	# 다 되어 갈수록 빨리 돌고 안쪽이 차오르며 깜빡인다
