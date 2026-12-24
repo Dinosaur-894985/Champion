@@ -127,6 +127,11 @@ jobs:
           godot --headless --fixed-fps 60 -s res://tests/audio_test.gd 2>&1 | grep -vE 'Parameter "m" is null|mesh_get_surface_count' | tee audio.log
           grep -q "AUDIO => OK" audio.log
 
+      - name: 필살기 소리 점검 (터지는 순간의 소리, 이어지는 소리)
+        run: |
+          godot --headless --fixed-fps 60 -s res://tests/ult_sound_test.gd 2>&1 | grep -vE 'Parameter "m" is null|mesh_get_surface_count' | tee ultsound.log
+          grep -q "ULTSOUND => OK" ultsound.log
+
       - name: "자동 점검 (설정: 마우스 감도, 키 바꾸기, 화질, 저장)"
         run: |
           godot --headless --fixed-fps 60 -s res://tests/settings_test.gd 2>&1 | grep -vE 'Parameter "m" is null|mesh_get_surface_count' | tee settings.log

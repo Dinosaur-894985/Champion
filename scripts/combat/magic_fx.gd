@@ -57,7 +57,6 @@ func _physics_process(delta: float) -> void:
 
 func _strike() -> void:
 	_done = true
-	Audio.play("bolt_strike", get_parent())
 	UltFx.use(caster)
 	UltFx.thunder(get_parent(), global_position, radius)
 	_hit_bodies()

@@ -125,13 +125,14 @@ main 에 합쳐질 때마다 웹 버전이 자동으로 올라갑니다: https:/
 - `scripts/audio/audio_director.gd` 실제로 소리를 내는 부분 (효과음 묶음, 배경음악 교차, 음량 저장, 웹 미리 준비)
 - `scripts/audio/sound_bank.gd` 소리 목록 (자동 생성)
 - `audio/` 효과음과 배경음악 파일 (전부 코드로 합성한 오리지널, `audio/CREDITS.md`)
-- `tools/audio/` 소리를 만드는 파이썬 코드
+- `tools/audio/` 소리를 만드는 파이썬 코드 (필살기는 `ult_sounds.py`)
 - `fonts/` 글꼴: Pretendard(본문·버튼), Black Han Sans(제목·큰 글자) — 둘 다 OFL 라이선스
 - `tests/smoke_test.gd` 자동 점검 (허수아비 베기 + 자동 조종으로 AI와 대결)
 - `tools/team_test.sh` 2대2 방 점검 (게임 여러 개를 한 방에 모아 싸운다. `HUMANS=2~4`, `VIA=room`, `LEAVE=1`, `MODE=zone` 점령전)
 - `tests/conquest_test.gd` 점령전 규칙과 맵마다 자리·진영 점검 (`map=a`)
 - `tests/party_test.gd` 변칙 규칙 점검 (고르기, 규칙마다 바뀌는 것). `RULES=vampire,moon sh tools/team_test.sh` 로 방에서도
 - `tests/audio_test.gd` 소리 점검 (소리 이름 오타, 무기별 소리, 실제 대결에서 소리가 나는지)
+- `tests/ult_sound_test.gd` 필살기 15종 소리 점검 (터지는 순간의 소리, 이어지는 소리가 남지 않는지. `log=1` 이면 시각을 적는다)
 - `.github/workflows/build.yml` 자동 점검, Windows 실행 파일, 웹 버전 빌드
 
 ## 개발자용

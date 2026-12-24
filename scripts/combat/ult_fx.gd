@@ -1,6 +1,7 @@
 class_name UltFx
 extends RefCounted
 ## 대검 말고 나머지 필살기 14종의 이펙트 (2026-12). 플레이어와 AI, 온라인 상대가 같이 쓴다. 판정은 여기 없다.
+## 터지는 소리(ult_*)는 여기서 낸다: 화면과 같은 순간에 나고, 누가 쓰든 같다 (소리는 tools/audio/ult_sounds.py).
 ## 무기마다 색과 모양이 다르다 (STYLE). 모으기(cast) → 터지기(무기별 함수) → 맞음(hit) → 남는 흔적(crack·연기·불티).
 ##
 ##   한손검  얼음빛 검광      쌍단검  진분홍 그림자 베기   대낫    짙은 보라 영혼불    사슬낫  진홍 소용돌이
@@ -346,6 +347,8 @@ static func charge(parent: Node3D, effect: String, grow := 1.0) -> Charge:
 	ch.c = color(effect)
 	ch.grow = grow
 	parent.add_child(ch)
+	if effect == "snipe":
+		Audio.loop_on(ch, "ult_draw_loop", 0.0, maxf(grow * 0.6, 0.2))   # 당길수록 팽팽하게
 	return ch
 
 
@@ -430,8 +433,14 @@ static func hit(world: Node, effect: String, pos: Vector3, away: Vector3, power:
 			_smoke(s, 4, pos, away, st.deep, 0.8 * power, 2.6)
 	s.play(world, -1000.0, false, 3)
 	if big:
+		hit_sound(pos, power)
 		Vfx.shock(world, pos, 1.3 * power, 0.26, 0.026)
 		SkillFx.flash_light(world, pos, c, 1.6 + power, 3.5 + 2.0 * power, 0.22)
+
+
+## 제대로 맞은 한 방 밑에 까는 묵직한 소리. 셀수록 크고 낮다 (잘게 여러 번 때리는 것은 무기 소리만)
+static func hit_sound(pos: Vector3, power: float) -> void:
+	Audio.play("ult_hit", pos, lerpf(-5.0, 0.0, clampf(power - 0.5, 0.0, 1.0)), clampf(1.25 - 0.22 * power, 0.88, 1.12))
 
 
 ## 막아낸 자리: 방패·봉이 튕겨 내는 빛
@@ -467,6 +476,7 @@ static func parry(world: Node, pos: Vector3) -> void:
 	s.play(world, -1000.0, false, 3)
 	Vfx.shock(world, pos, 1.8, 0.3, 0.035)
 	SkillFx.flash_light(world, pos, c, 3.0, 5.0, 0.25)
+	Audio.play("ult_parry", pos)
 
 
 ## 순간이동하며 베고 지나간 자리
@@ -506,6 +516,7 @@ static func cross(world: Node, effect: String, at: Vector3, face: Vector3, radiu
 	s.play(world, -1000.0, false, 3)
 	Vfx.shock(world, at, 2.0, 0.3, 0.035)
 	SkillFx.flash_light(world, at, c, 2.6, 5.0, 0.28)
+	Audio.play("ult_cross", at)
 
 
 ## 날아가는 초승달 검기를 parent 에 붙인다 (앞 = -Z)
@@ -547,6 +558,7 @@ static func shatter(world: Node, effect: String, pos: Vector3, out: Vector3, pow
 	_bits(s, int(16 * power), pos, out, st.c, 3.0, 9.0)
 	_smoke(s, int(5 * power), pos, out, DUST, 0.8 * power, 2.4)
 	s.play(world, -1000.0, false, 2)
+	Audio.play("ult_shatter", pos, linear_to_db(clampf(power, 0.3, 1.5)))
 
 
 # ---------------- 쌍단검: 그림자 연무 ----------------
@@ -562,6 +574,7 @@ static func dance_cut(world: Node, from: Vector3, to: Vector3, target: Vector3, 
 	if last:
 		cross(world, "dance", target, face, 1.9)
 		return
+	Audio.play("ult_cut", to, 0.0, 0.94 + 0.05 * i)
 	# 매번 다른 기울기로 벤다
 	var b := _look(face if face.length() > 0.05 else Vector3.FORWARD) * Basis(Vector3.BACK, deg_to_rad([24.0, -32.0, 78.0, -64.0][i % 4]))
 	slash(world, Transform3D(b.scaled(Vector3.ONE * 1.7), to + Vector3.UP * 0.05), c, 165.0, 0.5, 0.05, 0.26)
@@ -585,6 +598,7 @@ static func spear_land(world: Node, pos: Vector3, dir: Vector3) -> void:
 		beam(world, pos, pos + (_dir() - dir * 0.6).normalized() * Vfx.rand(0.9, 1.7), c, 0.3, 0.22, true)
 	Vfx.shock(world, pos, 1.5, 0.26, 0.03)
 	SkillFx.flash_light(world, pos, c, 2.4, 5.0, 0.3)
+	Audio.play("ult_spear_land", pos)
 
 
 ## 뒤따라 날아와 내리찍는다
@@ -603,6 +617,7 @@ static func spear_slam(world: Node, feet: Vector3, radius: float) -> void:
 	s.play(world, feet.y, false, 1)
 	_throw_rocks(world, feet, 10, 5.5)
 	Vfx.shock(world, feet + Vector3.UP * 0.6, radius, 0.32, 0.03)
+	Audio.play("ult_spear_slam", feet)
 
 
 static func _throw_rocks(world: Node, feet: Vector3, n: int, speed: float, hot := 0.6) -> void:
@@ -635,6 +650,7 @@ class Wheel extends Node3D:
 			d.rotation_degrees.x = 90.0
 			d.position.z = -0.12 * i
 			_m.append(d.material_override as ShaderMaterial)
+		Audio.loop_on(self, "ult_wheel_loop", 0.0, 0.2)
 		if first_person:
 			return
 		# 바퀴 둘레로 쓸려 나가는 먼지
@@ -688,6 +704,7 @@ static func staff_end(world: Node, feet: Vector3, fwd: Vector3) -> void:
 	_dust_ring(s, feet, style("spinwall").deep, 1.9, 9)
 	_bits(s, 24, feet + Vector3.UP * 0.4, Vector3.UP * 1.4, c, 4.0, 11.0)
 	s.play(world, feet.y, false, 1)
+	Audio.play("ult_gale", feet + Vector3.UP)
 
 
 # ---------------- 수리검: 칼날 고리 ----------------
@@ -734,6 +751,7 @@ static func meteor_punch(world: Node, pos: Vector3, dir: Vector3, i: int) -> voi
 	_flames(s, 4, pos, dir * 1.6, c, 0.6, 4.5)
 	_bits(s, 12, pos, dir * 1.2, c, 4.0, 10.0)
 	s.play(world, -1000.0, false, 2)
+	Audio.play("ult_fist", pos, 0.0, 1.0 + 0.05 * i)
 
 
 ## 내리꽂기: 불기둥과 갈라진 땅
@@ -765,6 +783,7 @@ static func meteor_slam(who: Node3D, at: Vector3) -> void:
 	s.play(world, low, false, 2)
 	Vfx.shock(world, hit_pos, 2.4, 0.34, 0.04)
 	SkillFx.flash_light(world, hit_pos, c, 3.4, 7.0, 0.4)
+	Audio.play("ult_fist_slam", hit_pos)
 
 
 # ---------------- 사슬낫: 진홍 소용돌이 ----------------
@@ -817,6 +836,7 @@ static func vortex_end(world: Node, feet: Vector3, fwd: Vector3) -> void:
 		s.add(Vfx.T_STREAK, Vfx.GLOW, feet + d * 1.8 + Vector3.UP, d * Vfx.rand(4.0, 10.0) + Vector3(-d.z, 0, d.x) * 5.0, c, {"size": 0.08, "size2": 0.02, "life": Vfx.rand(0.25, 0.5), "stretch": 0.35, "drag": 2.0, "bright": 3.4})
 	s.play(world, feet.y, false, 2)
 	Vfx.shock(world, feet + Vector3.UP, 3.2, 0.34, 0.035)
+	Audio.play("ult_vortex_end", feet + Vector3.UP)
 
 
 # ---------------- 활: 관통 빛줄기 ----------------
@@ -852,6 +872,7 @@ static func snipe(who: Node3D, a: Vector3, b: Vector3, wall: Dictionary, power: 
 	SkillFx.flash_light(world, a, c, 2.4 + power * 1.6, 6.0, 0.3)
 	if not wall.is_empty():
 		shatter(world, "snipe", wall.position, wall.normal, 1.0 + power * 0.6)
+	Audio.play("ult_snipe", a, -3.0 * (1.0 - power), 1.12 - 0.14 * power)
 
 
 # ---------------- 망치: 땅 울리기 ----------------
@@ -902,6 +923,7 @@ static func leap_land(who: Node3D, feet: Vector3, radius: float) -> void:
 	rocks.play(world, glow(HOT))
 	Vfx.shock(world, feet + Vector3.UP * 0.7, radius * 1.1, 0.4, 0.045)
 	SkillFx.flash_light(world, feet + Vector3.UP * 1.0, c, 3.0, 8.0, 0.4)
+	Audio.play("ult_leap_land", feet)
 
 
 # ---------------- 권총: 총잡이의 춤 ----------------
@@ -924,6 +946,7 @@ static func gun_shot(world: Node, a: Vector3, b: Vector3) -> void:
 	s.add(Vfx.T_DOT, Vfx.GLOW, a - dir * 0.15, dir.cross(Vector3.UP) * 2.2 + Vector3.UP * 2.6, st.c, {"size": 0.018, "size2": 0.016, "life": 0.6, "grav": 11.0, "stretch": 0.2, "bright": 1.8})
 	s.play(world, -1000.0, false, 3)
 	SkillFx.flash_light(world, a, st.c, 2.0, 4.5, 0.1)
+	Audio.play("ult_shot", a)
 
 
 ## 구르며 이는 먼지
@@ -952,6 +975,7 @@ class Wall extends Node3D:
 		var mi := Vfx.plane(self, UltFx._shield_mesh(), UltFx.SHIELD, c, 2)
 		mi.scale = Vector3(size, size * 1.12, size)
 		_m = UltFx._vals(mi, {"amount": 0.7 if first_person else 1.0, "flash": 1.0, "open": 0.0, "clear": 0.85 if first_person else 0.0})
+		Audio.loop_on(self, "ult_rush_loop", 0.0, 0.2)
 		# 방패 양옆 바닥으로 갈라지는 먼지와 빛
 		_wake = Vfx.Sprites.new()
 		var deep: Color = UltFx.style("bulwark").deep
@@ -1016,6 +1040,7 @@ static func bulwark_end(world: Node, feet: Vector3, fwd: Vector3, slam: bool) ->
 	if slam:
 		crack(world, feet, c, 2.2)
 		_throw_rocks(world, feet, 14, 6.0)
+	Audio.play("ult_bulwark_end", at, 0.0 if slam else -2.0, 0.92 if slam else 1.05)
 
 
 # ---------------- 대낫: 영혼 수확 ----------------
@@ -1066,6 +1091,7 @@ static func reap_cut(world: Node, feet: Vector3, fwd: Vector3) -> void:
 		s.add(Vfx.T_DOT, Vfx.GLOW, feet + _dir(0.0) * 1.4, Vector3(Vfx.rand(-0.3, 0.3), Vfx.rand(0.7, 1.7), Vfx.rand(-0.3, 0.3)), st.c,
 				{"size": 0.07, "size2": 0.02, "life": Vfx.rand(0.9, 1.7), "delay": Vfx.rand(0.1, 0.7), "bright": 4.0})
 	s.play(world, feet.y, false, 1)
+	Audio.play("ult_reap_cut", feet + Vector3.UP)
 
 
 # ---------------- 마법 지팡이: 낙뢰 ----------------
@@ -1096,6 +1122,7 @@ static func thunder(world: Node, feet: Vector3, radius: float) -> void:
 	_throw_rocks(world, feet, 12, 6.0)
 	Vfx.shock(world, feet + Vector3.UP * 0.8, radius * 1.5, 0.38, 0.045)
 	SkillFx.flash_light(world, feet + Vector3.UP * 1.5, st.c, 5.0, 10.0, 0.4)
+	Audio.play("bolt_strike", feet + Vector3.UP, 3.0)
 
 
 ## 벼락이 떨어질 자리: 도는 고리와 채워지는 원. [재질, 가운데 모이는 빛]
@@ -1185,6 +1212,7 @@ static func storm_end(world: Node, feet: Vector3, radius: float) -> void:
 	s.play(world, feet.y, false, 1)
 	Vfx.shock(world, feet + Vector3.UP * 1.2, radius * 1.4, 0.38, 0.045)
 	SkillFx.flash_light(world, feet + Vector3.UP * 1.3, st.c, 2.6, 7.0, 0.35)
+	Audio.play("ult_storm_end", feet + Vector3.UP, 3.0)
 
 
 # ---------------- 첫 사용 멈칫 없애기 ----------------

@@ -99,6 +99,7 @@ class Tempest extends Node3D:
 		top_level = true
 		UltFx.use(owner_body)
 		_look = UltFx.storm(self, radius)
+		Audio.loop_on(self, "ult_storm_loop", 0.0, 0.3)
 
 	func _exit_tree() -> void:
 		if is_instance_valid(_wind):
@@ -171,7 +172,6 @@ class Tempest extends Node3D:
 		var at := global_position
 		UltFx.use(owner_body)
 		UltFx.storm_end(get_parent(), at, radius)
-		Audio.play("sp_whirl", at, 0.0, 1.15)
 		if live:
 			for f in UltKit.foes(owner_body, 60.0):
 				if _inside(f, radius * 1.25):

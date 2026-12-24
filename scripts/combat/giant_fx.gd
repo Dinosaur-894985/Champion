@@ -45,6 +45,7 @@ class Blade extends MeshInstance3D:
 	var _lv := 0
 	var _flash := 0.0
 	var _done := false
+	var _hum: AudioStreamPlayer3D    # 모으는 동안 땅이 떠는 소리
 	var _light: OmniLight3D    # 칼빛이 팔과 바닥을 비춘다
 
 	func _ready() -> void:
@@ -57,6 +58,7 @@ class Blade extends MeshInstance3D:
 		cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		if who == null or not who.is_inside_tree():
 			return
+		_hum = Audio.loop_on(self, "ult_charge_loop", -14.0, 0.0)
 		var world := who.get_parent()
 		_crack = Vfx.plane(world, GiantFx._flat_quad(1.8), FISSURE, GiantFx.gold(), -3)
 		var cm := _crack.material_override as ShaderMaterial
@@ -101,6 +103,7 @@ class Blade extends MeshInstance3D:
 			return
 		_k = clampf((scale.y - 0.6) / 2.2, 0.0, 1.0)
 		_m.set_shader_parameter("power", _k)
+		Audio.loop_level(_hum, lerpf(-14.0, 0.0, sqrt(_k)))
 		var feet := who.global_position
 		_crack.global_position = feet + Vector3.UP * 0.05
 		var cm := _crack.material_override as ShaderMaterial
@@ -137,6 +140,8 @@ class Blade extends MeshInstance3D:
 		if _done:
 			return
 		_done = true
+		if is_instance_valid(_hum):
+			_hum.queue_free()
 		for s in [_rise, _pull]:
 			if is_instance_valid(s):
 				s.fade_out = 0.25
@@ -174,6 +179,7 @@ static func level_up(world: Node, feet: Vector3, tip: Vector3, lv: int) -> void:
 		s.add(Vfx.T_STREAK, Vfx.GLOW, tip, d * Vfx.rand(3.0, 7.0), GiantFx.gold(), {"size": 0.07, "size2": 0.02, "life": Vfx.rand(0.2, 0.4), "stretch": 0.35, "grav": 9.0, "drag": 2.0, "bright": 3.5})
 	s.play(world, feet.y, false, 3)
 	SkillFx.flash_light(world, tip, GiantFx.gold(), 1.2 + 0.8 * lv, 5.0, 0.25)
+	Audio.play("ult_shatter", feet, -6.0 + 2.0 * lv, 1.1 - 0.12 * lv)
 
 
 ## ---------------- 터지기 ----------------
@@ -206,6 +212,7 @@ static func release(who: Node3D, feet: Vector3, fwd: Vector3, length: float, k: 
 	_debris(world, pts, ok, side, fwd, length, k)
 	Vfx.shock(world, feet + fwd * 1.6 + Vector3.UP * 0.7, 2.6 + 1.6 * k, 0.38, 0.03 + 0.02 * k)
 	_run_light(world, pts, fwd, k)
+	Audio.play("ult_fissure", feet + fwd * 1.5, -4.0 * (1.0 - k), 1.1 - 0.16 * k)
 
 
 ## 바닥 금: 바닥 높이를 따라가는 띠 하나
@@ -354,6 +361,7 @@ static func hit(world: Node, pos: Vector3, away: Vector3, power: float) -> void:
 	s.play(world, -1000.0, false, 3)
 	Vfx.shock(world, pos, 1.5 * power, 0.28, 0.03)
 	SkillFx.flash_light(world, pos, GiantFx.gold(), 2.2 + power, 4.0 + 2.5 * power, 0.25)
+	UltFx.hit_sound(pos, power)
 
 
 ## 셰이더 값은 한 번 넣어 둔 것만 트윈으로 움직일 수 있다

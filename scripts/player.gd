@@ -4419,7 +4419,6 @@ func _ult_begin(fwd: Vector3) -> void:
 			velocity += fwd * float(_sp.lunge)
 			_shake = 0.6 + k * 0.7
 			_kick.x += deg_to_rad(-5.0 - 4.0 * k)
-			_play("slam", 0.9 - k * 0.1)
 			if is_instance_valid(_ult_blade):
 				_ult_blade.release()
 		"dance":
@@ -4480,7 +4479,6 @@ func _ult_begin(fwd: Vector3) -> void:
 			_kick.x += deg_to_rad(-3.0 - 4.0 * k)
 			_shake = 0.3 + 0.4 * k
 			_play("arrow_release", 0.8)
-			_play("bolt_strike", 1.4, -6.0)
 		"leap":
 			var spot := global_position + fwd * 8.0
 			var t := _ult_aimed(float(_sp.leap_range), 0.85)
@@ -4548,7 +4546,6 @@ func _ult_update(delta: float, fwd: Vector3) -> void:
 				UltKit.crescent(get_parent(), self, camera.global_position + dir * 0.8 + Vector3.DOWN * 0.3, dir.normalized(),
 						_ult_info(float(_sp.damage)), true, float(_sp.wave_speed), float(_sp.wave_life))
 				_play(_wsnd("swing_heavy"), 1.1)
-				_play("sp_whirl", 1.2, -4.0)
 				_kill_weapon_tween()
 				_weapon_tween = create_tween()
 				_tween_pose(_weapon_tween, Weapons.fp_pose(weapon, "rest") if not _sp.has("fp") else _sp.fp.strike, 0.1, Tween.TRANS_EXPO, Tween.EASE_OUT)
@@ -4604,7 +4601,6 @@ func _ult_update(delta: float, fwd: Vector3) -> void:
 					UltFx.use(self)
 					UltFx.spear_slam(get_parent(), global_position, float(_sp.slam_radius))
 					_shake = maxf(_shake, 0.5)
-					_play("slam", 1.1)
 					_weapon_root.visible = true
 					_attack_timer = 0.0
 				else:
@@ -4645,7 +4641,6 @@ func _ult_update(delta: float, fwd: Vector3) -> void:
 					UltKit.strike(self, b, info)
 				UltFx.use(self)
 				UltFx.leap_land(self, global_position, float(_sp.radius))
-				_play("sp_quake")
 				_shake = 1.2
 				_kick.x += deg_to_rad(-6.0)
 				_attack_timer = 0.0
@@ -4697,7 +4692,6 @@ func _ult_update(delta: float, fwd: Vector3) -> void:
 				for b in UltKit.in_radius(self, global_position, float(_sp.cut_radius), fwd, 0.0):
 					UltKit.strike(self, b, _ult_info(WeaponKit.reap_damage(_sp, b)))
 				_play(_wsnd("swing_heavy"), 0.85)
-				_play("slam", 1.1, -3.0)
 				_kick.x += deg_to_rad(-6.0)
 				_shake = 0.8
 
@@ -4733,7 +4727,6 @@ func _bulwark_update(delta: float, fwd: Vector3) -> void:
 		UltKit.strike(self, b, _ult_info(dmg, {"knockdown": slam}))
 	UltFx.use(self)
 	UltFx.bulwark_end(get_parent(), global_position + fwd * 1.6, fwd, slam)
-	_play("slam", 1.0 if slam else 1.2)
 	_shake = 1.0 if slam else 0.6
 	_kick.x += deg_to_rad(-4.0)
 	if slam:
@@ -4758,7 +4751,6 @@ func _vow_counter(attacker: Node3D) -> void:
 	_tween_pose(_weapon_tween, _sp.fp.strike, 0.08, Tween.TRANS_EXPO, Tween.EASE_OUT)
 	_tween_pose(_weapon_tween, _sp.fp.windup, 0.1, Tween.TRANS_EXPO, Tween.EASE_OUT)
 	_play(_wsnd("swing_heavy"), 1.2)
-	_play("sp_shadow", 1.1, -3.0)
 	combat_event.emit("맹세의 반격!", UltKit.C_VOW)
 	_attack_timer = 0.0
 
@@ -4778,7 +4770,7 @@ func _meteor_update(delta: float, fwd: Vector3) -> void:
 				_ult.next = float(_sp.gap)
 				UltKit.strike(self, t, _ult_info(float(_sp.open_damage), {"react": "stagger", "push": 0.5, "lift": 7.5}))
 				velocity = Vector3(0, 7.5, 0)
-				_play("sp_takedown", 1.2, -2.0)
+				_play("ult_fist", 0.85)
 				_attack_timer = float(_sp.gap) * (int(_sp.strikes) + 2) + 0.2
 				_shake = 0.5
 			elif _attack_timer <= 0.0:
@@ -4813,7 +4805,6 @@ func _meteor_update(delta: float, fwd: Vector3) -> void:
 				_weapon_tween = create_tween()
 				var pose: Array = MoveSet.MOVES.slash1.fp.strike if i % 2 == 0 else MoveSet.MOVES.slash2.fp.strike
 				_tween_pose(_weapon_tween, Weapons.fp_pose(weapon, "rest") if last else pose, float(_sp.gap) * 0.8, Tween.TRANS_EXPO, Tween.EASE_OUT)
-				_play(_wsnd("hit") if not last else "slam", 1.0 + i * 0.06, -3.0)
 				_roll = deg_to_rad(5.0) * (1.0 if i % 2 == 0 else -1.0)
 				if last:
 					UltFx.use(self)
