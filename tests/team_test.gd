@@ -210,7 +210,9 @@ func _lobby(now: int) -> bool:
 	_wait_ms = 0
 	if _phase == 1:
 		t.message.connect(_count_traffic)
-		t.start_match({"map": "b", "wins": 2, "mix": 7, "diff": "easy", "mode": _mode, "rules": _rules, "rseed": 77})
+		# rseed 106: 깜짝 규칙이 흡혈+난사 → 무기 뽑기+필살기 → 빨리 감기+날리기 순으로 나온다.
+		# 한 방 승부·달나라가 나오는 씨앗이면 때릴 틈 없이 끝나 '손님이 AI 를 때렸나'를 볼 수 없다 (둘은 party_test 가 본다)
+		t.start_match({"map": "b", "wins": 2, "mix": 7, "diff": "easy", "mode": _mode, "rules": _rules, "rseed": 106})
 	else:
 		if _game.hud.menu_kind() != "team_lobby":
 			_fail.append("menu after match is %s" % _game.hud.menu_kind())
