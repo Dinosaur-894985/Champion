@@ -67,6 +67,7 @@ var _vignette: TextureRect
 var _counter_vignette: TextureRect
 var _counter := 0.0
 var _overlay: Control
+var _map_backdrop: MapBackdrop   # 맵을 고르는 메뉴 뒤의 맵 사진
 var _menu_title: Label
 var _menu_sub: Label
 var _menu_buttons: VBoxContainer
@@ -84,7 +85,7 @@ var _away_hint: Label            # 웹: 돌아왔을 때 "화면을 누르면 �
 
 ## 조작법. {행동} 자리에는 설정에서 고른 키 이름이 들어간다 (scripts/settings/game_settings.gd)
 const HELP_TEXT := "{move}  이동    {jump}  점프\n앞으로 가면 저절로 점점 빨라져 달림\n{move_left} / {move_right} / {move_back} 두 번 빠르게  그쪽으로 피하기\n{crouch}  앉기 — 달리다 누르면 슬라이딩 ({emote} 톡 쳐도 됨 · 슬라이딩 중 {jump}: 점프)\n{emote} 꾹  감정 표현 — 마우스로 고르고 떼기 (움직이면서도 됨)\n벽을 보고 {move_forward} + {jump}  벽 타고 오르기 / 벽 옆을 달리다 {jump}  벽 달리기\n{attack} 연타  연속기 — 이어 누를 때 마우스를 위/아래로 움직이면 갈래가 바뀜\n    옆 네 번: 회전 베기 / 위로 이어: 쪼개기 / 아래로 이어: 꿰뚫기\n달리며 {attack}  달려 찌르기 / 슬라이딩 중 {attack}  다리 베기(넘어뜨림)\n벽을 달리다(벽 차고 뛴 직후) {attack}  벽 차고 베기\n{attack} 길게  차지 베기    {heavy_attack}  보조 동작: 내려찍기 (막기를 깨뜨림)\n수리검: {heavy_attack} 던지기 (6장, 빛나는 떨어진 것에 다가가면 끌려와 주움 · 공중에서도 던짐) · {attack} 길게 놓으면 세 장 · 맨몸: 주먹과 발차기\n{block}  막기 — 그냥 막아도 피해 절반 · 위/옆/아래 방향까지 맞추면 완벽 막기(상대 휘청, 바로 반격)\n{grab}  잡아 던지기 · 금 간 돌기둥을 쳐서 상대 쪽으로 쓰러뜨리기\n바람 발판을 밟으면 높이 날아오름 → 날아가며 {attack}하면 낙하 찍기\n휘두르기 시작 직후 {block}/{grab}  속임수 · 아슬하게 피한 직후 {attack}  반격\n{skill1} / {skill2}  특수 스킬    {special}  무기 필살기    Esc  메뉴"
-const HELP2_TEXT := "높은 곳에서 {attack} (아래를 보며)  낙하 찍기\n공중에서 {attack}  공중 베기\n난간에 매달림  {jump} 올라서기 / {attack} 뛰어올라 베기 / {move_back} 놓기\n짚라인 끝에서 {grab}  타기 (양쪽 다) · 공중에서 줄에 닿으면 바라보는 쪽으로 이어 타기 ({jump} 뛰어내리기)\n강한 공격으로 상대를 낭떠러지로 밀어 떨어뜨리기"
+const HELP2_TEXT := "높은 곳에서 {attack} (아래를 보며)  낙하 찍기\n공중에서 {attack}  공중 베기\n난간에 매달림  {jump} 올라서기 / {attack} 뛰어올라 베기 / {move_back} 놓기\n짚라인 끝에서 {grab}  타기 (양쪽 다) · 공중에서 줄에 닿으면 바라보는 쪽으로 이어 타기 (내릴 땐 {jump})\n강한 공격으로 상대를 낭떠러지로 밀어 떨어뜨리기"
 
 
 class Crosshair extends Control:
@@ -693,6 +694,8 @@ func _make_overlay() -> Control:
 	# 뒤 경기장이 비치는 짙은 남색 막 + 비스듬한 색 띠 (scripts/ui/ui_style.gd 의 색)
 	var panel := Backdrop.new()
 	panel.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_map_backdrop = MapBackdrop.new()
+	panel.add_child(_map_backdrop)
 	var center := CenterContainer.new()
 	center.set_anchors_preset(Control.PRESET_FULL_RECT)
 	panel.add_child(center)
@@ -742,10 +745,27 @@ func _make_overlay() -> Control:
 
 ## 메뉴 뒤 막: 짙은 남색 + 왼쪽 아래와 오른쪽 위의 비스듬한 색 띠
 class Backdrop extends Control:
+	const VEIL := 0.78
+	const PHOTO_VEIL := [0.28, 0.62]   # 맵 사진이 깔렸을 때: 양옆은 맵이 잘 보이게, 글자가 있는 가운데는 짙게
+	var photo := false:
+		set(v):
+			if v != photo:
+				photo = v
+				queue_redraw()
+
 	func _draw() -> void:
 		var w := size.x
 		var h := size.y
-		draw_rect(Rect2(Vector2.ZERO, size), Color(UiStyle.NAVY_DEEP, 0.78))
+		if photo:
+			var side := Color(UiStyle.NAVY_DEEP, PHOTO_VEIL[0])
+			var mid := Color(UiStyle.NAVY_DEEP, PHOTO_VEIL[1])
+			var xs := [0.0, w * 0.2, w * 0.8, w]
+			var cs := [side, mid, mid, side]
+			for i in 3:
+				draw_polygon(PackedVector2Array([Vector2(xs[i], 0), Vector2(xs[i + 1], 0), Vector2(xs[i + 1], h), Vector2(xs[i], h)]),
+						PackedColorArray([cs[i], cs[i + 1], cs[i + 1], cs[i]]))
+		else:
+			draw_rect(Rect2(Vector2.ZERO, size), Color(UiStyle.NAVY_DEEP, VEIL))
 		var k := h * 0.35
 		draw_colored_polygon(PackedVector2Array([Vector2(-40, h), Vector2(w * 0.10, h), Vector2(w * 0.10 + k * 0.6, h * 0.4), Vector2(-40 + k * 0.6, h * 0.4)]), Color(UiStyle.TEAL, 0.10))
 		draw_colored_polygon(PackedVector2Array([Vector2(w * 0.12, h), Vector2(w * 0.135, h), Vector2(w * 0.135 + k * 0.6, h * 0.4), Vector2(w * 0.12 + k * 0.6, h * 0.4)]), Color(UiStyle.GOLD, 0.22))
@@ -1038,6 +1058,13 @@ func show_menu(kind: String) -> void:
 			for n in CharacterBuild.PRESET_ORDER:
 				var b := CharacterBuild.preset(n)
 				_add_button("%s   ·   %s" % [n, b.summary()], "vs_preset:" + n, false, 760)
+			# 상대가 많아 화면보다 길다: 상대 버튼만 스크롤 칸에 옮겨 담는다
+			var list := VBoxContainer.new()
+			list.add_theme_constant_override("separation", 10)
+			for row in _menu_buttons.get_children():
+				if not row.is_queued_for_deletion():
+					row.reparent(list, false)
+			_menu_buttons.add_child(_scroll_box(list))
 			_add_button("뒤로", "back")
 	if kind in ["pause", "win", "lose", "tutorial_done", "boss_win", "boss_lose"] and not OS.has_feature("web"):
 		_add_button("게임 종료", "quit")
@@ -1066,6 +1093,8 @@ func show_menu(kind: String) -> void:
 	_menu_title.add_theme_color_override("font_color", tc)
 	_menu_title.add_theme_color_override("font_outline_color", UiStyle.INK_LINE)
 	_overlay.visible = kind != "start"
+	_map_backdrop.show_choice(_backdrop_map())
+	(_overlay as Backdrop).photo = _map_backdrop.visible
 	_home_button.visible = kind != "start"
 	_fight.visible = false
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
@@ -1479,6 +1508,21 @@ func _score_text() -> String:
 	return "\n경기 결과  %d : %d" % [Game.match_wins[0], Game.match_wins[1]]
 
 
+## 메뉴 뒤에 보여 줄 맵 사진 (맵을 고르는 화면과 거기서 이어지는 화면만. "" = 뒤 경기장 그대로)
+func _backdrop_map() -> String:
+	if not _menu_kind in ["opponent", "presets", "online", "online_wait", "rules", "team_lobby"]:
+		return ""
+	var team = Net.link().team
+	if team == null:
+		return Game.get_map_choice()
+	if team.coop():
+		return ""   # 보스전은 맵을 고르지 않는다
+	if team.is_host():
+		return Game.get_map_choice()
+	var m := str(Net.link().settings.get("map", "a"))   # 손님: 방장이 고른 맵
+	return m if Arena.MAPS.has(m) or m == "random" else "a"
+
+
 ## 상대 고르기 화면: 맵 고르기 (고른 것이 밝게). 맵마다 지형과 테마가 한 벌로 정해져 있다
 func _add_arena_row() -> void:
 	var items := []
@@ -1528,7 +1572,7 @@ func _add_difficulty_row(with_info := true) -> void:
 	info.text = DIFFICULTY_INFO[now]
 	info.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	info.add_theme_font_size_override("font_size", 15)
-	info.add_theme_color_override("font_color", Color(1, 1, 1, 0.7))
+	info.add_theme_color_override("font_color", Color(0.86, 0.9, 1.0))
 	_menu_buttons.add_child(info)
 	var gap := Control.new()
 	gap.custom_minimum_size = Vector2(0, 6)
@@ -1705,9 +1749,28 @@ func _add_records() -> void:
 			grid.add_child(gap2)
 		for sk in played.slice(0, 6):
 			_record_row(grid, "스킬 · " + str(CharacterBuild.SKILLS[sk].name), r.skills[sk])
-	var center := CenterContainer.new()
-	center.add_child(grid)
-	_menu_buttons.add_child(center)
+	_menu_buttons.add_child(_scroll_box(grid))
+
+
+## 화면보다 길어질 수 있는 목록을 담는 칸: 넘치면 마우스 휠이나 오른쪽 막대로 내려 본다.
+## 제목과 아래 버튼은 늘 화면 안에 남는다.
+const SCROLL_REST := 340.0   # 제목·설명·뒤로 버튼·위아래 여백이 쓰는 높이
+
+func _scroll_box(content: Control) -> ScrollContainer:
+	var sc := ScrollContainer.new()
+	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	sc.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	var pad := MarginContainer.new()
+	pad.add_theme_constant_override("margin_right", 20)   # 막대가 글자에 붙지 않게
+	pad.add_child(content)
+	sc.add_child(pad)
+	var fit := func() -> void:
+		sc.custom_minimum_size.y = minf(pad.get_combined_minimum_size().y, get_viewport().get_visible_rect().size.y - SCROLL_REST)
+	pad.minimum_size_changed.connect(fit)
+	sc.ready.connect(fit)
+	get_viewport().size_changed.connect(fit)
+	sc.tree_exiting.connect(func(): get_viewport().size_changed.disconnect(fit))
+	return sc
 
 
 func _record_row(grid: GridContainer, title: String, rec: Array) -> void:
@@ -1744,6 +1807,7 @@ func _record_row(grid: GridContainer, title: String, rec: Array) -> void:
 # ---------------- 끝내기 연출 ----------------
 
 var _bars: Array[ColorRect] = []
+var _cine_hid: Array[CanvasItem] = []   # 연출하는 동안 숨긴 것 (끝나면 이것만 되돌린다)
 
 
 ## 결정타 연출: 위아래 검은 띠가 들어오고, 싸울 때 쓰던 막대와 조준점은 숨긴다
@@ -1759,11 +1823,19 @@ func cinematic(on: bool) -> void:
 			_root.add_child(b)
 			_root.move_child(b, _big_label.get_index())
 			_bars.append(b)
-	for c in _root.get_children():
-		if c == _big_label or c == _big_sub or c == _overlay or (c is ColorRect and c in _bars) or c == _vignette or c == _flash_rect or c == _match_fx:
-			continue
-		if c is CanvasItem:
-			c.visible = not on
+	if on:
+		for c in _root.get_children():
+			if c == _big_label or c == _big_sub or c == _overlay or (c is ColorRect and c in _bars) or c == _vignette or c == _flash_rect or c == _match_fx:
+				continue
+			if c is CanvasItem and c.visible:
+				c.visible = false
+				_cine_hid.append(c)
+	else:
+		# 원래 보이던 것만 되돌린다. 처음 화면이나 투명한 불러오는 화면까지 켜면 마우스를 가로막는다
+		for c in _cine_hid:
+			if is_instance_valid(c):
+				c.visible = c != _fight or _menu_kind == ""   # 그사이 메뉴를 열었으면 경기 화면은 숨긴 채로
+		_cine_hid.clear()
 	var h := view.y * 0.1 if on else 0.0
 	var tw := create_tween().set_parallel(true).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 	tw.set_speed_scale(1.0 / maxf(Engine.time_scale, 0.05))   # 느린 화면에서도 제 빠르기로
@@ -1949,6 +2021,7 @@ func _on_editor_finished(saved: bool) -> void:
 func hide_menu() -> void:
 	_anim_kind = ""
 	_overlay.visible = false
+	_map_backdrop.show_choice("")
 	_fight.visible = true
 	_use_start(false)
 	_menu_kind = ""

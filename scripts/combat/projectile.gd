@@ -62,6 +62,7 @@ const SHIELD_RANGE := 17.0      # 던진 방패가 나가는 거리 (더 가면 
 const SHIELD_BACK := 24.0       # 돌아올 때 빠르기 (점점 빨라진다)
 const SHIELD_RADIUS := 0.65     # 방패는 넓어서 몸에서 이만큼 떨어져 지나가도 맞는다
 const SHIELD_BACK_RADIUS := 0.9 # 돌아올 때는 조금 더 넉넉하게
+const SHIELD_TARGET_RADIUS := 1.1  # 돌아오는 방패가 연습용 표적에 닿는 거리 (과녁 반지름 0.55 + 방패)
 const SHIELD_BACK_DAMAGE := 0.6 # 돌아오며 맞으면 던질 때 피해의 이만큼
 var _touched := []              # 방패: 이번 길에서 이미 닿은 상대 (한 번 던져 같은 상대를 두 번 때리지 않게)
 var _returning := false        # 방패: 던진 사람 손으로 돌아가는 중
@@ -308,6 +309,18 @@ func _come_back(hit := false) -> void:
 		remove_from_group("projectiles")
 
 
+## 돌아오는 길에 닿은 연습용 표적을 모두 맞힌다 (표적은 싸우는 상대가 아니라 UltKit.foes 에 없다)
+func _touch_targets(from: Vector3, to: Vector3) -> void:
+	for n in get_tree().get_nodes_in_group("practice_targets"):
+		var t := n as PracticeTarget
+		if t.down or t in _touched:
+			continue
+		var c := t.center()
+		var cl := Geometry3D.get_closest_point_to_segment(c, from, to)
+		if cl.distance_to(c) < SHIELD_TARGET_RADIUS and _clear(from, cl, t):
+			_strike_back(t, (to - from).normalized())
+
+
 func _fly_back(delta: float) -> void:
 	_back_t += delta
 	if not is_instance_valid(thrower) or thrower.get("dead") == true:
@@ -319,6 +332,7 @@ func _fly_back(delta: float) -> void:
 	var near := _shield_touch(from, next, SHIELD_BACK_RADIUS)
 	if near != null:
 		_strike_back(near, (to - from).normalized())
+	_touch_targets(from, next)
 	global_position = next
 	_model.rotate_object_local(Vector3.UP, SPIN * delta)
 	if global_position.distance_to(to) < 0.7 or _back_t > 2.0:
