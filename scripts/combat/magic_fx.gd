@@ -31,6 +31,7 @@ static func bolt(world: Node, by: Node3D, spot: Vector3, aim_at: Node3D, hit_inf
 
 
 func _ready() -> void:
+	UltFx.use(caster)
 	_mark = UltFx.thunder_mark(self, radius)
 	Audio.play("bolt_warn", self)
 
@@ -57,6 +58,7 @@ func _physics_process(delta: float) -> void:
 func _strike() -> void:
 	_done = true
 	Audio.play("bolt_strike", get_parent())
+	UltFx.use(caster)
 	UltFx.thunder(get_parent(), global_position, radius)
 	_hit_bodies()
 	queue_free()
@@ -93,6 +95,7 @@ func _hit_bodies() -> void:
 		elif body.has_method("take_hit"):
 			result = str(body.take_hit(info, flat, caster if is_instance_valid(caster) else self))
 		if result in ["hit", "guard_broken", "wrong_guard"]:
+			UltFx.use(caster)
 			UltFx.hit(get_parent(), "bolt", (body as Node3D).global_position + Vector3(0, 1.2, 0), flat, 1.4)
 			Fx.hitstop(get_parent(), 0.09)
 		if is_instance_valid(caster) and caster.has_method("on_bolt_result"):

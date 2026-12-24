@@ -557,7 +557,7 @@ func one_way() -> float:
 
 static func build_to_dict(b: CharacterBuild) -> Dictionary:
 	return {"name": b.name, "weapon": b.weapon, "stats": b.stats.duplicate(), "skills": b.skills.duplicate(),
-		"color": b.color, "skin": b.skin, "hair": b.hair, "body": b.body, "parts": b.parts.duplicate()}
+		"color": b.color, "skin": b.skin, "hair": b.hair, "body": b.body, "parts": b.parts.duplicate(), "paint": b.paint.duplicate()}
 
 
 ## 받은 캐릭터 정보를 규칙대로 확인한다 (규칙에 안 맞으면 null: 점수를 부풀린 캐릭터는 받지 않는다)
@@ -589,4 +589,5 @@ static func build_from_dict(d) -> CharacterBuild:
 		for p in CharacterBuild.PART_ORDER:
 			if CharacterBuild.valid_part(p, str(pt.get(p, ""))):
 				b.parts[p] = str(pt[p])
+	b.paint = WeaponMastery.clean(d.get("paint", {}))
 	return b if b.is_valid() else null
