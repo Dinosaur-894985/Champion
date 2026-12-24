@@ -27,7 +27,7 @@ signal match_found                  # 빠른 대전: 상대를 찾았다 (잠시
 
 signal team_changed                 # 2대2 대기방: 사람·자리·설정이 바뀌었다
 
-const PROTO := 7                    # 서로 다른 버전끼리는 이어지지 않게 (2: 위치에 보낸 시각을 붙인다, 3: 2대2 방, 4: 새 무기 3종, 5: E·F 맵, 6: 자리 바꾸기·벽 세우기·스킬 훔치기, 7: 점령전)
+const PROTO := 9                    # 서로 다른 버전끼리는 이어지지 않게 (2: 위치에 보낸 시각을 붙인다, 3: 2대2 방, 4: 새 무기 3종, 5: E·F 맵, 6: 자리 바꾸기·벽 세우기·스킬 훔치기, 7: 점령전, 8: 감정 표현, 9: 변칙 규칙)
 const DEFAULT_PORT := 24680
 const PING_EVERY := 1.0
 
@@ -557,7 +557,7 @@ func one_way() -> float:
 
 static func build_to_dict(b: CharacterBuild) -> Dictionary:
 	return {"name": b.name, "weapon": b.weapon, "stats": b.stats.duplicate(), "skills": b.skills.duplicate(),
-		"color": b.color, "skin": b.skin, "hair": b.hair, "body": b.body, "parts": b.parts.duplicate()}
+		"color": b.color, "skin": b.skin, "hair": b.hair, "body": b.body, "parts": b.parts.duplicate(), "paint": b.paint.duplicate()}
 
 
 ## 받은 캐릭터 정보를 규칙대로 확인한다 (규칙에 안 맞으면 null: 점수를 부풀린 캐릭터는 받지 않는다)
@@ -589,4 +589,5 @@ static func build_from_dict(d) -> CharacterBuild:
 		for p in CharacterBuild.PART_ORDER:
 			if CharacterBuild.valid_part(p, str(pt.get(p, ""))):
 				b.parts[p] = str(pt[p])
+	b.paint = WeaponMastery.clean(d.get("paint", {}))
 	return b if b.is_valid() else null

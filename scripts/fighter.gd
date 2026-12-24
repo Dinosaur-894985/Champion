@@ -20,6 +20,8 @@ var skills: SkillKit
 var guard_dir := AttackDir.SIDE
 var sm := StateMachine.new()    # 행동 상태
 var safe_t := 0.0                # 점령전: 다시 나온 직후 다치지 않는 남은 시간 (scripts/net/conquest.gd)
+signal emoted(id: String)        # 감정 표현을 시작했다 (Emote.LIST). 온라인이면 상대 화면에도 보낸다
+signal emote_stopped             # 도중에 멈췄거나 끝났다
 var decoy: Decoy                # 내가 남긴 분신 (AI 가 노린다)
 var blocking: bool:
 	get: return sm.state == "block"
@@ -65,6 +67,37 @@ func hit_by(_info: Dictionary, _attacker: Node3D) -> String:
 
 func take_grab(_info: Dictionary, _attacker: Node3D) -> String:
 	return "none"
+
+
+## 맞아서 체력이 lost 만큼 줄었다 (맞은 쪽 컴퓨터에서만). 변칙 규칙의 날리기와 흡혈 (scripts/net/party_rules.gd)
+func party_hit(lost: int, attacker: Node3D, info: Dictionary) -> void:
+	if lost <= 0 or PartyRules.active.is_empty() or not (attacker is Fighter):
+		return
+	if PartyRules.on("vampire"):
+		if attacker is NetDuelist:
+			(attacker as NetDuelist).link.send_drain(self, attacker, lost)   # 체력은 그 몸을 움직이는 컴퓨터가 안다
+		else:
+			(attacker as Fighter).drain(lost)
+	if PartyRules.on("fling") and not dead and not _in_special() and float(info.get("pull", 0.0)) <= 0.0:
+		var away := global_position - attacker.global_position
+		away.y = 0.0
+		away = away.normalized() if away.length() > 0.05 else global_basis.z
+		var f := PartyRules.fling(lost)
+		call("apply_throw", away * f.x + Vector3.UP * f.y)
+
+
+## 흡혈: 내가 준 피해의 일부를 되찾는다
+func drain(damage: int) -> void:
+	if dead or damage <= 0 or hp >= max_hp:
+		return
+	hp = mini(hp + maxi(1, roundi(damage * PartyRules.DRAIN)), max_hp)
+	emit_signal("hp_changed", hp, max_hp)
+	SkillFx.ring(get_parent(), global_position + Vector3.UP * 0.1, Color(1.0, 0.3, 0.4), 1.1, 0.3)
+
+
+## 필살기를 쓰는 중인가 (맞아도 밀려나지 않는다)
+func _in_special() -> bool:
+	return sm.state == "special"
 
 
 ## 상대 공격이 빗나갔다고 알려 준다. 막 피한 참이면 true

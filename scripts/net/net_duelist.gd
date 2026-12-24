@@ -385,6 +385,9 @@ func _footsteps(delta: float) -> void:
 
 # ---------------- AI 판단 끄기 ----------------
 
+func on_target_emote(_id: String) -> void:
+	pass   # 받아 줄지는 상대가 정한다
+
 func _think() -> void:
 	pass
 

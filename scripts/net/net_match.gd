@@ -58,6 +58,8 @@ func _ready() -> void:
 	player.charge_started.connect(func(): net.send({"t": "charge"}))
 	player.feinted.connect(func(): net.send({"t": "feint"}))
 	player.ult_event.connect(func(kind: String): net.send({"t": "ult", "k": kind}))
+	player.emoted.connect(func(id: String): net.send({"t": "emo", "e": id}))
+	player.emote_stopped.connect(func(): net.send({"t": "emo", "e": ""}))
 	player.died.connect(_on_local_died)
 	player.skills.used.connect(_send_skill)
 	player.skills.ended.connect(func(sk: String):
@@ -163,6 +165,11 @@ static func vec(v) -> Vector3:
 ## 상대가 세운 벽을 내가 쳤다: 내구도는 세운 쪽이 정한다 (SkillWall.take_hit 이 부른다)
 func send_wall_hit(_owner: Fighter, dmg: int) -> void:
 	net.send({"t": "wh", "d": dmg})
+
+
+## 흡혈(변칙 규칙): 내가 맞은 만큼 때린 상대가 체력을 되찾는다
+func send_drain(_victim: Fighter, _by: NetDuelist, dmg: int) -> void:
+	net.send({"t": "drain", "d": dmg})
 
 
 ## 상대가 자리를 바꾸자고 했다: 내가 바뀔 수 있으면 상대 자리로 옮겨 가고, 있던 자리를 알려 준다
@@ -280,8 +287,13 @@ func _on_msg(m: Dictionary) -> void:
 				puppet.net_skill(sk, m)
 				if sk == "swap":
 					_on_swap(m)
+		"emo":
+			puppet.show_emote(str(m.get("e", "")))
 		"swr":
 			_on_swap_answer(m)
+		"drain":
+			if not game.round_over:
+				player.drain(clampi(int(m.get("d", 0)), 0, 999))
 		"wh":
 			if is_instance_valid(player.skill_wall):
 				player.skill_wall.hurt(clampi(int(m.get("d", 0)), 0, 999), player.global_position - puppet.global_position)

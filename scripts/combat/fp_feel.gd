@@ -203,10 +203,10 @@ static func swing_dir(fp: Dictionary) -> Vector3:
 # ---------------- 맞는 자리 연출 ----------------
 
 ## 무기마다 다른 '맞는 순간' 모양. pos 맞은 자리, dir 때린 방향(나 → 상대), axis 휘두른 방향(화면 기준을 세상으로 옮긴 것)
-static func impact(world: Node, pos: Vector3, dir: Vector3, axis: Vector3, weapon: String, big: bool, accent: Color) -> void:
+static func impact(world: Node, pos: Vector3, dir: Vector3, axis: Vector3, weapon: String, big: bool, accent: Color, paint := "") -> void:
 	if world == null:
 		return
-	var st: Dictionary = SwingTrail.STYLES.get(weapon, SwingTrail.STYLES.sword)
+	var st: Dictionary = SwingTrail.look(weapon, paint)
 	var head: Color = st.head
 	var tail: Color = st.tail
 	var k := 1.35 if big else 1.0

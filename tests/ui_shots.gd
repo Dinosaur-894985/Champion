@@ -62,23 +62,27 @@ func _menus() -> void:
 	# 사진은 그 프레임이 다 그려진 뒤에 찍히므로, 찍는 프레임과 화면을 바꾸는 프레임을 나눈다
 	if _frame == 40:
 		_shot("u1_start_menu")
-	if _frame == 45:
-		hud.open_build_editor(_game.player.build)
-	if _frame == 55:
-		hud._editor._desc.text = "점멸: " + CharacterBuild.SKILLS.blink.desc
-	if _frame == 60:
-		_shot("u2_build_editor")
+	if _frame == 41:
+		hud.open_home_group("play")
+	if _frame == 64:
+		_shot("u1b_start_group")
 	if _frame == 65:
-		hud._editor.finished.emit(false)
-	if _frame == 70:
-		hud.show_menu("opponent")
+		hud.open_build_editor(_game.player.build)
+	if _frame == 75:
+		hud._editor._desc.text = "점멸: " + CharacterBuild.SKILLS.blink.desc
 	if _frame == 80:
-		_shot("u3_opponent_menu")
+		_shot("u2_build_editor")
 	if _frame == 85:
-		hud.show_menu("presets")
-	if _frame == 95:
-		_shot("u4_presets")
+		hud._editor.finished.emit(false)
+	if _frame == 90:
+		hud.show_menu("opponent")
 	if _frame == 100:
+		_shot("u3_opponent_menu")
+	if _frame == 105:
+		hud.show_menu("presets")
+	if _frame == 115:
+		_shot("u4_presets")
+	if _frame == 120:
 		paused = false
 		_next()
 
