@@ -137,7 +137,7 @@ func _process(_delta: float) -> bool:
 		_skill = _todo.pop_front()
 		_at = AT[_skill].duplicate()
 		_reset(p, ai)
-		_t0 = _f + 80   # 앞 스킬의 자취가 사라질 때까지
+		_t0 = _f + 240   # 앞 스킬의 자취가 사라질 때까지
 		_did = false
 	var t := float(_f - _t0) / 60.0
 	if _f == _t0:
