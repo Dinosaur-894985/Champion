@@ -76,6 +76,12 @@ func _start(rules: Array) -> Game:
 			await process_frame   # 숫자 세는 도중에 장면을 치우지 않는다
 		net.team.to_lobby()
 		g = await _scene(g)
+	# AI 캐릭터를 정해 둔다: 무작위로 뽑으면 시작하자마자 표식 같은 스킬을 써서 피해 숫자가 달라질 때가 있다
+	for seat in 4:
+		if net.team.seats[seat].is_empty():
+			var b := CharacterBuild.preset("검객")
+			b.skills = []
+			net.team.seats[seat] = TeamNet._entry(TeamNet.HOST, "", Net.build_to_dict(b), true)
 	net.team.start_match({"map": "b", "wins": 2, "mix": 0, "diff": "easy", "mode": "duel", "rules": rules, "rseed": 5})
 	g = await _scene(g)
 	while not g.fighting:
@@ -83,6 +89,8 @@ func _start(rules: Array) -> Game:
 	for b in g.team_match.bodies:
 		if b is Duelist:
 			b.active = false
+			b._back_to_neutral()
+			b._iframes = 0.0
 	for i in 40:
 		await physics_frame
 	return g
