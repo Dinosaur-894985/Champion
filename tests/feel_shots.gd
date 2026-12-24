@@ -88,16 +88,14 @@ func _process(_d: float) -> bool:
 			p.global_position = Vector3(0, 0.1, 6.0)
 			p.rotation.y = 0.0
 			p.head.rotation.x = deg_to_rad(-4)
-			ai.global_position = Vector3(0.0, 0.1, 6.0 - (7.0 if ranged else 2.1))
+			ai.global_position = Vector3(0.0, 0.1, 6.0 - (4.0 if ranged else 2.1))
 			ai.rotation.y = PI
 		60:
 			p.controls_enabled = true
 			_hits0 = int(ai.stats.get("got_hit", 0))
 			p._start_attack("heavy" if ranged else "slash1")
 	if _frame > 60 and _hit_at < 0:
-		if ranged and p._attack_phase == "active":
-			_hit_at = _frame
-		elif int(ai.stats.get("got_hit", 0)) > _hits0:
+		if int(ai.stats.get("got_hit", 0)) > _hits0:
 			_hit_at = _frame
 	if _hit_at > 0 and _frame == _hit_at + _after:
 		_shoot = w
