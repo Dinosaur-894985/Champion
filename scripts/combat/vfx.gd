@@ -144,6 +144,11 @@ class Sprites extends Batch:
 			_mat.set_shader_parameter("shift", p)
 			custom_aabb = AABB(_box.position + p, _box.size)
 
+	## 날아가던 것이 막혔다: 아직 안 나온 조각은 나오지 않는다 (나온 조각은 마저 사라진다)
+	func stop() -> void:
+		if _mat:
+			_mat.set_shader_parameter("cutoff", _age)
+
 	func strength(v: float) -> void:
 		if _mat and fade_out < 0.0:
 			_mat.set_shader_parameter("amount", v)

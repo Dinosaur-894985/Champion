@@ -14,23 +14,23 @@ extends RefCounted
 
 static var rng := RandomNumberGenerator.new()
 
-const C_VOW := Color(0.75, 0.9, 1.0)
+const C_VOW := Color(0.55, 0.8, 1.0)
 const C_GIANT := Color(1.0, 0.78, 0.35)
-const C_SHADOW := Color(0.62, 0.42, 1.0)
-const C_SPEAR := Color(1.0, 0.9, 0.55)
-const C_STAFF := Color(0.55, 1.0, 0.85)
-const C_BLADE := Color(0.7, 0.95, 1.0)
-const C_FIST := Color(1.0, 0.5, 0.25)
-const C_CHAIN := Color(1.0, 0.62, 0.3)
-const C_SNIPE := Color(0.45, 0.6, 1.0)
-const C_LEAP := Color(1.0, 0.82, 0.45)
+const C_SHADOW := Color(1.0, 0.38, 0.7)
+const C_SPEAR := Color(1.0, 0.86, 0.4)
+const C_STAFF := Color(0.42, 1.0, 0.58)
+const C_BLADE := Color(0.5, 0.92, 1.0)
+const C_FIST := Color(1.0, 0.5, 0.2)
+const C_CHAIN := Color(1.0, 0.33, 0.33)
+const C_SNIPE := Color(0.4, 0.55, 1.0)
+const C_LEAP := Color(1.0, 0.7, 0.35)
 const C_GUN := Color(1.0, 0.85, 0.4)
 
 
-const C_BOLT := Color(0.72, 0.6, 1.0)
+const C_BOLT := Color(0.45, 0.72, 1.0)
 const C_BULWARK := Color(1.0, 0.84, 0.5)
-const C_REAP := Color(0.68, 0.32, 1.0)
-const C_TEMPEST := Color(0.45, 1.0, 0.82)
+const C_REAP := Color(0.66, 0.36, 1.0)
+const C_TEMPEST := Color(0.4, 0.95, 0.85)
 const ULT_COLORS := {"vow": C_VOW, "colossus": C_GIANT, "dance": C_SHADOW, "javelin": C_SPEAR, "spinwall": C_STAFF,
 		"orbit": C_BLADE, "meteor": C_FIST, "vortex": C_CHAIN, "snipe": C_SNIPE, "leap": C_LEAP, "gundance": C_GUN,
 		"bolt": C_BOLT, "bulwark": C_BULWARK, "reap": C_REAP, "tempest": C_TEMPEST}
@@ -42,35 +42,30 @@ static func color_of(effect: String) -> Color:
 
 # ---------------- 2026-12-07 모든 필살기 공통 연출 ----------------
 
-## 발동: 발밑에 무기 색 마법진이 펼쳐지며 돌고, 빛기둥이 솟고, 둘레가 잠깐 밝아진다. rig 가 있으면 몸도 번쩍.
+## 발동: 무기마다 다른 색과 모양으로 발밑에서 기운이 모인다 (UltFx.cast). rig 가 있으면 몸도 번쩍.
 static func cast_fx(owner: Node3D, effect: String, rig: Node3D = null) -> void:
 	if owner == null or not owner.is_inside_tree():
 		return
 	var world := owner.get_parent()
 	var c := color_of(effect)
-	var p := owner.global_position
 	if effect == "colossus":
 		# 대검: 문양·빛기둥 대신 칼과 발밑에서 직접 모인다 (GiantFx.Blade)
 		if rig != null:
 			SkillFx.body_ghost(world, rig, c, 0.4, 1.0, 0.0, 1.0, 0.3, 0.15)
 		return
-	SkillFx.sigil(world, p, c, 2.1, 1.1, 0, owner)
-	SkillFx.pillar(world, p, c, 4.5, 0.9, 0.55)
-	SkillFx.flash_light(world, p + Vector3.UP * 1.5, c, 3.0, 7.0, 0.4)
-	Fx.sparks(world, p + Vector3.UP * 0.2, Vector3.UP, 24, c.lerp(Color.WHITE, 0.3))
+	UltFx.cast(owner, effect)
 	if rig != null:
-		SkillFx.body_ghost(world, rig, c, 0.4, 1.3, 1.0, 1.0, 0.3, 0.15)
+		SkillFx.body_ghost(world, rig, c, 0.4, 1.0, 0.0, 1.0, 0.3, 0.15)
 
 
 static var _hit_at := {}
 
-## 필살기가 몸에 맞은 순간: 무기 색 빛 구가 터진다 (센 한 방일수록 크고, 10 넘으면 둘레가 번쩍).
+## 필살기가 몸에 맞은 순간: 무기 색 별빛과 조각이 때린 쪽으로 튄다 (센 한 방일수록 크다).
 ## 여러 번 잘게 때리는 필살기(소용돌이·회전)가 화면을 덮지 않게 한 몸에 7프레임(약 0.12초)에 한 번만.
 static func impact_fx(owner: Node3D, body: Node3D, info: Dictionary, effect: String) -> void:
 	if body == null or not is_instance_valid(body) or not body.is_inside_tree():
 		return
-	# 벽시계(ms)가 아니라 프레임 수로 센다: 터짐 효과의 불티(CPUParticles)는 전역 난수를 쓰므로,
-	# 컴퓨터 빠르기에 따라 효과가 나고 안 나면 AI 판단 난수가 밀려 점검 결과가 달라진다
+	# 벽시계(ms)가 아니라 프레임 수로 센다: 컴퓨터 빠르기에 따라 효과가 나고 안 나고 하지 않게
 	var now := Engine.get_physics_frames()
 	var id := body.get_instance_id()
 	if now - int(_hit_at.get(id, -100000)) < 7:
@@ -82,12 +77,12 @@ static func impact_fx(owner: Node3D, body: Node3D, info: Dictionary, effect: Str
 	var size := clampf(dmg / 18.0, 0.45, 1.7)
 	var sc = body.get("size")
 	var h := 1.2 * (float(sc) if sc is float else 1.0)
+	var away := body.global_position - owner.global_position
+	away.y = 0
 	if effect == "colossus":
-		var away := body.global_position - owner.global_position
-		away.y = 0
 		GiantFx.hit(body.get_parent(), body.global_position + Vector3.UP * h, away.normalized(), size)
 		return
-	SkillFx.burst(body.get_parent(), body.global_position + Vector3.UP * h, color_of(effect), size, dmg >= 10.0)
+	UltFx.hit(body.get_parent(), effect, body.global_position + Vector3.UP * h, away.normalized(), size)
 
 
 # ---------------- 상대 찾기, 때리기 ----------------
@@ -288,49 +283,6 @@ static func star_mesh(size := 0.36) -> ArrayMesh:
 	return st.commit()
 
 
-## X 자 베기 자국 (한손검 반격)
-static func cross_slash(world: Node, at: Vector3, face: Vector3, color := C_VOW) -> void:
-	if world == null:
-		return
-	face.y = 0
-	face = face.normalized() if face.length() > 0.01 else Vector3.FORWARD
-	var side := face.cross(Vector3.UP).normalized()
-	for s: float in [-1.0, 1.0]:
-		var a := at + side * 1.0 * s + Vector3.UP * 0.9
-		var b := at - side * 1.0 * s - Vector3.UP * 0.9
-		SkillFx.beam(world, a, b, color, 0.12, 0.35)
-		SkillFx.beam(world, a, b, Color.WHITE, 0.05, 0.25)
-	SkillFx.ring(world, at, color, 1.6, 0.3, face)
-	SkillFx.burst(world, at, color, 1.2)
-
-
-## 빙빙 도는 빛 원판 (봉 '회전 방벽'). 앞 = -Z 를 보는 원판
-static func make_disc(parent: Node3D, radius := 1.0, color := C_STAFF) -> MeshInstance3D:
-	var cm := CylinderMesh.new()
-	cm.top_radius = radius
-	cm.bottom_radius = radius
-	cm.height = 0.02
-	cm.radial_segments = 28
-	cm.rings = 1
-	var m := ShaderMaterial.new()
-	m.shader = SkillFx.GHOST_SHADER
-	m.set_shader_parameter("tint", color)
-	m.set_shader_parameter("fade", 1.0)
-	m.set_shader_parameter("lines", 0.8)
-	m.set_shader_parameter("flow", 2.0)
-	var mi := _mi(cm, m)
-	parent.add_child(mi)
-	mi.rotation_degrees = Vector3(90, 0, 0)
-	var ring := TorusMesh.new()
-	ring.inner_radius = radius * 0.93
-	ring.outer_radius = radius
-	ring.rings = 28
-	ring.ring_segments = 4
-	var r := _mi(ring, glow_mat(color, 2.5, 0.8))
-	mi.add_child(r)
-	return mi
-
-
 # ---------------- 효과 노드 ----------------
 
 ## 초승달 검기: 앞으로 날아가며 닿는 상대를 한 번씩 벤다. 벽에 닿으면 부서진다.
@@ -341,30 +293,29 @@ class Crescent extends Node3D:
 	var speed := 22.0
 	var life := 0.7
 	var live := true
-	var color := C_VOW
 	var _t := 0.0
 	var _hit := {}
-	var _mat: StandardMaterial3D
+	var _mat: ShaderMaterial
+	var _trail: Vfx.Sprites
 
 	func _ready() -> void:
 		top_level = true
-		_mat = UltKit.glow_mat(color, 3.5, 0.85)
-		var mi := UltKit._mi(UltKit.crescent_mesh(1.75, 150.0, 0.5), _mat)
-		add_child(mi)
-		var core := UltKit._mi(UltKit.crescent_mesh(1.7, 120.0, 0.16), UltKit.glow_mat(Color.WHITE, 5.0, 0.95))
-		add_child(core)
+		_mat = UltFx.moon(self, UltFx.color("vow"))
 		rotation.z = deg_to_rad(UltKit.rng.randf_range(-12.0, 12.0))
 
 	func _physics_process(delta: float) -> void:
+		if _trail == null:
+			_trail = UltFx.flight(get_parent(), "vow", global_position, dir, speed, life, 1.5)
 		_t += delta
 		var from := global_position
 		var to := from + dir * speed * delta
 		if is_instance_valid(owner_body) and not UltKit.clear(owner_body, from, to):
-			Fx.sparks(get_parent(), from, -dir, 16, color)
+			UltFx.cut(_trail)
+			UltFx.shatter(get_parent(), "vow", from, -dir, 1.4)
 			queue_free()
 			return
 		global_position = to
-		_mat.albedo_color.a = 0.85 * clampf((life - _t) / 0.2, 0.0, 1.0)
+		_mat.set_shader_parameter("fade", clampf((life - _t) / 0.2, 0.0, 1.0))
 		if live and is_instance_valid(owner_body):
 			for b in UltKit.foes(owner_body, 40.0):
 				if _hit.has(b.get_instance_id()):
@@ -406,12 +357,14 @@ class Orbit extends Node3D:
 	var _fly: Array = []      # 날아가는 날: [노드, 속도, 남은 시간, 맞힘]
 	var _cool := {}
 	var _spin := 0.0
+	var _ring: ShaderMaterial   # 날 여섯이 끄는 빛 꼬리
 
 	func _ready() -> void:
 		top_level = true
+		_ring = UltFx.blade_ring(self, radius, count)
 		var mesh := UltKit.star_mesh(0.4)
 		for i in count:
-			var mi := UltKit._mi(mesh, UltKit.glow_mat(C_BLADE, 3.5, 1.0))
+			var mi := UltKit._mi(mesh, UltKit.glow_mat(C_BLADE, 1.6, 1.0))
 			add_child(mi)
 			_blades.append(mi)
 
@@ -426,6 +379,8 @@ class Orbit extends Node3D:
 				return
 			global_position = owner_body.global_position + Vector3.UP * 1.15
 			_spin += delta * TAU * 1.6
+			_ring.set_shader_parameter("phase", _spin)
+			_ring.set_shader_parameter("amount", clampf(age * 4.0, 0.0, 1.0))
 			for i in _blades.size():
 				var a := _spin + TAU * float(i) / float(count)
 				var b: MeshInstance3D = _blades[i]
@@ -463,7 +418,7 @@ class Orbit extends Node3D:
 			var to := from + v * delta
 			n.rotation.y += delta * 40.0
 			if is_instance_valid(owner_body) and not UltKit.clear(owner_body, from, to):
-				Fx.sparks(get_parent(), from, -v.normalized(), 6, C_BLADE)
+				UltFx.shatter(get_parent(), "orbit", from, -v.normalized(), 0.5)
 				f[2] = 0.0
 				n.visible = false
 				continue
@@ -485,6 +440,8 @@ class Orbit extends Node3D:
 			return
 		fired = true
 		Audio.play("sp_storm", self)
+		for n in get_children():
+			(n as Node3D).visible = n in _blades   # 고리와 바람은 거두고 날만 날아간다
 		for i in _blades.size():
 			var b: MeshInstance3D = _blades[i]
 			var p := b.global_position
@@ -493,6 +450,7 @@ class Orbit extends Node3D:
 			# 날마다 제자리에서 조준점으로 → 조준점에서 모여 꽂힌다
 			var dir := (aim - p).normalized()
 			_fly.append([b, dir * 34.0, 0.9, false])
+			UltFx.beam(get_parent(), p, aim, UltFx.color("orbit"), 0.16, 0.3, false, true, p.distance_to(aim) / 34.0)
 
 
 static func orbit(by: Node3D, tick: Dictionary, shot: Dictionary, live := true, life := 4.0) -> Orbit:
@@ -519,8 +477,9 @@ class Vortex extends Node3D:
 	var age := 0.0
 	var _links: MultiMeshInstance3D   # 사슬 고리 16개를 한 번에 그린다 (그리는 횟수 절약)
 	var _weight: MeshInstance3D
-	var _swirl: MeshInstance3D
-	var _swirl_mat: ShaderMaterial
+	var _fx: Array[ShaderMaterial] = []   # [바닥 소용돌이, 사슬 머리가 그리는 원]
+	var _disc: Node3D
+	var _wind: Vfx.Sprites
 	var _next := 0.25
 	var _done := false
 
@@ -534,7 +493,7 @@ class Vortex extends Node3D:
 		metal.roughness = 0.35
 		metal.emission_enabled = true
 		metal.emission = C_CHAIN
-		metal.emission_energy_multiplier = 0.6
+		metal.emission_energy_multiplier = 0.15
 		var mm := MultiMesh.new()
 		mm.transform_format = MultiMesh.TRANSFORM_3D
 		mm.mesh = link
@@ -549,20 +508,12 @@ class Vortex extends Node3D:
 		sp.height = 0.32
 		_weight = UltKit._mi(sp, metal)
 		add_child(_weight)
-		var disk := CylinderMesh.new()
-		disk.top_radius = pull_radius
-		disk.bottom_radius = pull_radius
-		disk.height = 0.02
-		disk.radial_segments = 40
-		disk.rings = 1
-		_swirl_mat = ShaderMaterial.new()
-		_swirl_mat.shader = SkillFx.GHOST_SHADER
-		_swirl_mat.set_shader_parameter("tint", C_CHAIN)
-		_swirl_mat.set_shader_parameter("fade", 0.55)
-		_swirl_mat.set_shader_parameter("lines", 1.0)
-		_swirl_mat.set_shader_parameter("flow", -3.0)
-		_swirl = UltKit._mi(disk, _swirl_mat)
-		add_child(_swirl)
+		_fx = UltFx.vortex_floor(self, pull_radius)
+		_disc = get_child(get_child_count() - 1)
+
+	func _exit_tree() -> void:
+		if is_instance_valid(_wind):
+			_wind.fade_out = 0.25
 
 	func _physics_process(delta: float) -> void:
 		if _done:
@@ -584,9 +535,15 @@ class Vortex extends Node3D:
 			var p := hand.lerp(tip, k) + Vector3(0, sin(k * PI) * 0.15, 0)
 			_links.multimesh.set_instance_transform(i, Transform3D(face * Basis(Vector3.FORWARD, float(i) * 1.57), p))
 		_weight.position = tip
-		_swirl.position.y = 0.05
-		_swirl.rotation.y = -spin * 0.5
-		_swirl_mat.set_shader_parameter("fade", 0.55 * clampf(age * 3.0, 0.0, 1.0) * clampf((life - age) * 3.0, 0.0, 1.0))
+		if _wind == null:
+			_wind = UltFx.vortex_wind(get_parent(), global_position, pull_radius)
+		_wind.follow(global_position)
+		var amount := clampf(age * 3.0, 0.0, 1.0) * clampf((life - age) * 4.0, 0.0, 1.0)
+		_wind.strength(amount)
+		_disc.scale = Vector3(r / 0.88, 1, r / 0.88)
+		_fx[0].set_shader_parameter("phase", spin * 0.5)
+		_fx[0].set_shader_parameter("amount", amount * 0.8)
+		_fx[1].set_shader_parameter("phase", spin)
 		if age >= _next and age < life - 0.1:
 			_next += tick_gap
 			Audio.play(Audio.weapon_sound("swing", "kusarigama"), self, -4.0, 0.8)
@@ -599,17 +556,15 @@ class Vortex extends Node3D:
 						info = tick_info.duplicate()
 						info.push = 0.0   # 이미 코앞: 더 끌지 않고 베기만
 					UltKit.strike(owner_body, f, info, to.normalized() if to.length() > 0.01 else Vector3.FORWARD)
-					SkillFx.beam(get_parent(), global_position + tip, (f as Node3D).global_position + Vector3.UP * 1.1, C_CHAIN, 0.04, 0.2)
+					UltFx.beam(get_parent(), global_position + tip, (f as Node3D).global_position + Vector3.UP * 1.1, UltFx.color("vortex"), 0.22, 0.24)
 		if age >= life:
 			_done = true
 			_finish()
 
 	func _finish() -> void:
 		Audio.play("sp_yank", self)
-		SkillFx.ring(get_parent(), global_position + Vector3.UP * 1.0, C_CHAIN, 3.4, 0.35)
-		for i in 10:
-			var a := TAU * float(i) / 10.0
-			Fx.sparks(get_parent(), global_position + Vector3(cos(a) * 2.2, 1.0, sin(a) * 2.2), Vector3(cos(a), 0.3, sin(a)), 4, C_CHAIN)
+		var fwd := -owner_body.global_transform.basis.z if is_instance_valid(owner_body) else Vector3.FORWARD
+		UltFx.vortex_end(get_parent(), global_position, Vector3(fwd.x, 0, fwd.z))
 		if live and is_instance_valid(owner_body):
 			for f in UltKit.in_radius(owner_body, owner_body.global_position, 3.3, Vector3.ZERO, -1.0, 2.2):
 				UltKit.strike(owner_body, f, final_info)
@@ -640,6 +595,8 @@ class Javelin extends Node3D:
 	var live := true
 	var _gone := 0.0
 	var _done := false
+	var _trail: Vfx.Sprites
+	var _start := Vector3.ZERO
 
 	func _ready() -> void:
 		top_level = true
@@ -660,16 +617,15 @@ class Javelin extends Node3D:
 		t.rotation_degrees.x = -90
 		t.position.z = -1.15
 		add_child(t)
-		var tail := UltKit._mi(shaft, UltKit.glow_mat(C_SPEAR, 2.0, 0.35))
-		tail.rotation_degrees.x = 90
-		tail.scale = Vector3(3.0, 1.6, 3.0)
-		tail.position.z = 1.4
-		add_child(tail)
+		UltFx.spear_aura(self)
 
 	func _physics_process(delta: float) -> void:
 		if _done:
 			return
 		var from := global_position
+		if _trail == null:
+			_start = from
+			_trail = UltFx.flight(get_parent(), "javelin", from, dir, speed, max_dist / speed, 0.12)
 		var step := speed * delta
 		var to := from + dir * step
 		_gone += step
@@ -685,12 +641,14 @@ class Javelin extends Node3D:
 		global_position = to
 		if hit_body != null or not wall.is_empty() or _gone >= max_dist or not is_instance_valid(owner_body):
 			_done = true
+			UltFx.cut(_trail)
+			UltFx.beam(get_parent(), _start, to, UltFx.color("javelin"), 0.42, 0.35, true)
 			if hit_body != null:
 				if live:
 					UltKit.strike(owner_body, hit_body, info, dir)
-				Fx.sparks(get_parent(), to, -dir, 18, C_SPEAR)
+				UltFx.spear_land(get_parent(), to, dir)
 			elif not wall.is_empty():
-				Fx.sparks(get_parent(), to, wall.normal, 14, C_SPEAR)
+				UltFx.spear_land(get_parent(), to, -(wall.normal as Vector3))
 				Audio.play("bullet_ricochet", self, -2.0, 0.7)
 			if is_instance_valid(owner_body) and owner_body.has_method("_ult_javelin_landed"):
 				owner_body.call("_ult_javelin_landed", to, hit_body)
@@ -740,20 +698,3 @@ static func laser(parent: Node) -> Laser:
 	var l := Laser.new()
 	parent.add_child(l)
 	return l
-
-
-## 저격 빛줄기: 굵은 빛 + 하얀 심 + 끝에 고리
-static func snipe_beam(world: Node, a: Vector3, b: Vector3, power: float) -> void:
-	SkillFx.beam(world, a, b, C_SNIPE, 0.16 + 0.14 * power, 0.45)
-	SkillFx.beam(world, a, b, Color.WHITE, 0.05 + 0.04 * power, 0.3)
-	SkillFx.ring(world, a, C_SNIPE, 0.9 + power, 0.3, (b - a).normalized())
-	SkillFx.flash_light(world, a, C_SNIPE, 3.0 + power * 2.0, 6.0, 0.3)
-	SkillFx.burst(world, b, C_SNIPE, 0.6 + power * 0.6, false)
-
-
-## 총알 자국 (권총 '총잡이의 춤')
-static func tracer(world: Node, a: Vector3, b: Vector3) -> void:
-	SkillFx.beam(world, a, b, C_GUN, 0.06, 0.16)
-	SkillFx.beam(world, a, b, Color.WHITE, 0.025, 0.1)
-	SkillFx.ring(world, a, C_GUN, 0.5, 0.12, (b - a).normalized())
-	Fx.sparks(world, a, (b - a).normalized(), 5, C_GUN)
