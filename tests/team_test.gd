@@ -211,7 +211,7 @@ func _lobby(now: int) -> bool:
 	if _phase == 1:
 		t.message.connect(_count_traffic)
 		# rseed 106: 깜짝 규칙이 흡혈+난사 → 무기 뽑기+필살기 → 빨리 감기+날리기 순으로 나온다.
-		# 한 방 승부·달나라가 나오는 씨앗이면 때릴 틈 없이 끝나 '손님이 AI 를 때렸나'를 볼 수 없다 (둘은 party_test 가 본다)
+		# 한 방 승부·달나라가 일찍 나오는 씨앗이면 서로 때릴 틈이 적다 (둘은 party_test 가 본다)
 		t.start_match({"map": "b", "wins": 2, "mix": 7, "diff": "easy", "mode": _mode, "rules": _rules, "rseed": 106})
 	else:
 		if _game.hud.menu_kind() != "team_lobby":
@@ -395,6 +395,11 @@ func _bot(now: int) -> void:
 		if is_instance_valid(d) and not d.dead and (foe == null
 				or d.global_position.distance_to(p.global_position) < foe.global_position.distance_to(p.global_position)):
 			foe = d
+	if _role == "guest" and _mode == "duel" and now - _round_ms < 15000:
+		# 손님은 먼저 AI 를 노린다: 가까운 쪽만 쫓으면 사람끼리만 싸우다 끝나 '손님이 AI 를 때렸나'를 못 볼 때가 있다
+		for d in _game.duelists:
+			if is_instance_valid(d) and not d.dead and not _team().human(d.seat):
+				foe = d
 	if foe == null:
 		return
 	if _fall and Game.match_round == 1 and now - _round_ms > 12000:
