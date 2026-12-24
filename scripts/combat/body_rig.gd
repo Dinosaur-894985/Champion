@@ -347,6 +347,7 @@ func _fist_stance(p: Array) -> Array:
 
 ## 맞았을 때 젖혀지기. local_dir: 몸 기준으로 맞은 힘의 방향, strength: 1 = 움찔, 2.4 = 크게 휘청
 func hit_kick(local_dir: Vector3, strength: float) -> void:
+	stop_emote()
 	# 동작이 있으면 젖혀짐은 조금만 (맞는 동작이 몸을 크게 움직인다)
 	var amt := 0.45 if _mo != null else 1.0
 	_kick_vel += Vector3(-local_dir.z * 0.9 - 0.4, 0.0, local_dir.x * 0.8) * strength * 7.0 * amt
@@ -377,6 +378,7 @@ func flash(amount: float = 1.0) -> void:
 
 ## local_vel: 몸 기준 이동 속도 (x 오른쪽, z 뒤쪽)
 func animate(delta: float, local_vel: Vector3) -> void:
+	_emote_tick(delta, local_vel)
 	if _mo != null and _mo.full_active():
 		_animate_full(delta)
 		return
@@ -578,7 +580,9 @@ func animate(delta: float, local_vel: Vector3) -> void:
 		_torso.rotation.z = _roll_cur + _kick.z * 0.4
 	_head.rotation = Vector3(_kick.x * 0.6 - breathe * 0.5 - _lean_cur * 0.35, -(_torso.rotation.y + hip_yaw) * 0.4, _kick.z * 0.6 - _roll_cur * 0.6)
 	_arm_r.rotation += shake
+	_emote_body()
 	_left_arm(delta)
+	_emote_arms()
 	if _bow_holder != null:
 		_bow_arms(delta)
 	# 미끄러질 때: 몸을 낮추고 뒤로 젖히며 한쪽 다리를 앞으로 뻗는다
@@ -630,6 +634,7 @@ func animate(delta: float, local_vel: Vector3) -> void:
 		var dirn: float = f.get_meta("dir")
 		f.rotation = base + Vector3((_flap_sway.x + flutter) * dirn, 0, _flap_sway.z)
 
+	_emote_settle(delta)
 	_overlay_and_skin(delta)
 
 
@@ -679,6 +684,112 @@ func _animate_full(delta: float) -> void:
 func celebrate() -> void:
 	if _mo != null:
 		_mo.celebrate()
+
+
+# ---------------- 감정 표현 (Emote) ----------------
+
+var _emo := ""                   # 하고 있는 표현 ("" = 없음)
+var _emo_id := ""                # 마지막 표현 (끝나며 풀리는 동안에도 모양을 안다)
+var _emo_t := 0.0
+var _emo_w := 0.0                # 0~1 나와 있는 정도
+var _emo_shape := ""
+var _settle: Array = []          # 온몸 동작이 끝난 순간의 관절 자세: 평소 자세로 부드럽게 넘어간다
+var _settle_pos := Vector3.ZERO
+var _settle_w := 0.0
+
+
+## 감정 표현을 한다. 다리는 하던 대로 움직이고(full 인 것만 온몸) 팔·허리·고개만 얹는다
+func play_emote(id: String) -> void:
+	if frozen or not Emote.has(id) or (Emote.is_full(id) and _mo == null):
+		return
+	stop_emote()
+	_emo = id
+	_emo_id = id
+	_emo_t = 0.0
+	if Emote.is_full(id):
+		_emo_w = 0.0
+		_mo.play_full(str(Emote.LIST[id].full), 1.0, "victory_idle")
+
+
+func stop_emote() -> void:
+	if _emo == "":
+		return
+	if Emote.is_full(_emo):
+		_mo.stop_full()
+		_settle = []
+		for n in _mo_nodes:
+			_settle.append((n as Node3D).quaternion if n != null else Quaternion.IDENTITY)
+		_settle_pos = position
+		_settle_w = 1.0
+	_emo = ""
+
+
+func _emote_tick(delta: float, local_vel: Vector3) -> void:
+	if _emo != "":
+		_emo_t += delta
+		var full := Emote.is_full(_emo)
+		if _emo_t >= Emote.length(_emo) or not _neutral or cast > 0.0 or reach > 0.0 or low > 0.5 and full \
+				or full and (airborne or Vector2(local_vel.x, local_vel.z).length() > 1.0):
+			stop_emote()
+	if _emo != "" and not Emote.is_full(_emo):
+		_emo_w = maxf(Emote.env(_emo, _emo_t), _emo_w - delta * 8.0)
+	elif _emo_w > 0.0:
+		_emo_t += delta if _emo == "" else 0.0
+		_emo_w = maxf(_emo_w - delta * 8.0, 0.0)
+	# 손 모양 (왼손에 무기를 쥐고 있으면 그대로)
+	if _skin != null and _holder_l == null:
+		var want := Emote.shape(_emo_id, _emo_t) if _emo_w > 0.3 else ""
+		if want != _emo_shape:
+			_emo_shape = want
+			_skin.set_hand_shape("l", want if want != "" else HandShapes.for_weapon(weapon, "l"))
+
+
+## 허리와 고개 (팔보다 먼저: 팔은 몸통을 따라간다)
+func _emote_body() -> void:
+	if _emo_w <= 0.001:
+		return
+	var b := Emote.body(_emo_id, _emo_t)
+	_torso.quaternion = _torso.quaternion * Quaternion.from_euler(Vector3(-float(b.lean) * (1.0 - 0.55 * _run_amt), float(b.twist), 0) * _emo_w)
+	_head.rotation += Vector3(-float(b.nod), -float(b.twist) * 0.8, float(b.tilt)) * _emo_w
+
+
+func _emote_arms() -> void:
+	if _emo_w <= 0.001:
+		return
+	var e := _emo_w * _emo_w * (3.0 - 2.0 * _emo_w)
+	var left := Emote.arm(_emo_id, _emo_t)
+	if _emo_id not in ["bow", "laugh"]:
+		# 달리며 몸을 숙인 만큼 팔을 되돌려, 흔드는 손과 가리키는 손이 땅으로 처지지 않게 (배에 손을 대는 표현은 그대로)
+		var f := transform.basis * _hips.transform.basis * -_torso.transform.basis.z
+		var down := clampf(asin(clampf(-f.normalized().y, -1.0, 1.0)), 0.0, 0.9) * 0.85
+		var s := _arm_l.position
+		left.hand = s + ((left.hand as Vector3) - s).rotated(Vector3.RIGHT, down)
+		left.dir = (left.dir as Vector3).rotated(Vector3.RIGHT, down)
+		left.side = (left.side as Vector3).rotated(Vector3.RIGHT, down)
+	_emote_arm(_arm_l, _elbow_l, _wrist_l, left, e)
+	var r := Emote.arm_right(_emo_id, _emo_t)
+	if not r.is_empty():
+		_emote_arm(_arm_r, _elbow_r, _wrist, r, e)
+
+
+func _emote_arm(arm: Node3D, elbow: Node3D, wrist: Node3D, hold: Dictionary, e: float) -> void:
+	var s := _solve_arm(arm, elbow, wrist, hold, Vector3.DOWN, 48.0, 9, false)
+	arm.transform.basis = Basis(Quaternion(arm.transform.basis.orthonormalized()).slerp(Quaternion(Basis.from_euler(s[0] * (PI / 180.0))), e))
+	elbow.transform.basis = Basis(Vector3.RIGHT, lerpf(elbow.rotation.x, float(s[2]), e))
+	wrist.transform.basis = Basis(Quaternion(wrist.transform.basis.orthonormalized()).slerp(Quaternion(Basis.from_euler(s[1] * (PI / 180.0))), e))
+
+
+## 온몸 표현이 끝난 뒤 평소 자세로 부드럽게
+func _emote_settle(delta: float) -> void:
+	if _settle_w <= 0.0:
+		return
+	_settle_w = maxf(_settle_w - delta * 5.0, 0.0)
+	var e := _settle_w * _settle_w * (3.0 - 2.0 * _settle_w)
+	for i in _mo_nodes.size():
+		var n: Node3D = _mo_nodes[i]
+		if n != null:
+			n.quaternion = n.quaternion.slerp(_settle[i], e)
+	position = position.lerp(_settle_pos, e)
 
 
 ## 차분한 서 있기를 섞는 정도: 서 있을수록 크고, 넘어지기·막기 깨짐·미끄러지기 동작 중에는 뺀다
@@ -734,7 +845,7 @@ func _idle_show(delta: float, speed: float) -> Array:
 	_spin_env = 0.0
 	_show_free_left = false
 	_show_jab = false
-	var calm := _neutral and speed < 0.3 and not airborne and _bow_amt <= 0.001 and _cast_amt < 0.05 \
+	var calm := _emo == "" and _neutral and speed < 0.3 and not airborne and _bow_amt <= 0.001 and _cast_amt < 0.05 \
 			and _reach_amt < 0.05 and not frozen
 	if not calm:
 		_still = minf(_still, 0.0)
@@ -824,7 +935,7 @@ func _slide_grip(delta: float) -> void:
 ## (매 프레임 지금 자세에서 새로 계산하니 쌓이지 않는다). 사람이 두 손으로 휘두를 때 두 손이 가까이 모이는 것처럼
 const GRIP_PULL_MAX := 0.32   # 한 프레임에 당기는 거리 한도 (m)
 func _pull_for_grip() -> void:
-	if _grip2 == null or _reach_amt >= 0.5 or _cast_amt >= 0.35 or _show_free_left or frozen:
+	if _grip2 == null or _reach_amt >= 0.5 or _cast_amt >= 0.35 or _show_free_left or _emo_w >= 0.2 or frozen:
 		return
 	var reach_len := _upper + _fore + (0.3 if weapon == "greatsword" else 0.14) - 0.04
 	for _i in 3:
@@ -845,7 +956,7 @@ func _left_arm(delta: float) -> void:
 	_gripping = false
 	_slide_grip(delta)
 	_pull_for_grip()
-	if _grip2 != null and _reach_amt < 0.5 and _cast_amt < 0.35 and not _show_free_left \
+	if _grip2 != null and _reach_amt < 0.5 and _cast_amt < 0.35 and not _show_free_left and _emo_w < 0.2 \
 			and _torso.to_local(_grip2.global_position).distance_to(_arm_l.position) < _upper + _fore + (0.3 if weapon == "greatsword" else 0.14):
 		_gripping = true
 		if _limits == null or not limits_on or frozen:
@@ -1133,6 +1244,8 @@ func flip() -> void:
 
 ## 쓰러지기
 func fall(local_dir: Vector3) -> void:
+	stop_emote()
+	_emo_w = 0.0
 	frozen = true
 	glow(blade_mat.emission, 0.0)
 	if _mo != null:

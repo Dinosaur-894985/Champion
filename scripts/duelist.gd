@@ -893,6 +893,46 @@ func on_target_ult_event(kind: String) -> void:
 	_ult_dodge_later(reaction_time + 0.02, 0.0)
 
 
+# ---------------- 감정 표현 ----------------
+
+var _emote_ms := -10000          # 마지막으로 보여 준 때 (온라인: 너무 자주 오는 것은 거른다)
+var _reply_ms := -10000
+
+## 감정 표현을 보여 준다 (AI 자신, 온라인 상대). "" 이면 멈춘다
+func show_emote(id: String) -> void:
+	if id == "":
+		rig.stop_emote()
+		var b := rig.get_node_or_null("EmoteBubble")
+		if b and Time.get_ticks_msec() - _emote_ms < 1200:
+			b.queue_free()
+		return
+	if dead or not Emote.has(id) or Time.get_ticks_msec() - _emote_ms < 300:
+		return
+	_emote_ms = Time.get_ticks_msec()
+	rig.play_emote(id)
+	Emote.bubble(rig, id)
+	Emote.sound(id, self)
+
+
+## 상대가 감정 표현을 했다: 떨어져 있고 한가하면 조금 뒤 받아 준다. 움직임과 판단은 그대로다
+## (전역 난수는 쓰지 않는다: AI 판단의 난수 순서가 바뀌지 않게)
+func on_target_emote(id: String) -> void:
+	if not Emote.has(id) or tutor or dead or Time.get_ticks_msec() - _reply_ms < 5000:
+		return
+	_reply_ms = Time.get_ticks_msec()
+	await get_tree().create_timer(0.8, false).timeout
+	if dead or not is_instance_valid(target) or not _calm_for_emote():
+		return
+	var reply: String = Emote.REPLY[id]
+	show_emote(reply)
+	emoted.emit(reply)
+
+
+func _calm_for_emote() -> bool:
+	return state in ["idle", "approach", "circle"] and not target.attack_threat() \
+			and global_position.distance_to(target.global_position) > 4.0 and not skills.cloaked()
+
+
 ## 플레이어가 공격을 멈췄을 때 (속임수). 자주 속이면 다음엔 덜 서둘러 막는다.
 func on_target_feint() -> void:
 	if tutor:

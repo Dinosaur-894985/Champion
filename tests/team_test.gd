@@ -368,6 +368,10 @@ func _release() -> void:
 
 
 ## 자동 조종: 가까운 상대에게 걸어가 벤다. 라운드가 20초(점령전 8초)를 넘으면 한쪽이 약해져 끝이 난다
+var _emote_sent := false
+var _emote_seen := false        # 다른 사람의 인사가 내 화면에도 보였다
+
+
 func _bot(now: int) -> void:
 	var p := _game.player
 	if _game.fighting and now - _round_ms > (8000 if _mode == "zone" else 20000) and _frame % 30 == 0:
@@ -379,6 +383,11 @@ func _bot(now: int) -> void:
 	if not p.controls_enabled or p.dead:
 		_release()
 		return
+	if not _emote_sent and Game.match_round == 1:
+		_emote_sent = p.emotes.play("wave")
+	for b in _game.team_match.bodies:
+		if b is NetDuelist and is_instance_valid(b) and (b as NetDuelist).rig._emo_id == "wave":
+			_emote_seen = true
 	var foe: Fighter = null
 	for d in _game.duelists:
 		if is_instance_valid(d) and not d.dead and (foe == null
@@ -437,6 +446,8 @@ func _finish(left := false) -> bool:
 		for i in 4:
 			if _moved_dist[i] < 2.0:
 				_fail.append("seat %d did not move (%.1f)" % [i, _moved_dist[i]])
+		if not _emote_seen:
+			_fail.append("no emote from the others (sent=%s)" % _emote_sent)
 		if _mode == "zone" and _ups == 0:
 			_fail.append("nobody came back")
 		if _role == "guest" and _lost == "":

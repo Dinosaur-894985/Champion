@@ -63,6 +63,11 @@ func _ready() -> void:
 			continue
 		var f := b as Fighter
 		f.died.connect(_on_own_died.bind(f))
+		f.emoted.connect(func(id: String):
+			_say(f, {"t": "emo", "e": id})
+			if f == player and player.opponent is Duelist and acts(player.opponent):
+				(player.opponent as Duelist).on_target_emote(id))
+		f.emote_stopped.connect(func(): _say(f, {"t": "emo", "e": ""}))
 		f.skills.used.connect(_send_skill.bind(f))
 		f.skills.ended.connect(_send_skill_end.bind(f))
 		if f is Duelist:
@@ -393,6 +398,11 @@ func _on_msg(m: Dictionary) -> void:
 				by.net_skill(sk, m)
 				if sk == "swap":
 					_on_swap(m, by, aim)
+		"emo":
+			var e := str(m.get("e", ""))
+			by.show_emote(e)
+			if aim is Duelist and acts(aim):
+				(aim as Duelist).on_target_emote(e)
 		"swr":
 			_on_swap_answer(m, by)
 		"drain":
