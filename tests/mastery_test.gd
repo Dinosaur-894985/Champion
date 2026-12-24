@@ -31,6 +31,8 @@ func _initialize() -> void:
 	DirAccess.remove_absolute(Progress.PATH)
 	Game.record_results = false
 	_rules()
+	await process_frame   # 화면을 붙이려면 창이 먼저 준비되어야 한다
+	_try_rules()
 	node_added.connect(_on_node)
 	_next()
 
@@ -59,6 +61,50 @@ func _rules() -> void:
 	_check("온라인: 예전 버전 상대도 받는다", Net.build_from_dict(d).paint == {"trail": "", "fx": ""})
 	_check("능력치는 그대로", b.max_hp() == CharacterBuild.new().max_hp() and b.damage_mult() == CharacterBuild.new().damage_mult())
 	_check("거울 AI 는 기본 색", Game.make_opponent("mirror", b).paint == {"trail": "", "fx": ""})
+
+
+## 안 열린 색 미리 보기: 보여 주기만 하고 고른 색·저장은 그대로, 써 보는 색은 연습장에서만
+func _try_rules() -> void:
+	print("== 안 열린 색 미리 보기 ==")
+	var none := {"trail": "", "fx": ""}
+	var slots := CharacterBuild.load_all_slots()
+	var b := CharacterBuild.new()
+	b.weapon = "hammer"
+	var ed = load("res://scripts/ui/build_editor.gd").new()
+	ed.setup(b)
+	ed.build = b
+	root.add_child(ed)
+	_check("처음엔 써 보기 버튼이 없다", not ed._try_button.visible)
+	var sw: Button = ed._mastery._buttons.fx.violet
+	_check("안 열린 색도 누를 수 있다", not sw.disabled and sw.text == "9")
+	sw.pressed.emit()
+	ed._mastery._buttons.trail.aurora.pressed.emit()
+	_check("눌러도 고른 색은 그대로", ed.build.paint == none and not sw.button_pressed, str(ed.build.paint))
+	_check("미리 보는 색과 써 보기 버튼", ed._shown_paint() == {"trail": "aurora", "fx": "violet"} and ed._try_button.visible)
+	ed._mastery._buttons.fx[""].pressed.emit()
+	_check("열린 색을 누르면 그 종류는 미리 보기 끝", ed._shown_paint() == {"trail": "aurora", "fx": ""})
+	ed._on_weapon("bow")
+	_check("무기를 바꾸면 미리 보기 끝", ed._tried.is_empty() and not ed._try_button.visible)
+	ed._on_weapon("hammer")
+	ed._mastery._buttons.fx.violet.pressed.emit()
+	ed._try_button.pressed.emit()
+	_check("써 보기: 연습장으로, 저장된 색은 그대로", ed.to_practice and WeaponMastery.picks("hammer") == none
+		and WeaponMastery._dict("picks").hammer == none and CharacterBuild.load_saved().paint == none)
+	_check("연습장에서는 그 색", WeaponMastery.apply_trial(b, "practice") and b.paint.fx == "violet")
+	var other := CharacterBuild.new()
+	other.weapon = "bow"
+	_check("다른 무기에는 안 입힌다", not WeaponMastery.apply_trial(other, "practice") and other.paint == none)
+	for m in ["duel", "boss", "aim", "tutorial", ""]:
+		WeaponMastery.trial = {"weapon": "hammer", "paint": {"trail": "aurora", "fx": "aurora"}}
+		var c := CharacterBuild.load_saved()
+		_check("'%s' 에서는 안 입히고 지운다" % m, not WeaponMastery.apply_trial(c, m) and c.paint == none and WeaponMastery.trial.is_empty())
+	WeaponMastery.trial = {"weapon": "hammer", "paint": {"trail": "aurora", "fx": "aurora"}}
+	ed.to_practice = false
+	ed._on_save()
+	_check("그냥 저장하면 써 보기도 끝", WeaponMastery.trial.is_empty())
+	ed.free()
+	if slots.count(null) == slots.size():
+		DirAccess.remove_absolute(CharacterBuild.SAVE_PATH)
 
 
 func _next() -> void:

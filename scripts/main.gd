@@ -82,6 +82,7 @@ var _cine_to := Vector3.ZERO
 
 
 ## 빠른 대전 경기인가 (실력 점수가 걸렸다), 상대 점수. 연결이 끊겨도 기억하도록 장면에 따로 둔다
+var _trying_paint := false   # 연습장에서 안 열린 칼빛·이펙트 색을 써 보는 중
 var _ranked := false
 var _their_rating := 0
 static var _pending_checked := false
@@ -107,6 +108,7 @@ func _ready() -> void:
 
 	player = Player.new()
 	player.build = test_player_build.duplicate_build() if test_player_build else CharacterBuild.load_saved()
+	_trying_paint = WeaponMastery.apply_trial(player.build, next_mode)   # 연습장에서 안 열린 색 써 보기
 	if mode == "duel" and Net.online:
 		var nt := Net.link()
 		player.build = PartyRules.arm(player.build, nt.team.my_seat if nt.team else (0 if nt.role == "host" else 1))
@@ -176,6 +178,9 @@ func _setup_practice() -> void:
 	player.position = arena.place(Vector3(0, 0.1, 7.5))
 	player.rotation.y = arena.yaw(0.0)
 	hud.set_mode("practice")
+	if _trying_paint:
+		player.add_gauge(Weapons.GAUGE_MAX)   # 필살기 색을 바로 볼 수 있게
+		hud.show_event("색 써 보기: 필살기 게이지를 채워 뒀어요", Color(1.0, 0.85, 0.5))
 	if arena.layout != "p":
 		# 처음 켠 화면 뒤에 보이는 경기장 (연습장 전용 맵은 '연습장'을 고르면 불러온다)
 		_spawn_dummies()
@@ -1420,6 +1425,12 @@ func _on_menu_choice(choice: String) -> void:
 				restart("")
 			else:
 				restart(mode)
+		"build_try":
+			# 안 열린 칼빛·이펙트 색을 연습장에서 써 본다 (WeaponMastery.trial)
+			test_player_build = null
+			if opponent_mode == "mirror":
+				current_opponent = null
+			restart("practice")
 		"build_cancel":
 			hud.show_menu(hud.editor_from)
 		"resume":

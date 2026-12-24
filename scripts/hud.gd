@@ -1941,6 +1941,7 @@ func open_build_editor(b: CharacterBuild, slot := -1) -> void:
 	_menu_kind = "build"
 	_editor = BUILD_EDITOR.new()
 	_editor.setup(b, slot)
+	_editor.can_try = not (Net.online or Net.link().in_room() or Net.link().team)
 	_editor.finished.connect(_on_editor_finished)
 	_root.add_child(_editor)
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
@@ -2010,10 +2011,11 @@ func refresh_keys() -> void:
 
 
 func _on_editor_finished(saved: bool) -> void:
+	var to_practice: bool = saved and _editor.to_practice
 	_editor.queue_free()
 	_editor = null
 	_overlay.visible = true
-	menu_choice.emit("build_saved" if saved else "build_cancel")
+	menu_choice.emit("build_try" if to_practice else ("build_saved" if saved else "build_cancel"))
 
 
 func hide_menu() -> void:
