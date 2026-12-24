@@ -73,7 +73,7 @@ var _g := 9.8
 static func build(a: Arena) -> RideMap:
 	var rm := RideMap.new()
 	rm.arena = a
-	rm._g = ProjectSettings.get_setting("physics/3d/default_gravity")
+	rm._g = PartyRules.gravity()
 	rm._collect()
 	for r in rm.rides:
 		rm._schedule(r)

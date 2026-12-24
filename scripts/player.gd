@@ -99,7 +99,7 @@ var _coyote := 0.0
 var _jump_buffer := 0.0
 var _jump_released := true
 var _bob_t := 0.0
-var _gravity: float = ProjectSettings.get_setting("physics/3d/default_gravity")
+var _gravity := PartyRules.gravity()
 var _sprinting := false
 
 # 대시
@@ -220,7 +220,7 @@ func _ready() -> void:
 	if build == null:
 		build = CharacterBuild.new()
 	add_to_group("grabbable")
-	max_hp = build.max_hp()
+	max_hp = PartyRules.max_hp(build)
 	hp = max_hp
 	max_stamina = build.max_stamina()
 	stamina = max_stamina
@@ -734,6 +734,10 @@ func _throw_shuriken(count: int, spread_deg: float, speed: float, homing: float,
 				_held_star.visible = true)
 
 
+## 감정 표현 메뉴와 손동작 (C 꾹)
+var emotes := EmoteKit.new(self)
+
+
 func _unhandled_input(event: InputEvent) -> void:
 	if Input.mouse_mode != Input.MOUSE_MODE_CAPTURED or dead:
 		return
@@ -741,6 +745,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		# 브라우저에서 마우스를 잠근 직전/직후 한 번 크게 튀는 값이 들어올 수 있어 무시한다
 		if event.relative.length() > 300.0:
 			return
+		if emotes.motion(event.relative):
+			return   # 감정 표현 메뉴가 열려 있으면 마우스는 고르는 데 쓴다
 		_flick.add(event.relative)
 		var base := MOUSE_SENS * GameSettings.mouse_sens   # 설정의 마우스 감도
 		var sens := base * (0.6 if sm.state == "charge" else 1.0)
@@ -755,6 +761,10 @@ func _unhandled_input(event: InputEvent) -> void:
 		rotate_y(-event.relative.x * sens)
 		head.rotate_x(-event.relative.y * sens * (-1.0 if GameSettings.invert_y else 1.0))
 		head.rotation.x = clampf(head.rotation.x, deg_to_rad(-88), deg_to_rad(88))
+	elif event.is_action_pressed("emote") and not event.is_echo():
+		emotes.press()
+	elif event.is_action_released("emote"):
+		emotes.release()
 	elif not controls_enabled:
 		return
 	elif event.is_action_pressed("attack"):
@@ -785,6 +795,7 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _physics_process(delta: float) -> void:
+	emotes.tick(delta)
 	if rewind_run != null:
 		_rewind_step(delta)
 		return
@@ -911,6 +922,7 @@ func _physics_process(delta: float) -> void:
 	_update_bow(delta)
 	_update_trails()
 	_update_camera(delta, on_floor, _sprinting)
+	emotes.apply_view(delta)
 	_update_rope()
 	_update_arms(delta)
 
@@ -945,11 +957,14 @@ func _after_move(was_on_floor: bool, input: Vector2) -> void:
 		_last_run_n = Vector3.ZERO
 		skills.landed()
 		if not was_on_floor:
-			# 빠르게 착지하면 빠르기가 잠깐 남는다. C 를 누르고 있으면 그대로 슬라이딩
+			# 빠르게 착지하면 빠르기가 잠깐 남는다. 앉기 키를 누르고 있으면 그대로 슬라이딩
 			if _pre_speed > WALK_SPEED + 0.5:
 				_carry_t = 0.35
-			if sm.state == "free" and _can_act() and Input.is_action_pressed("crouch"):
-				try_slide()
+			if sm.state == "free" and _can_act() and (Input.is_action_pressed("crouch") or emotes.slide_want > 0.0):
+				if emotes.slide_want > 0.0:
+					tap_slide()
+				else:
+					try_slide()
 		return
 	if _try_hang_or_zip(input):
 		return
@@ -1178,7 +1193,7 @@ func spend_stamina(amount: float) -> void:
 
 
 func _use_stamina(amount: float) -> void:
-	stamina = maxf(stamina - amount, 0.0)
+	stamina = maxf(stamina - PartyRules.stamina(amount), 0.0)
 	_regen_wait = REGEN_DELAY
 	stamina_changed.emit(stamina, max_stamina)
 
@@ -1435,6 +1450,7 @@ func _combo_move(prev: String) -> String:
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_APPLICATION_FOCUS_OUT:
 		_press_t = -1.0
+		emotes.cancel_wheel()
 
 
 func attack_released() -> void:
@@ -1916,7 +1932,9 @@ func _grab_result(result: String, target: Node3D) -> void:
 func take_grab(info: Dictionary, attacker: Node3D) -> String:
 	if passes(attacker):
 		return "none"
+	var before := hp
 	var r := _take_grab(info, attacker)
+	party_hit(before - hp, attacker, info)
 	attack_received.emit("grabbed" if r == "thrown" else "grab_" + r)
 	return r
 
@@ -2077,14 +2095,17 @@ func hit_by(info: Dictionary, attacker: Node3D) -> String:
 func receive_attack(info: Dictionary, attacker: Node3D) -> String:
 	if passes(attacker):
 		return "none"   # 우리 편 공격은 그냥 지나간다
+	var before := hp
 	if sm.state == "hang" and not dead:
 		var hung := _hit_while_hanging(info, attacker)
+		party_hit(before - hp, attacker, info)
 		attack_received.emit(hung)
 		return hung
 	var result := _resolve_attack(info, attacker)
 	_hit_weapon = ""
 	_after_skill_hit(result)
 	_after_received(result, info, attacker)
+	party_hit(before - hp, attacker, info)
 	attack_received.emit(result)
 	return result
 
@@ -2218,6 +2239,7 @@ var last_hit_dir := Vector3.ZERO
 
 func _take_damage(amount: int, from_dir: Vector3) -> void:
 	last_hit_dir = from_dir
+	emotes.stop()
 	hp = max(hp - amount, 0)
 	add_gauge(amount * Weapons.GAUGE.taken)
 	hp_changed.emit(hp, max_hp)
@@ -2237,6 +2259,8 @@ func _wsnd_of(kind: String, w: String) -> String:
 
 func _die() -> void:
 	Audio.loop_stop("zip_player")
+	emotes.cancel_wheel()
+	emotes.stop_now()
 	skills.reset_toggles()
 	dead = true
 	sm.go("free")
@@ -3147,6 +3171,7 @@ func _screen_tick(delta: float) -> void:
 func _fp_cast(t: float) -> void:
 	if _fp_arms == null or weapon in ["daggers", "shuriken", "kusarigama", "bow", "fists", "shield", "fan"]:
 		return
+	emotes.stop_now()
 	if _cast_t <= 0.0:
 		_cast_home = _fp_arms._targets.l
 		_cast_kind = _fp_arms._kinds.l
@@ -4096,7 +4121,7 @@ func add_gauge(amount: float) -> void:
 	if amount <= 0.0 or dead or sm.state == "special":
 		return
 	var before := gauge
-	gauge = minf(gauge + amount, Weapons.GAUGE_MAX)
+	gauge = minf(gauge + PartyRules.gauge(amount), Weapons.GAUGE_MAX)
 	if gauge != before:
 		gauge_changed.emit(gauge, Weapons.GAUGE_MAX)
 		if before < Weapons.GAUGE_MAX and gauge >= Weapons.GAUGE_MAX:
@@ -5058,15 +5083,38 @@ func _teleport_behind(t: Node3D) -> void:
 	_shake = 0.4
 
 
-# ---------------- 앉기와 슬라이딩 (C) ----------------
-# 달리다가(빠르게 움직이다가) C 를 누르면 미끄러진다. 슬라이딩 중 Space 는 빠르기를 유지한 채 뛰어오르고,
-# 클릭은 다리 베기. 그 밖에는 C 를 누르고 있는 동안 앉아서 걷는다.
+# ---------------- 앉기와 슬라이딩 (V, Ctrl. C 를 톡 쳐도 슬라이딩) ----------------
+# 달리다가(빠르게 움직이다가) 앉기 키를 누르면 미끄러진다. 슬라이딩 중 Space 는 빠르기를 유지한 채 뛰어오르고,
+# 클릭은 다리 베기. 그 밖에는 앉기 키를 누르고 있는 동안 앉아서 걷는다.
 
 func crouch_pressed() -> void:
 	if not _can_act():
 		return
 	if sm.state == "free" and is_on_floor():
 		try_slide()
+
+
+## 감정 표현 키(C)를 톡 쳤다: 키를 떼도 끝까지 미끄러진다
+func tap_slide() -> void:
+	emotes.slide_want = 0.0
+	crouch_pressed()
+	_slide_tap = sm.state == "slide"
+
+
+var _slide_tap := false
+
+
+## 이동 키를 누르고 있나
+func wants_move() -> bool:
+	return _can_act() and (Input.get_vector("move_left", "move_right", "move_forward", "move_back").length() > 0.2
+			or Input.is_action_pressed("jump") or Input.is_action_pressed("crouch"))
+
+
+## 1인칭 손의 평소 손가락 모양 (활은 늘 시위 거는 손)
+func fp_hand_shape(side: String) -> String:
+	if weapon == "bow":
+		return HandShapes.BOW_DRAW[0 if side == "r" else 1]
+	return HandShapes.for_weapon(weapon, side)
 
 
 func try_slide() -> bool:
@@ -5108,13 +5156,14 @@ func _slide_update(delta: float) -> void:
 		_carry_t = 0.4
 		sm.go("free")
 		return
-	var held := _can_act() and Input.is_action_pressed("crouch")
+	var held := _can_act() and (Input.is_action_pressed("crouch") or _slide_tap)
 	if _slide_speed <= float(r.slide_end_speed) or sm.time > float(r.slide_max_time) or (not held and sm.time > 0.25):
 		_carry_t = 0.3
 		sm.go("free")
 
 
 func _slide_exit() -> void:
+	_slide_tap = false
 	if sm.state not in ["attack"]:
 		_pose_to(Weapons.fp_pose(weapon, "rest"), 0.15)
 
@@ -5123,7 +5172,7 @@ func is_sliding() -> bool:
 	return sm.state == "slide"
 
 
-## 앉기: C 를 누르고 있고 땅 위에서 할 수 있는 상태면 앉는다. 일어설 자리가 없으면 계속 앉아 있는다.
+## 앉기: 앉기 키를 누르고 있고 땅 위에서 할 수 있는 상태면 앉는다. 일어설 자리가 없으면 계속 앉아 있는다.
 func _update_crouch(delta: float, on_floor: bool) -> void:
 	var want := _can_act() and Input.is_action_pressed("crouch") and on_floor \
 			and sm.is_in(["free", "block", "attack", "charge"])

@@ -135,7 +135,7 @@ var _combo_left := 0
 var _hit_done := false
 var _alert := 0.0               # 맞은 직후 경계 상태 (더 잘 막음)
 var _push := Vector3.ZERO       # 밀려남, 대시
-var _gravity: float = ProjectSettings.get_setting("physics/3d/default_gravity")
+var _gravity := PartyRules.gravity()
 var _hits_in_row := 0
 var _hits_reset := 0.0
 var _iframes := 0.0
@@ -180,7 +180,7 @@ func _ready() -> void:
 	if build == null:
 		build = CharacterBuild.preset("검객")
 	add_to_group("grabbable")
-	max_hp = build.max_hp()
+	max_hp = PartyRules.max_hp(build)
 	hp = max_hp
 	max_stamina = build.max_stamina()
 	stamina = max_stamina
@@ -360,7 +360,7 @@ func _regen(delta: float) -> void:
 
 
 func spend_stamina(amount: float) -> void:
-	stamina = maxf(stamina - amount, 0.0)
+	stamina = maxf(stamina - PartyRules.stamina(amount), 0.0)
 	_regen_wait = REGEN_DELAY
 	stamina_changed.emit(stamina, max_stamina)
 
@@ -891,6 +891,46 @@ func on_target_ult_event(kind: String) -> void:
 	if randf() > ult_sense:
 		return
 	_ult_dodge_later(reaction_time + 0.02, 0.0)
+
+
+# ---------------- 감정 표현 ----------------
+
+var _emote_ms := -10000          # 마지막으로 보여 준 때 (온라인: 너무 자주 오는 것은 거른다)
+var _reply_ms := -10000
+
+## 감정 표현을 보여 준다 (AI 자신, 온라인 상대). "" 이면 멈춘다
+func show_emote(id: String) -> void:
+	if id == "":
+		rig.stop_emote()
+		var b := rig.get_node_or_null("EmoteBubble")
+		if b and Time.get_ticks_msec() - _emote_ms < 1200:
+			b.queue_free()
+		return
+	if dead or not Emote.has(id) or Time.get_ticks_msec() - _emote_ms < 300:
+		return
+	_emote_ms = Time.get_ticks_msec()
+	rig.play_emote(id)
+	Emote.bubble(rig, id)
+	Emote.sound(id, self)
+
+
+## 상대가 감정 표현을 했다: 떨어져 있고 한가하면 조금 뒤 받아 준다. 움직임과 판단은 그대로다
+## (전역 난수는 쓰지 않는다: AI 판단의 난수 순서가 바뀌지 않게)
+func on_target_emote(id: String) -> void:
+	if not Emote.has(id) or tutor or dead or Time.get_ticks_msec() - _reply_ms < 5000:
+		return
+	_reply_ms = Time.get_ticks_msec()
+	await get_tree().create_timer(0.8, false).timeout
+	if dead or not is_instance_valid(target) or not _calm_for_emote():
+		return
+	var reply: String = Emote.REPLY[id]
+	show_emote(reply)
+	emoted.emit(reply)
+
+
+func _calm_for_emote() -> bool:
+	return state in ["idle", "approach", "circle"] and not target.attack_threat() \
+			and global_position.distance_to(target.global_position) > 4.0 and not skills.cloaked()
 
 
 ## 플레이어가 공격을 멈췄을 때 (속임수). 자주 속이면 다음엔 덜 서둘러 막는다.
@@ -1778,7 +1818,9 @@ func take_grab(info: Dictionary, attacker: Node3D) -> String:
 	if passes(attacker):
 		return "none"
 	last_hit_by = attacker
+	var before := hp
 	var r := _take_grab(info, attacker)
+	party_hit(before - hp, attacker, info)
 	stats["got_grab_" + r] = stats.get("got_grab_" + r, 0) + 1
 	return r
 
@@ -1834,6 +1876,10 @@ func _wall_slam() -> void:
 
 # ---------------- 맞을 때 ----------------
 
+func _in_special() -> bool:
+	return _attack == "special" and state in ["windup", "strike"]
+
+
 func hit_by(info: Dictionary, attacker: Node3D) -> String:
 	var dir := global_position - attacker.global_position
 	dir.y = 0
@@ -1846,6 +1892,7 @@ func take_hit(info: Dictionary, dir: Vector3, _attacker: Node3D = null) -> Strin
 	if passes(_attacker):
 		return "none"   # 우리 편 공격은 그냥 지나간다
 	last_hit_by = _attacker
+	var before := hp
 	var r := ""
 	if state == "hang" and not dead:
 		r = _hit_while_hanging(info, dir)
@@ -1856,6 +1903,7 @@ func take_hit(info: Dictionary, dir: Vector3, _attacker: Node3D = null) -> Strin
 	stats["got_" + r] = stats.get("got_" + r, 0) + 1
 	if float(info.get("pull", 0.0)) > 0.0 and r == "hit" and not dead and _attacker != null:
 		start_pull(_attacker, float(info.pull))   # 사슬에 감겼다
+	party_hit(before - hp, _attacker, info)
 	return r
 
 
@@ -3477,7 +3525,7 @@ func add_gauge(amount: float) -> void:
 	if amount <= 0.0 or dead or (_attack == "special" and state in ["windup", "strike"]):
 		return
 	var before := gauge
-	gauge = minf(gauge + amount, Weapons.GAUGE_MAX)
+	gauge = minf(gauge + PartyRules.gauge(amount), Weapons.GAUGE_MAX)
 	if gauge != before:
 		gauge_changed.emit(gauge, Weapons.GAUGE_MAX)
 

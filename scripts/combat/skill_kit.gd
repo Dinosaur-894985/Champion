@@ -105,7 +105,7 @@ func use(skill: String) -> bool:
 	var from := "steal" if _borrowed(skill) else skill
 	if float(info(from).stamina) > 0.0:
 		_owner.spend_stamina(float(info(from).stamina))
-	_cd[from] = float(info(from).cooldown)
+	_cd[from] = PartyRules.cooldown(float(info(from).cooldown))
 	if from == "steal":
 		loan = ""
 		used.emit("steal")
@@ -135,7 +135,7 @@ func cooldown_left(skill: String) -> float:
 
 ## 0 = 쓸 수 있음, 1 = 막 썼음
 func cooldown_ratio(skill: String) -> float:
-	var full := float(info(skill).cooldown)
+	var full := PartyRules.cooldown(float(info(skill).cooldown))
 	return cooldown_left(skill) / full if full > 0.0 else 0.0
 
 
@@ -179,13 +179,15 @@ func speed_mult() -> float:
 	var m := float(info("haste").speed_mult) if _haste_t > 0.0 else 1.0
 	if sprint_on:
 		m *= float(info("sprint").speed_mult)
+	if PartyRules.on("speed"):
+		m *= PartyRules.MOVE_MULT
 	return m * (1.0 - slow_amt)
 
 
 ## AI 가 멀리서 달려갈 때 빠르기 배율: 질주 모드와 느려짐만 (가속은 예전처럼 달리기 빠르기엔 안 붙는다.
 ## 붙이면 돌다리 같은 징검다리에서 너무 빨라 뛰어넘어 버린다)
 func run_mult() -> float:
-	return (float(info("sprint").speed_mult) if sprint_on else 1.0) * (1.0 - slow_amt)
+	return (float(info("sprint").speed_mult) if sprint_on else 1.0) * (PartyRules.RUN_MULT if PartyRules.on("speed") else 1.0) * (1.0 - slow_amt)
 
 
 ## 공격 준비·휘두르기 시간 배율 (작을수록 빠르다)
@@ -193,6 +195,8 @@ func attack_mult() -> float:
 	var m := float(info("haste").attack_mult) if _haste_t > 0.0 else 1.0
 	if sprint_on:
 		m *= float(info("sprint").attack_mult)
+	if PartyRules.on("speed"):
+		m *= PartyRules.ATTACK_MULT
 	return m / maxf(1.0 - slow_amt, 0.2)
 
 
@@ -220,7 +224,7 @@ func sprint_off_manual() -> void:
 	var d := info("sprint")
 	sprint_on = false
 	apply_slow(float(d.off_slow), float(d.off_time))
-	_cd["sprint"] = float(d.off_cooldown)
+	_cd["sprint"] = PartyRules.cooldown(float(d.off_cooldown))
 	ended.emit("sprint")
 
 
@@ -231,7 +235,7 @@ func sprint_hit() -> void:
 	var d := info("sprint")
 	sprint_on = false
 	apply_slow(float(d.hit_slow), float(d.hit_time))
-	_cd["sprint"] = float(d.cooldown)
+	_cd["sprint"] = PartyRules.cooldown(float(d.cooldown))
 	ended.emit("sprint")
 
 
