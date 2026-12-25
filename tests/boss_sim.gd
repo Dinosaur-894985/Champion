@@ -1,16 +1,16 @@
 extends SceneTree
 ## 보스전 난이도 재기: 바닥 표시를 보고 피하고 약점을 때리는 봇이 한 판을 끝까지 한다 (CI 에는 없음)
-## 실행: godot --headless --fixed-fps 60 -s res://tests/boss_sim.gd -- diff=normal seed=1 weapon=sword skill=0.75
+## 실행: godot --headless --fixed-fps 60 -s res://tests/boss_sim.gd -- boss=colossus|imugi diff=normal seed=1 weapon=sword skill=0.75
 ## people=2~4: 함께 하는 보스전 흉내. 나머지 사람은 거상 둘레를 도는 허수아비이고, 봇이 준 만큼 똑같이 때린다 (사람 수 난이도 Colossus.PARTY)
 ##   down=1 이면 쓰러져도 8초 뒤 반쯤 찬 체력으로 일어나고, 몇 번 쓰러졌는지 센다 (people 이 2 이상이면 늘)
 ## skill = 피할 공격을 제때 피하는 비율. 결과 한 줄: 이겼나, 걸린 시간, 단계, 남은 체력, 봉인·휘청임 횟수, 맞은 공격
 
 const GAME := preload("res://scenes/main.tscn")
 
-var _o := {"diff": "normal", "seed": "1", "weapon": "sword", "skill": "0.75", "limit": "600", "people": "1", "down": "0"}
+var _o := {"diff": "normal", "seed": "1", "weapon": "sword", "skill": "0.75", "limit": "600", "people": "1", "down": "0", "boss": "colossus"}
 var _game: Game
 var p: Player
-var b: Colossus
+var b: Boss
 var _rng := RandomNumberGenerator.new()
 var _plan := ""                  # 이번 공격에 할 일
 var _seen := ""
@@ -19,6 +19,7 @@ var _release := 0.0
 var _jump_t := 0.0
 var _side := 1.0
 var _hits := {}
+var _spot := Vector3.INF        # 이무기: 지금 가려는 자리
 var _marks := {1: 0.0, 2: 0.0, 3: 0.0}
 
 
@@ -30,7 +31,8 @@ func _initialize() -> void:
 	_rng.seed = int(_o.seed)
 	Game.record_results = false
 	Game.difficulty = _o.diff
-	BossFight.seen_intro = true
+	BossFight.seen_intro = {"colossus": true, "imugi": true}
+	BossBook.choose(_o.boss)
 	Game.test_player_build = CharacterBuild.new()
 	Game.test_player_build.weapon = _o.weapon
 	Game.next_mode = "boss"
@@ -131,6 +133,9 @@ func _think(delta: float) -> void:
 				best = d
 				target = s
 		goal = target.center()
+	if b is Imugi:
+		_think_imugi(target, delta)
+		return
 	var flat := goal - p.global_position
 	var high := flat.y
 	flat.y = 0
@@ -195,13 +200,112 @@ func _think(delta: float) -> void:
 		p.try_special()
 
 
+## 이무기: 층을 벗어나지 않게 탑 둘레를 따라 움직인다 (각도와 반지름으로)
+func _think_imugi(target: BossSeal, _delta: float) -> void:
+	var im := b as Imugi
+	var sp := im.spire
+	var me := p.global_position
+	var t := sp.tier_of(me)
+	var deg := SpireLayout.deg_of(me)
+	var r := Vector2(me.x, me.z).length()
+	var goal := target.center() if target else im.global_position
+	var step := im._step
+	var way := Vector3.ZERO
+	var out := SpireLayout.at(deg, 1.0)
+	var side := SpireLayout.at(deg + 90.0, 1.0)
+	# 봉인이 칠 만한 곳에 있으면 그 둘레로 돌아간다
+	var reach := absf(goal.y - me.y - 1.2)
+	var ranged: bool = p.weapon in ["bow", "pistol", "magic", "shuriken"]
+	var to := goal - me
+	to.y = 0.0
+	var near := 11.0 if ranged else 1.8
+	if reach < 3.0 and to.length() > near:
+		var turn := wrapf(SpireLayout.deg_of(goal) - deg, -180.0, 180.0)
+		if absf(turn) > 28.0 and to.length() > 5.0:
+			way = side * signf(turn)
+		else:
+			way = to.normalized()
+	var aim := goal
+	match _plan:
+		"bite":
+			if step in [2, 3] and me.distance_to(im._floor) < 4.2:
+				way = side * _side
+			elif step in [0, 1]:
+				way = Vector3.ZERO
+			if step == 4 and im._t < 0.15 and me.distance_to(im._floor) > 2.8:
+				_jump()
+		"ram":
+			if step >= 1:
+				var off := (me - im._aim).dot(SpireLayout.at(SpireLayout.deg_of(im._aim), 1.0))
+				way = SpireLayout.at(SpireLayout.deg_of(im._aim), 1.0) * (1.0 if off > 0.0 or t == 0 else -1.0) if absf(off) < 2.6 else Vector3.ZERO
+		"coil":
+			if step in [1, 2]:
+				if t == 0:
+					way = out if r < 14.5 else Vector3.ZERO
+				elif me.y < float(SpireLayout.TIERS[t]) + 1.0 and r < 13.0:
+					var best := INF
+					for d in SpireLayout.PADS:
+						if d[0] == t:
+							var turn := wrapf(float(d[1]) - deg, -180.0, 180.0)
+							if absf(turn) < best:
+								best = absf(turn)
+								_spot = SpireLayout.at(d[1], d[2], me.y)
+					way = (_spot - me).normalized() if best < 30.0 else side * signf(wrapf(SpireLayout.deg_of(_spot) - deg, -180.0, 180.0))
+		"breath", "orbs", "bolts":
+			way = side * _side
+	if _plan != "miss" and _plan != "":
+		for w in _game.arena.get_children():
+			if w is BossDebris.Wave and not w._done.has(p) and absf(w.global_position.y - me.y) < 1.5:
+				var gap: float = Vector2(me.x - w.global_position.x, me.z - w.global_position.z).length() - w._r
+				if gap > 0.3 and gap < 1.9:
+					_jump()
+			elif w is BossMark and _plan != "bolts" and w.scale.x < 2.4 and absf(w.global_position.y - me.y) < 2.0:
+				var away: Vector3 = me - w.global_position
+				away.y = 0
+				if away.length() < w.scale.x + 0.4:
+					way = away.normalized() if away.length() > 0.1 else side * _side
+	# 층 밖으로 나가지 않게
+	if way != Vector3.ZERO and p.is_on_floor() and r < 14.0:
+		var next := me + way * 1.3
+		var under := sp.floor_under(next + Vector3.UP * 0.3)
+		if Vector2(under.x - next.x, under.z - next.z).length() > 0.3 or absf(under.y - me.y) > 1.6:
+			if t > 0:
+				var d2 := deg + (3.0 if way.dot(side) >= 0.0 else -3.0)
+				if not SpireLayout.has_deck(t, d2 + (9.0 if way.dot(side) >= 0.0 else -9.0)):
+					_side = -_side
+					d2 = deg
+				way = (SpireLayout.at(d2, SpireLayout.R_MID, me.y) - me).normalized()
+			else:
+				way = side * _side if r < 6.0 else -out
+	elif t == 0 and r > 17.5:
+		way = -out
+	var look := aim - p.camera.global_position
+	p.rotation.y = lerp_angle(p.rotation.y, atan2(-look.x, -look.z), 0.12)
+	p.head.rotation.x = clampf(atan2(look.y, Vector2(look.x, look.z).length()), -1.3, 1.3)
+	var l := p.global_basis.inverse() * way
+	_hold("jump", _jump_t > 0.0)
+	_hold("move_forward", l.z < -0.3)
+	_hold("move_back", l.z > 0.3)
+	_hold("move_right", l.x > 0.3)
+	_hold("move_left", l.x < -0.3)
+	if target and _swing <= 0.0 and (look.length() < 20.0 if ranged else to.length() < near + 0.9 and reach < 2.0):
+		_swing = 1.1 if ranged else 0.55
+		if ranged:
+			p._request_attack("heavy")
+		else:
+			p.attack_pressed()
+			_release = 0.1
+	if p.gauge >= Weapons.GAUGE_MAX and target and to.length() < 3.5 and reach < 2.0:
+		p.try_special()
+
+
 func _jump() -> void:
 	if _jump_t < -0.5:
 		_jump_t = 0.08
 
 
 func _report() -> void:
-	print("RESULT people=%s downs=%d  diff=%s weapon=%s skill=%s seed=%s  %s  %.0f초  %d단계  내 체력 %d  거상 %d/%d  봉인 %d 휘청 %d 탑 %d  단계별 %s  맞은 것 %s" % [_o.people, _downs, _o.diff, _o.weapon, _o.skill, _o.seed,
-			"승" if b.dead else ("패" if p.dead else "시간"), _game.boss_fight.time, b.phase, p.hp, b.hp, b.max_hp, b.stats.seals, b.stats.topples, b.stats.lured,
+	print("RESULT %s people=%s downs=%d  diff=%s weapon=%s skill=%s seed=%s  %s  %.0f초  %d단계  내 체력 %d  거상 %d/%d  봉인 %d 휘청 %d 탑 %d  단계별 %s  맞은 것 %s" % [_o.boss, _o.people, _downs, _o.diff, _o.weapon, _o.skill, _o.seed,
+			"승" if b.dead else ("패" if p.dead else "시간"), _game.boss_fight.time, b.phase, p.hp, b.hp, b.max_hp, b.stats.seals, b.stats.topples, b.stats.get("lured", 0),
 			[roundi(_marks[1]), roundi(_marks[2]), roundi(_marks[3])], _hits])
 	quit(0)

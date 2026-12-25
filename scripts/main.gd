@@ -129,7 +129,7 @@ func _ready() -> void:
 	# 앞 장면에서 불러오는 화면을 켜고 왔으면 그대로 켠 채 시작한다 (준비가 끝나면 _reveal 이 걷는다)
 	if HUD_SCRIPT.loading_carry:
 		var m: Dictionary = Arena.MAPS.get(arena_map(), {}) if mode in ["duel", "aim"] else {}
-		hud.show_loading("거상의 제단" if mode == "boss" else str(m.get("name", "")))
+		hud.show_loading(str(BossBook.of(BossBook.current()).place) if mode == "boss" else str(m.get("name", "")))
 	elif first_launch and OS.has_feature("web"):
 		# 웹은 처음 켤 때도 그림 재료를 준비하느라 몇 초 멈춘다 → 페이지 쪽 움직이는 줄이 이어지게 불러오는 화면으로 시작
 		hud.show_loading("")
@@ -153,7 +153,7 @@ func _ready() -> void:
 	if first_launch or mode in ["practice", "tutorial", "aim"]:
 		Audio.music("menu")
 	# 경기장 배경 소리 (바람·새·물결). 처음 화면에선 끈다. 협곡 훈련장은 하늘 경기장의 바람 소리
-	Audio.ambience("" if first_launch else ("sky" if theme in ["train", "altar"] else theme))
+	Audio.ambience("" if first_launch else ("sky" if theme in ["train", "altar", "spire"] else theme))
 	if first_launch:
 		hud.show_menu("start")
 		_settle_rank_pending()
@@ -225,9 +225,9 @@ func _setup_aim() -> void:
 		get_tree().create_timer(1.8, false).timeout.connect(func(): hud.show_menu("aim_done")))
 
 
-## 보스전: 전용 맵(거상의 제단)에서 거상 하나와 싸운다 (scripts/boss)
+## 보스전: 전용 맵에서 보스 하나와 싸운다 (scripts/boss, 보스 목록은 BossBook)
 func _setup_boss() -> void:
-	player.position = arena.place(BossFight.START)
+	player.position = arena.place(BossBook.of(BossBook.current()).start)
 	player.rotation.y = arena.yaw(0.0)
 	hud.set_mode("boss")
 	boss_fight = BossFight.new()
@@ -251,7 +251,7 @@ func _setup_boss_friends() -> void:
 	for seat in TeamNet.SEATS:
 		if not team.human(seat):
 			continue
-		var spot := arena.place(BossFight.START + Vector3((k - (n - 1) * 0.5) * 2.6, 0, 0))
+		var spot := arena.place(BossBook.of(BossBook.current()).start + Vector3((k - (n - 1) * 0.5) * 2.6, 0, 0))
 		k += 1
 		if seat == team.my_seat:
 			player.seat = seat
@@ -308,13 +308,13 @@ func _boss_intro() -> void:
 ## 보스전이 끝났다: 가장 빠른 기록과 무기 숙련도를 남기고 결과 화면으로
 func _on_boss_end(won: bool) -> void:
 	hud.result = {"stats": stats.duplicate(), "time": boss_fight.time, "record": {}}
-	hud.boss_result = {"best": BossFight.best_time(ai_difficulty()), "level": boss_level(), "new": false, "phase": boss_fight.boss.phase}
+	hud.boss_result = {"kind": boss_fight.kind, "best": BossFight.best_time(ai_difficulty(), boss_fight.kind), "level": boss_level(), "new": false, "phase": boss_fight.boss.phase}
 	if record_results:
 		var had := WeaponMastery.xp(player.weapon)
 		hud.result.mastery = WeaponMastery.add_match(player.weapon, boss_fight.boss.phase, won, had)
 		if won and not Net.online:   # 혼자 이긴 시간만 남긴다
-			hud.boss_result.new = BossFight.save_time(ai_difficulty(), boss_fight.time)
-			hud.boss_result.best = BossFight.best_time(ai_difficulty())
+			hud.boss_result.new = BossFight.save_time(ai_difficulty(), boss_fight.time, boss_fight.kind)
+			hud.boss_result.best = BossFight.best_time(ai_difficulty(), boss_fight.kind)
 	hud.show_menu("boss_win" if won else "boss_lose")
 
 
@@ -870,7 +870,7 @@ static func arena_theme() -> String:
 	if practice_map_on():
 		return "train"   # 연습장 전용 맵 (협곡 훈련장)
 	if next_mode == "boss":
-		return "altar"   # 보스전 전용 맵 (거상의 제단)
+		return str(BossBook.of(BossBook.current()).theme)   # 보스마다 전용 맵
 	return str(Arena.MAPS[arena_map()].theme)
 
 
@@ -878,7 +878,7 @@ static func arena_layout() -> String:
 	if practice_map_on():
 		return "p"
 	if next_mode == "boss":
-		return "boss"
+		return str(BossBook.of(BossBook.current()).layout)
 	return str(Arena.MAPS[arena_map()].layout)
 
 
@@ -1421,6 +1421,10 @@ func _on_menu_choice(choice: String) -> void:
 		set_squad_count(int(choice.substr(6)))
 		hud.show_menu("opponent")
 		return
+	if choice.begins_with("boss_kind:"):
+		BossBook.choose(choice.substr(10))
+		_show_setup_menu()
+		return
 	if choice.begins_with("diff_"):
 		# 난이도 바꾸기 (상대 고르기 화면): 저장하고 화면을 새로 그린다
 		set_ai_difficulty(choice.substr(5))
@@ -1554,7 +1558,7 @@ func _show_setup_menu() -> void:
 
 
 func _team_info() -> Dictionary:
-	return {"mode": team_mode(), "map": get_map_choice(), "wins": wins_needed(), "mix": 1 if get_mix_choice() == "on" else 0, "diff": ai_difficulty(), "rules": [] if team_mode() == "boss" else PartyRules.chosen()}
+	return {"mode": team_mode(), "boss": BossBook.chosen(), "map": get_map_choice(), "wins": wins_needed(), "mix": 1 if get_mix_choice() == "on" else 0, "diff": ai_difficulty(), "rules": [] if team_mode() == "boss" else PartyRules.chosen()}
 
 
 ## 2대2 대기방과 결과 화면의 버튼들

@@ -138,10 +138,17 @@ jobs:
           grep -q "BOSS => OK" boss.log
           ! grep -q "SCRIPT ERROR" boss.log
 
+      - name: "자동 점검 (하늘을 나는 보스전: 탑 오르내리기, 차오르는 폭풍, 공격과 피하는 법, 봉인과 단계, 등에 타고 날기)"
+        run: |
+          godot --headless --fixed-fps 60 -s res://tests/imugi_test.gd 2>&1 | grep -vE 'Parameter "m" is null|mesh_get_surface_count' | tee imugi.log
+          grep -q "IMUGI => OK" imugi.log
+          ! grep -q "SCRIPT ERROR" imugi.log
+
       - name: "자동 점검 (함께 하는 보스전: 방 코드로 셋, 도중에 나가기 / 느린 인터넷)"
         run: |
           HUMANS=3 VIA=room LEAVE=1 sh tools/boss_team_test.sh
           HUMANS=2 SIM="lag=200 jitter=50 loss=0.05" sh tools/boss_team_test.sh
+          BOSS=imugi HUMANS=2 sh tools/boss_team_test.sh
 
       - name: "자동 점검 (설정: 마우스 감도, 키 바꾸기, 화질, 저장)"
         run: |

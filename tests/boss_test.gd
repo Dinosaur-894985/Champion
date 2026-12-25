@@ -19,7 +19,7 @@ func _initialize() -> void:
 		if a.begins_with("only="):
 			_only = Array(a.substr(5).split(","))
 	Game.record_results = false
-	BossFight.seen_intro = true
+	BossFight.seen_intro = {"colossus": true, "imugi": true}
 	_run()
 
 
@@ -46,6 +46,7 @@ func _open(weapon := "sword") -> void:
 	Game.test_player_build = CharacterBuild.new()
 	Game.test_player_build.weapon = weapon
 	Game.test_player_build.skills = ["wall", "double_jump"]
+	BossBook.choose("colossus")
 	Game.next_mode = "boss"
 	Game.difficulty = "normal"
 	HUD_SCRIPT.loading_carry = true   # 진짜로 할 때처럼 불러오는 화면을 켠 채 시작한다
@@ -134,7 +135,7 @@ func _run() -> void:
 ## 등장 장면이 끝나면 숨어 있던 처음 화면·불러오는 화면이 다시 켜지지 않고, Esc 메뉴 버튼이 마우스로 눌린다
 func _intro() -> void:
 	print("[등장]")
-	BossFight.seen_intro = false
+	BossFight.seen_intro = {}
 	await _open()
 	var hud = _game.hud
 	_check("숨은 화면이 켜지지 않는다", not hud._start.visible and not hud.is_loading() and not hud._away_hint.visible)

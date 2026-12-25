@@ -790,7 +790,7 @@ func _add_button(text: String, choice: String, primary: bool = false, width: int
 const HOME_GROUPS := {
 	"play": {"title": "대전하기", "desc": "AI와 대결 · 거대 보스전 · 온라인 대전", "items": [
 		["AI와 대결", "난이도와 인원(1대1~1대3)을 골라서", "opponent"],
-		["거대 보스전", "8미터 거상에게 올라타 봉인을 부수기", "boss_menu"],
+		["거대 보스전", "묶인 거상 · 하늘을 나는 이무기에게 올라타기", "boss_menu"],
 		["온라인 대전", "빠른 대전 · 친구와 방 코드 · 2대2", "online"]]},
 	"train": {"title": "연습하기", "desc": "연습장 · 튜토리얼", "items": [
 		["연습장", "허수아비 · 표적 · 에임 · 대련", "practice"],
@@ -894,10 +894,10 @@ func show_menu(kind: String) -> void:
 				_add_button("처음 화면으로", "home")
 				_add_button("설정 (감도 · 키 · 화면 · 소리)", "settings")
 			elif _mode == "boss":
-				_menu_sub.text = "거대 보스전  ·  " + Duelist.DIFFICULTY_NAMES.get(Game.ai_difficulty(), "") + "\n\n내 캐릭터:  " + my_build
+				_menu_sub.text = "거대 보스전  ·  " + str(BossBook.of(BossBook.current()).title) + "  ·  " + Duelist.DIFFICULTY_NAMES.get(Game.ai_difficulty(), "") + "\n\n내 캐릭터:  " + my_build
 				_add_button("계속하기", "resume", true)
 				_add_button("처음부터 다시", "retry")
-				_add_button("난이도 · 캐릭터 바꾸기", "boss_menu")
+				_add_button("보스 · 난이도 · 캐릭터 바꾸기", "boss_menu")
 				_add_button("처음 화면으로", "home")
 				_add_button("설정 (감도 · 키 · 화면 · 소리)", "settings")
 			else:
@@ -991,36 +991,39 @@ func show_menu(kind: String) -> void:
 			_add_button("처음 화면으로", "home")
 		"boss":
 			_menu_title.text = "거대 보스전"
-			_menu_sub.text = "묶인 거상이 잠든 제단이에요. 갑옷은 잘 안 다쳐요. 빛나는 봉인을 노리세요"
+			var book := BossBook.of(BossBook.chosen())
+			_menu_sub.text = book.menu
+			_add_boss_row()
 			_add_character_row()
 			_add_difficulty_row(false)
 			var best := BossFight.best_time(Game.ai_difficulty())
-			_add_note(BOSS_INFO[Game.ai_difficulty()] + ("  ·  가장 빠른 승리 " + Records.clock(best) if best > 0.0 else ""))
-			_add_note("발목 봉인 → 내리친 팔을 타고 손목과 목덜미 → 드러난 심장")
-			_add_note("거상의 돌진을 탑으로 끌어들이면 탑에 깔려요. 던진 바위는 막는 순간을 맞추면 되돌아가요")
+			_add_note(str(book.info[Game.ai_difficulty()]) + ("  ·  가장 빠른 승리 " + Records.clock(best) if best > 0.0 else ""))
+			for line in book.notes:
+				_add_note(line)
 			_add_button("혼자 싸우러 가기", "boss", true)
 			_add_button("친구와 함께  ·  방 만들기 (2~4명)", "team_open_boss")
 			_add_button("뒤로", "back")
 		"boss_win", "boss_lose":
 			var bw := kind == "boss_win"
+			var foe := BossBook.of(str(boss_result.get("kind", "")))
 			_menu_title.text = "승리!" if bw else "패배"
 			var lv := str(boss_result.get("level", Game.ai_difficulty()))
-			_menu_sub.text = "거상을 쓰러뜨렸어요  ·  %s" % Duelist.DIFFICULTY_NAMES.get(lv, "") if bw \
-					else "거상의 %d단계에서 쓰러졌어요  ·  %s" % [int(boss_result.get("phase", 1)), Duelist.DIFFICULTY_NAMES.get(lv, "")]
+			_menu_sub.text = str(foe.beat) + "  ·  %s" % Duelist.DIFFICULTY_NAMES.get(lv, "") if bw \
+					else (str(foe.lost) + "  ·  %s") % [int(boss_result.get("phase", 1)), Duelist.DIFFICULTY_NAMES.get(lv, "")]
 			_add_result_panel(bw)
 			if Net.online:
 				if not bw:
-					_add_note(BOSS_TIPS[int(boss_result.get("phase", 1))])
-				_add_team_again("같은 친구들과 다시 도전", "대기방으로 (난이도 바꾸기)")
+					_add_note(foe.tips[int(boss_result.get("phase", 1))])
+				_add_team_again("같은 친구들과 다시 도전", "대기방으로 (보스 · 난이도 바꾸기)")
 			else:
 				if bw:
 					_add_note(("새 기록! " if boss_result.get("new", false) else "가장 빠른 승리  ") + Records.clock(float(boss_result.get("best", 0.0))))
 				else:
-					_add_note(BOSS_TIPS[int(boss_result.get("phase", 1))])
+					_add_note(foe.tips[int(boss_result.get("phase", 1))])
 					if Game.ai_difficulty() != "easy":
 						_add_note("너무 어렵다면 난이도를 낮춰 보세요")
 				_add_button("다시 도전", "retry", true)
-				_add_button("난이도 · 캐릭터 바꾸기", "boss_menu")
+				_add_button("보스 · 난이도 · 캐릭터 바꾸기", "boss_menu")
 				_add_button("처음 화면으로", "home")
 		"aim_done":
 			_menu_title.text = "에임 연습 끝!"
@@ -1103,16 +1106,6 @@ func show_menu(kind: String) -> void:
 		Audio.duck(true)
 
 
-const BOSS_INFO := {
-	"easy": "쉬움 · 거상이 느리고 덜 아파요",
-	"normal": "보통 · 바닥 표시를 보고 바로 움직여야 해요",
-	"hard": "어려움 · 거상이 빠르고 쉬지 않아요",
-}
-const BOSS_TIPS := {
-	1: "발을 구르면 퍼지는 고리를 뛰어넘고, 바로 발목 봉인을 치세요",
-	2: "주먹이 땅에 박혔을 때가 기회예요. 손목을 치거나 팔을 밟고 올라가세요",
-	3: "탑과 기둥이 다시 솟았어요. 거상의 돌진을 탑으로 끌어들여 보세요",
-}
 const DIFFICULTY_INFO := {
 	"easy": "쉬움 · 느리게 휘두르고 잘 안 막아요. 처음 연습할 때",
 	"normal": "보통 · 막고, 피하고, 버릇을 읽어요",
@@ -1141,6 +1134,14 @@ func _add_character_row() -> void:
 	var gap := Control.new()
 	gap.custom_minimum_size = Vector2(0, 6)
 	_menu_buttons.add_child(gap)
+
+
+## 어느 보스와 싸울까
+func _add_boss_row() -> void:
+	var items := []
+	for k in BossBook.ORDER:
+		items.append([BossBook.BOSSES[k].title, "boss_kind:" + k, k])
+	_choice_row("보스", items, BossBook.chosen(), 150)
 
 
 ## 상대 고르기 화면: 몇 판으로 할까 (단판 / 3판 2선승 / 5판 3선승)
@@ -1196,7 +1197,9 @@ func _team_lobby() -> void:
 		_add_difficulty_row(false)
 		var diff_row := _menu_buttons.get_child(-1)
 		if coop:
-			_add_note("거상의 체력은 사람 수에 맞춰져요  ·  쓰러진 친구 곁에 %d초 서 있으면 일으켜요  ·  모두 쓰러지면 져요" % int(BossMatch.SAVE_TIME))
+			_add_boss_row()
+			_join_row(diff_row)
+			_add_note("보스의 체력은 사람 수에 맞춰져요  ·  쓰러진 친구 곁에 %d초 서 있으면 일으켜요  ·  모두 쓰러지면 져요" % int(BossMatch.SAVE_TIME))
 		else:
 			_add_rounds_row()
 			_join_row(diff_row)   # 모드 줄이 늘어난 만큼 난이도와 경기는 한 줄에
@@ -1210,7 +1213,7 @@ func _team_lobby() -> void:
 	_add_net_status()
 	if team.is_host():
 		var empty := TeamNet.SEATS - team.humans()
-		_add_button(("%d명이서 거상과 싸우기" % team.humans() if team.humans() > 1 else "혼자서 시작하기") if coop else "경기 시작" + ("  ·  빈자리 %d개는 AI" % empty if empty > 0 else ""), "team_start", true)
+		_add_button(("%d명이서 보스와 싸우기" % team.humans() if team.humans() > 1 else "혼자서 시작하기") if coop else "경기 시작" + ("  ·  빈자리 %d개는 AI" % empty if empty > 0 else ""), "team_start", true)
 	_add_button("방 나가기", "team_leave")
 	_menu_buttons.get_child(-1).size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 
@@ -1488,7 +1491,7 @@ func _add_net_status() -> void:
 func match_line() -> String:
 	var need := Game.wins_needed()
 	if Net.online and _mode == "boss":
-		return "친구와 거대 보스전 중  ·  핑 %dms" % int(Net.link().ping_ms)
+		return "친구와 " + str(BossBook.of(BossBook.current()).title) + " 보스전 중  ·  핑 %dms" % int(Net.link().ping_ms)
 	if Net.online:
 		var head := ("2대2 대결 중" if Net.link().team else "친구와 대결 중") + "  ·  핑 %dms" % int(Net.link().ping_ms)
 		if not PartyRules.active.is_empty():

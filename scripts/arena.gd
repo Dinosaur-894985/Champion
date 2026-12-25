@@ -340,6 +340,7 @@ const LAYOUTS := {
 	"p": PracticeLayout.LAYOUT,
 	# 보스전 전용 (scripts/arena/colossus_layout.gd). 역시 맵 고르기에는 나오지 않는다
 	"boss": ColossusLayout.LAYOUT,
+	"spire": SpireLayout.LAYOUT,   # 하늘을 나는 보스전 (scripts/arena/spire_layout.gd)
 }
 
 # ---------------- 맵 ----------------
@@ -366,6 +367,7 @@ const MAP_ORDER := ["a", "b", "c", "d", "e", "f"]
 ## "rail"   달리는 열차: 맑은 아침 푸른 초원의 높은 다리 위를 달리는 거대 특급 열차 지붕 (E 맵, RailLayout).
 ## "clock"  거대 시계탑: 톱니바퀴와 빛나는 시계판으로 둘러싸인 탑 안 (F 맵, ClockLayout).
 ## "altar"  거상의 제단: 옥빛 분화구 호수 위의 넓은 제단 (보스전 전용, ColossusLayout).
+## "spire"  승천의 탑: 폭풍 구름 위로 솟은 상아색 탑 (이무기 보스전 전용, SpireLayout).
 ## 색 이름은 역할 이름이다 (teal = 첫째 강조색, coral = 둘째, navy = 짙은 색, gold = 반짝이 장식).
 const THEMES := {
 	# 하늘 유적 색: 따뜻한 상아색 돌 + 녹슨 구리(녹청) 하나를 주인공으로, 금속은 바랜 청동, 붉은 흙색은 길 표시에만.
@@ -386,6 +388,7 @@ const THEMES := {
 	"rail": RailLayout.THEME,
 	"clock": ClockLayout.THEME,
 	"altar": ColossusLayout.THEME,
+	"spire": SpireLayout.THEME,
 	"snow": {"name": "설산 사원", "turn": 3,
 		"pal": {"floor_a": Color(0.80, 0.81, 0.85), "floor_b": Color(0.75, 0.76, 0.81), "grout": Color(0.56, 0.57, 0.64),
 			"teal": Color(0.22, 0.44, 0.64), "coral": Color(0.80, 0.22, 0.20), "navy": Color(0.16, 0.18, 0.28),
@@ -414,6 +417,7 @@ const ENV := {
 	"rail": RailLayout.ENV,
 	"clock": ClockLayout.ENV,
 	"altar": ColossusLayout.ENV,
+	"spire": SpireLayout.ENV,
 	# 하늘 결투 신전: 늦은 오후. 낮은 해의 따뜻한 빛과 긴 그림자, 그늘은 푸르게 (밝은 곳과 어두운 곳의 차이)
 	"sky": {"top": Color(0.30, 0.55, 0.80), "horizon": Color(1.0, 0.84, 0.66), "ground_h": Color(0.99, 0.86, 0.76),
 		"ground_b": Color(0.74, 0.68, 0.82), "ambient": Color(0.72, 0.74, 0.86), "fog": Color(0.98, 0.87, 0.78),
@@ -529,6 +533,7 @@ func _ready() -> void:
 	temple = TempleMotion.build(self)   # 하늘 등불 발판 (D 설산 사원)
 	rail = RailMotion.build(self)       # 옆 선로 화물차·터널·낮은 신호판 (E 달리는 열차)
 	clock = ClockMotion.build(self)     # 시곗바늘 다리·톱니 승강기·종 계단·큰 추 (F 거대 시계탑)
+	spire = SpireMotion.build(self)     # 층층 발코니·나선 돌판·차오르는 폭풍 (승천의 탑)
 	for u in _lay.get("updrafts", []):
 		_obstacles.append(Rect2(u.c - Vector2.ONE * Updraft.RADIUS, Vector2.ONE * Updraft.RADIUS * 2.0))
 	if clock:
@@ -568,6 +573,8 @@ func set_fighters(list: Array) -> void:
 		rail.set_fighters(list)
 	if clock:
 		clock.set_fighters(list)
+	if spire:
+		spire.set_fighters(list)
 
 
 ## 경기장 종류에 맞게 색과 표를 준비한다. 표는 가운데를 축으로 90도씩 돌린다 (turn).
@@ -736,6 +743,7 @@ var harbor: HarborMotion = null # 항구 기중기·짐 컨베이어 (B 미래 �
 var forest: ForestMotion = null # 그네 통나무·튀어 오르는 버섯 (C 노을 숲, 없는 배치는 null)
 var rail: RailMotion = null     # 옆 선로 화물차·터널·낮은 신호판 (E 달리는 열차, 없는 배치는 null)
 var clock: ClockMotion = null   # 시곗바늘 다리·톱니 승강기·종 계단·큰 추 (F 거대 시계탑, 없는 배치는 null)
+var spire: SpireMotion = null   # 층층 발코니·나선 돌판·폭풍 (승천의 탑, 없는 배치는 null)
 var temple: TempleMotion = null # 하늘 등불 발판 (D 설산 사원, 없는 배치는 null)
 var mix_seed := 0               # 0 이면 바꾸지 않는다 (튜토리얼, 점검). Game 이 add_child 전에 정한다
 var mirrored := false           # 이번 판 좌우를 뒤집었나
@@ -918,7 +926,7 @@ func _make_materials() -> void:
 	# 바닥 타일: 옅은 대리석 결 (판 이음매가 타일 줄눈과 맞게 4m)
 	_mats.floor = RenderStyle.surface((_mats.vcolor as StandardMaterial3D).duplicate(), "marble", 4.0)
 	# 구조물 모양(ArenaDeco)이 쓰는 재질. 배치마다 모양이 다르다 (a 고대 유적, b 미래, c 수정 숲)
-	_mats.deco = "a" if layout in ["p", "boss"] else layout   # 연습장·보스전 맵은 돌 유적 모양에 자기 색
+	_mats.deco = "a" if layout in ["p", "boss", "spire"] else layout   # 연습장·보스전 맵은 돌 유적 모양에 자기 색
 	_mats.theme = theme
 	var garden := theme == "garden"
 	_mats.carve = LowPoly.mat(_pal.stone2.darkened(0.18), 0.95)
@@ -996,6 +1004,8 @@ func _make_materials() -> void:
 		ClockLayout.setup_mats(_mats)
 	elif theme == "altar":
 		ColossusLayout.setup_mats(_mats)
+	elif theme == "spire":
+		SpireLayout.setup_mats(_mats)
 	var warn := StandardMaterial3D.new()
 	warn.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	warn.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
@@ -1177,6 +1187,9 @@ func _ring_strips(r: int) -> Array:
 func _build_floor() -> void:
 	if not _lay.floors.is_empty():
 		RailLayout.build_floor(self)
+		return
+	if theme == "spire":
+		SpireLayout.build_floor(self)
 		return
 	var tile := 2.0
 	var n := int(edge_half * 2.0 / tile)
@@ -2092,6 +2105,9 @@ func _build_backdrop() -> void:
 	if theme == "altar":
 		ColossusLayout.build_backdrop(self)
 		return
+	if theme == "spire":
+		SpireLayout.build_backdrop(self)
+		return
 	if theme == "city":
 		_build_harbor()
 		return
@@ -2152,7 +2168,7 @@ func _build_backdrop() -> void:
 ## 하늘 풍경: 경기장 둘레를 천천히 도는 열기구와 둥실 떠 있는 바위섬.
 ## 싸우다 고개를 들거나 높이 날아오를 때 '하늘 위 경기장'이라는 느낌이 나게 한다. 충돌은 없다.
 func _build_sky_life() -> void:
-	if theme in ["rail", "clock", "altar"]:
+	if theme in ["rail", "clock", "altar", "spire"]:
 		return
 	if theme == "city":
 		_build_skyway()
@@ -2726,6 +2742,8 @@ func _bumpy_ground(src: PlaneMesh) -> ArrayMesh:
 
 ## 지금 아이템이 생길 수 있는 높은 자리들: [{"id", "pos", "ring", "name"}]
 func pickup_spots() -> Array:
+	if spire:
+		return spire.pickup_spots()
 	var out := []
 	for b in _lay.blocks:
 		if not b.has("pickup"):
@@ -2752,6 +2770,8 @@ func pickup_spots() -> Array:
 func safe_spawn(me: Node3D) -> Vector3:
 	if spawn_rule.is_valid():
 		return spawn_rule.call(me)
+	if spire:
+		return spire.perch(me.global_position) + Vector3.UP * 0.1
 	var best := _lay.safe_spots[0] as Vector3
 	var best_d := -1.0
 	for s in _lay.safe_spots:

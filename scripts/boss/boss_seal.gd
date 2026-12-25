@@ -8,7 +8,7 @@ const AIM_UP := 1.15
 var boss: Node3D
 var id := ""
 var label := ""
-var part := ""                   # 붙어 있는 몸 조각 (ColossusRig.parts)
+var part := ""                   # 붙어 있는 몸 조각 (BossRig.parts)
 var local := Transform3D.IDENTITY
 var mult := 1.0                  # 피해 배율
 var max_hp := 0                  # 이만큼 맞으면 부서진다 (0 = 부서지지 않는다)
@@ -33,7 +33,7 @@ var _show := 0.0
 var _t := 0.0
 
 
-func setup(who: Node3D, rig: ColossusRig, d: Dictionary) -> void:
+func setup(who: Node3D, rig: BossRig, d: Dictionary) -> void:
 	boss = who
 	id = d.id
 	label = d.label
@@ -60,7 +60,9 @@ func setup(who: Node3D, rig: ColossusRig, d: Dictionary) -> void:
 	(rig.parts[part] as Node3D).add_child(_model)
 	_gem_mat = rig.glow.duplicate()
 	var M := rig.mats.duplicate()
-	if id == "heart":
+	if d.has("gem"):
+		_gem = ArenaKit.put(ImugiRig.KIT, _model, d.gem, M, Transform3D.IDENTITY, false)   # 여의주
+	elif id == "heart":
 		_gem = ArenaKit.put(ColossusRig.KIT, _model, "heart", M, Transform3D.IDENTITY, false)
 	else:
 		ArenaKit.put(ColossusRig.KIT, _model, "seal", M, Transform3D.IDENTITY, false)
@@ -84,7 +86,7 @@ func set_open(on: bool) -> void:
 	if on == open:
 		return
 	open = on
-	collision_layer = ColossusRig.GHOST if on else 0
+	collision_layer = BossRig.GHOST if on else 0
 
 
 ## 다시 채워서 되살린다 (마지막 단계의 발목)
