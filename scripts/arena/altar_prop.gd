@@ -70,7 +70,7 @@ func tall() -> bool:
 func smash(dir: Vector3, by: Node3D) -> void:
 	if broken or ring > arena.alive_ring:
 		return
-	if by is Colossus:
+	if by is Boss:
 		if by.puppet and not by.replaying:
 			return   # 손님 화면: 방장의 거상이 부쉈을 때만
 		by.tell("smash", [arena.props.find(self), dir])
@@ -128,7 +128,7 @@ func _crush(by: Node3D) -> void:
 
 ## 조각들이 날아간다: 하나는 가장 가까운 사람이 있는 곳으로, 나머지는 흩어진다
 func _burst(by: Node3D, n: int, at: Vector3) -> void:
-	if by is Colossus and by.puppet:
+	if by is Boss and by.puppet:
 		return   # 조각은 방장이 던진 것을 받는다
 	var folk := BossDebris.everyone(arena)
 	folk.sort_custom(func(a, b): return a.global_position.distance_squared_to(at) < b.global_position.distance_squared_to(at))
@@ -167,7 +167,7 @@ func fling_rubble(by: Node3D, land: Vector3) -> bool:
 		return false
 	_rubble.visible = false
 	_rubble.collision_layer = 0
-	if by is Colossus:
+	if by is Boss:
 		if by.puppet:
 			return true
 		by.tell("fling", [arena.props.find(self)])

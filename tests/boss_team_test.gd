@@ -8,7 +8,7 @@ extends SceneTree
 ##  4) 봉인을 부수고 단계를 넘겨 이긴다 → 모두 승리 화면 → 다시 도전 → 이번에는 모두 쓰러져 모두 패배
 ##     leave=1 인 손님은 1단계에서 나간다 → 거상의 체력이 줄고 남은 사람끼리 끝까지 간다
 ##
-## 실행 인자: role=host|guest n=번호 humans=사람 수 via=enet|room leave=1
+## 실행 인자: boss=colossus|imugi role=host|guest n=번호 humans=사람 수 via=enet|room leave=1
 
 var _role := "host"
 var _n := 0
@@ -23,7 +23,7 @@ var _frame := 0
 var _start_ms := 0
 var _joined := false
 var _game: Game
-var _boss: Colossus
+var _boss: Boss
 var _run := 0                    # 몇 번째 도전인가
 var _script := 0                 # 지금 하는 순서
 var _t := 0.0
@@ -36,6 +36,7 @@ var _hurt := 0                   # 거상에게 다친 횟수
 var _drift := 0.0                # 손님: 방장이 보낸 자리와 내 화면 자리의 차이
 var _queue := ["slam", "sweep_low", "stomp", "throw", "charge", "sweep_high"]
 var _shot_dir := ""
+var _kind := "colossus"
 
 
 func _initialize() -> void:
@@ -45,6 +46,7 @@ func _initialize() -> void:
 			continue
 		match kv[0]:
 			"role": _role = kv[1]
+			"boss": _kind = kv[1]
 			"n": _n = int(kv[1])
 			"humans": _humans = int(kv[1])
 			"via": _via = kv[1]
@@ -55,6 +57,8 @@ func _initialize() -> void:
 			"leaves": _leaves = kv[1] == "1"
 			"shots": _shot_dir = kv[1]
 	seed(100 + _n)
+	if _kind == "imugi":
+		_queue = ["bite", "orbs", "bolts", "ram", "coil", "breath"]
 	Game.record_results = false
 	var b := CharacterBuild.preset(["검객", "탱커", "암살자", "검객"][_n])
 	b.name = _name()
@@ -63,7 +67,7 @@ func _initialize() -> void:
 	Game.test_player_build = b
 	var net := Net.link()
 	net.disconnected.connect(func(r: String): _lost = r)
-	var info := {"mode": "boss", "map": "a", "wins": 1, "mix": 0, "diff": "easy", "rules": []}
+	var info := {"mode": "boss", "map": "a", "wins": 1, "mix": 0, "diff": "easy", "rules": [], "boss": _kind}
 	if _role == "host":
 		if _via == "room":
 			net.host_team_room(b, info)
@@ -126,7 +130,7 @@ func _lobby(delta: float) -> bool:
 	_t += delta
 	if _t > 2.0:
 		_t = 0.0
-		_team().start_match({"mode": "boss", "map": "a", "wins": 1, "mix": 0, "diff": "easy"})
+		_team().start_match({"mode": "boss", "map": "a", "wins": 1, "mix": 0, "diff": "easy", "boss": _kind})
 	return false
 
 
@@ -138,13 +142,15 @@ func _begin() -> void:
 	_boss = _game.boss_fight.boss
 	_full = _boss.max_hp
 	var n := _team().humans()
-	if _boss.max_hp != int(2000 * Colossus.PARTY[n].hp):
+	if _boss.max_hp != int(int(_boss.tune.easy.hp) * Boss.PARTY[n].hp):
 		_fail.append("hp %d for %d" % [_boss.max_hp, n])
 	if _boss.puppet != (_role == "guest"):
 		_fail.append("puppet wrong")
 	for b in _game.team_match.bodies:
 		if b != null and b != _game.player and not _game.player.is_ally(b):
 			_fail.append("not on one side")
+	if _boss.kind != _kind:
+		_fail.append("wrong boss %s" % _boss.kind)
 	_boss.phase_changed.connect(func(p: int): _acts.append("phase%d" % p))
 	_boss.seal_broken.connect(func(s: BossSeal): _acts.append(s.id))
 	_boss.died.connect(func(): _acts.append("died"))
@@ -158,6 +164,8 @@ func _begin() -> void:
 			_seen.debris = true
 		elif c is BossDebris.Wave:
 			_seen.wave = true
+		elif c is BossSpark:
+			_seen.spark = true
 		elif c is BossBoulder:
 			_seen.boulder = true)
 	_game.player.attack_received.connect(func(_r: String): _hurt += 1)
@@ -264,7 +272,7 @@ func _after(delta: float) -> bool:
 
 
 func _check_first() -> void:
-	for k in ["a_slam", "a_sweep_low", "a_stomp", "a_throw", "a_charge", "wave", "boulder", "down", "smash", "debris"]:
+	for k in (["a_bite", "a_orbs", "a_bolts", "a_ram", "a_coil", "wave", "spark", "down"] if _kind == "imugi" else ["a_slam", "a_sweep_low", "a_stomp", "a_throw", "a_charge", "wave", "boulder", "down", "smash", "debris"]):
 		if not _seen.has(k):
 			_fail.append("never saw " + k)
 	if _n == 1 and not _seen.has("saved"):
@@ -272,13 +280,13 @@ func _check_first() -> void:
 	if _role == "host" and not _seen.has("saw_fall"):
 		_fail.append("did not see the fall")
 	if _role == "guest":
-		if _drift > 3.0:
+		if _drift > (8.0 if _kind == "imugi" else 3.0):   # 이무기는 훨씬 빠르게 난다
 			_fail.append("drift %.1f" % _drift)
 		if _boss.stats.seals < 4:
 			_fail.append("seals %d" % _boss.stats.seals)
 	if _game.stats.dealt <= 0:
 		_fail.append("dealt nothing")
-	if _leaves and _role == "host" and _boss.max_hp != int(2000 * Colossus.PARTY[_humans - 1].hp):
+	if _leaves and _role == "host" and _boss.max_hp != int(int(_boss.tune.easy.hp) * Boss.PARTY[_humans - 1].hp):
 		_fail.append("hp after leaving %d" % _boss.max_hp)
 
 

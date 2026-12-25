@@ -21,7 +21,7 @@ var _hot := false
 
 ## 조각 하나를 from 에서 to 로 던진다. time 초 뒤에 떨어진다. 함께 하는 보스전이면 방장이 정한 것을 모두가 똑같이 본다
 static func toss(a: Arena, by: Node3D, piece: String, p0: Vector3, p1: Vector3, sec: float, r: float, dmg: int, size := 1.0) -> BossDebris:
-	if by is Colossus:
+	if by is Boss:
 		if by.puppet and not by.replaying:
 			return null
 		by.tell("toss", [piece, p0, p1, sec, r, dmg, size])
@@ -106,7 +106,7 @@ static func hurt(f: Node3D, by: Node3D, dmg: int, at: Vector3, more := {}) -> St
 
 ## 바닥을 훑고 퍼지는 충격파: 뛰어서 넘는다. speed m/s 로 reach 까지
 static func wave(a: Arena, by: Node3D, center: Vector3, reach: float, speed: float, dmg: int) -> void:
-	if by is Colossus:
+	if by is Boss:
 		if by.puppet and not by.replaying:
 			return
 		by.tell("wave", [center, reach, speed, dmg])
@@ -117,7 +117,7 @@ static func wave(a: Arena, by: Node3D, center: Vector3, reach: float, speed: flo
 	w.speed = speed
 	w.damage = dmg
 	a.add_child(w)
-	w.global_position = Vector3(center.x, 0.02, center.z)
+	w.global_position = Vector3(center.x, center.y + 0.02, center.z)
 
 
 class Wave extends Node3D:

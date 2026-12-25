@@ -7,7 +7,7 @@ const GRAVITY := 13.0
 const HIT_R := 1.35
 
 var arena: Arena
-var boss: Colossus
+var boss: Boss
 var to := Vector3.ZERO
 var _vel := Vector3.ZERO
 var _back := false
@@ -16,7 +16,7 @@ var _t := 0.0
 var _life := 6.0
 
 
-static func hurl(a: Arena, by: Colossus, from: Vector3, at: Node3D) -> BossBoulder:
+static func hurl(a: Arena, by: Boss, from: Vector3, at: Node3D) -> BossBoulder:
 	var d := from.distance_to(at.global_position)
 	var sec := clampf(d / 21.0, 0.55, 1.35)
 	var v: Vector3 = at.velocity
@@ -25,7 +25,7 @@ static func hurl(a: Arena, by: Colossus, from: Vector3, at: Node3D) -> BossBould
 	return launch(a, by, from, land, vel, sec)
 
 
-static func launch(a: Arena, by: Colossus, from: Vector3, land: Vector3, vel: Vector3, sec: float) -> BossBoulder:
+static func launch(a: Arena, by: Boss, from: Vector3, land: Vector3, vel: Vector3, sec: float) -> BossBoulder:
 	by.tell("rock", [from, land, vel, sec])
 	var b := BossBoulder.new()
 	b.arena = a

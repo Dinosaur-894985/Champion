@@ -1,7 +1,7 @@
 class_name BossMatch
 extends TeamMatch
 ## 친구와 함께 하는 보스전 한 판 (2~4명, 혼자 시작해도 된다). 방과 연결, 친구 몸을 맞추는 것은 2대2(TeamMatch)와 같다.
-##  다른 점: 모두 한편이고 빈자리에 AI 가 앉지 않는다. 상대는 거상 하나 (BossNet 이 맞춘다).
+##  다른 점: 모두 한편이고 빈자리에 AI 가 앉지 않는다. 상대는 보스 하나 (BossNet 이 맞춘다).
 ##  쓰러지면 친구가 곁에 3초 서 있어 일으켜 준다. 아무도 못 오면 25초 뒤에 혼자 일어나고, 단계가 바뀌면 모두 일어난다.
 ##  모두 한꺼번에 쓰러져 있으면 진다 (방장이 정한다).
 
@@ -174,7 +174,7 @@ func _on_seat_left(seat: int) -> void:
 	var b := body_at(seat)
 	if b == null:
 		return
-	game.hud.show_event("%s 님이 나갔어요. 남은 사람 수에 맞춰 거상이 약해져요" % b.get_meta("title", "친구"), Color(1.0, 0.75, 0.45))
+	game.hud.show_event("%s 님이 나갔어요. %s" % [b.get_meta("title", "친구"), BossBook.of(fight.kind).weaker], Color(1.0, 0.75, 0.45))
 	if b is NetDuelist:
 		(b as NetDuelist).net_die()
 	if boss_net.host and not fight.boss.dead:

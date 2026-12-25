@@ -34,7 +34,7 @@ func setup(team: TeamNet) -> void:
 			col.add_child(_card(team, seat, TeamStrip.ALLY if us else UiStyle.FOE))
 
 
-## 보스전: 넷이 모두 한편. 빈자리는 비운 채 싸우고, 거상의 체력이 사람 수에 맞춰진다
+## 보스전: 넷이 모두 한편. 빈자리는 비운 채 싸우고, 보스의 체력이 사람 수에 맞춰진다
 func _setup_boss(team: TeamNet) -> void:
 	var col := VBoxContainer.new()
 	col.add_theme_constant_override("separation", 8)
@@ -106,7 +106,7 @@ func _line(text: String, font_size: int, color: Color) -> Label:
 ## 손님에게 보여 줄 경기 설정 한 줄 (방장이 고른다)
 static func rules_text(s: Dictionary) -> String:
 	if str(s.get("mode", "")) == "boss":
-		return "거대 보스전   ·   난이도  " + str(Duelist.DIFFICULTY_NAMES.get(str(s.get("diff", "normal")), "보통"))
+		return "거대 보스전   ·   %s   ·   난이도  " % BossBook.of(str(s.get("boss", ""))).title + str(Duelist.DIFFICULTY_NAMES.get(str(s.get("diff", "normal")), "보통"))
 	var m := str(s.get("map", "a"))
 	return "%s   ·   맵  %s   ·   %s   ·   AI  %s" % [Game.TEAM_MODES.get(str(s.get("mode", "duel")), ""), "랜덤" if m == "random" else Arena.map_name(m),
 			Game.ROUND_NAMES.get(int(s.get("wins", 2)), ""), Duelist.DIFFICULTY_NAMES.get(str(s.get("diff", "normal")), "보통")]

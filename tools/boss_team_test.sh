@@ -1,5 +1,6 @@
 #!/bin/sh
 # 함께 하는 보스전 점검: 같은 컴퓨터에서 게임을 여러 개 띄워 거상 하나와 싸운다 (tests/boss_team_test.gd).
+#   BOSS=colossus (기본) / imugi
 #   HUMANS=2 (기본): 사람 수 (2~4)
 #   VIA=enet (기본) / VIA=room : 방 코드 + WebRTC
 #   LEAVE=1 : 마지막 손님이 싸우는 도중 나간다 (거상의 체력이 남은 사람 수에 맞게 줄고 끝까지 가는지)
@@ -13,7 +14,7 @@ SIG=${SIG:-9137}
 LEAVE=${LEAVE:-0}
 OUT=$(mktemp -d)
 FILTER='Parameter "(m|material)" is null|mesh_get_surface_count|material_get_instance_shader_parameters'
-ARGS="via=$VIA port=$PORT humans=$HUMANS leaves=$LEAVE signal=ws://127.0.0.1:$SIG/peerjs codefile=$OUT/code.txt"
+ARGS="boss=${BOSS:-colossus} via=$VIA port=$PORT humans=$HUMANS leaves=$LEAVE signal=ws://127.0.0.1:$SIG/peerjs codefile=$OUT/code.txt"
 if [ "$VIA" = "room" ]; then
   $GODOT --headless -s res://tests/signal_server.gd -- port=$SIG seconds=240 > "$OUT/signal.txt" 2>&1 &
   SIGPID=$!

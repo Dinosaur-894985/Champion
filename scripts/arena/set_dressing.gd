@@ -29,6 +29,7 @@ const KIT := {
 	"rail": {"foot": [], "post": "", "flags": []},    # 열차·시계탑은 자기 조각(RailLayout, ClockLayout)이 직접 꾸민다
 	"clock": {"foot": [], "post": "", "flags": []},
 	"altar": {"foot": [], "post": "", "flags": []},   # 거상의 제단도 자기 조각(ColossusLayout)이 꾸민다
+	"spire": {"foot": [], "post": "", "flags": []},   # 승천의 탑도 자기 조각(SpireLayout)
 	"snow": {"foot": ["stone_lantern", "crate", "ice", "pot"], "post": "paper_lantern", "flags": ["coral", "gold", "teal", "paper"]},
 }
 

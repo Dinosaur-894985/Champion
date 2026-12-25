@@ -24,6 +24,7 @@ const SCENES := [
 	["f 1v3", "duel", "f", 3],
 	["practice", "practice", "", 0],
 	["boss", "boss", "boss", 0],
+	["imugi", "boss", "boss", 0],
 ]
 
 ## 한도: 내장 그래픽 노트북·웹에서도 60fps 를 지키려고 잡은 값
@@ -87,7 +88,8 @@ func _next() -> void:
 	Game.current_squad = []
 	Game.squad_size = s[3]
 	Game.test_practice_map = s[1] == "practice"
-	BossFight.seen_intro = true
+	BossFight.seen_intro = {"colossus": true, "imugi": true}
+	BossBook.choose("imugi" if s[0] == "imugi" else "colossus")
 	Game.map_choice = s[2] if Arena.MAPS.has(s[2]) else "a"
 	Game.next_mode = s[1]
 	_game = GAME.instantiate()

@@ -1,5 +1,5 @@
 class_name ColossusRig
-extends Node3D
+extends BossRig
 ## 거상의 몸: 블렌더 조각(assets/arena/colossus.glb)을 관절마다 이어 붙이고, '자세'(Dictionary) 하나로 온몸을 움직인다.
 ## 뼈대 애니메이션 파일은 없다. 손목과 발목이 있을 자리를 정하면 팔꿈치와 무릎은 저절로 접힌다 (두 마디 IK).
 ##   앞은 +Z, 왼쪽은 +X, 바닥은 y 0. 모든 자리는 거상 기준 (m), 각도는 도.
@@ -15,51 +15,31 @@ const FORE := 2.0
 const ANKLE := 0.55
 const SHOULDER := Vector3(1.72, 2.12, 0.0)     # 허리 기준
 const HIP_SIDE := 0.62
-const GHOST := Decoy.LAYER                     # 맞기만 하고 몸을 막지 않는 층
-const SOLID := 1 | 2
+const POSE_KEYS := ["hip", "hr", "cr", "hd", "l", "r", "fl", "fr"]   # 온라인으로 보내는 차례
 
 ## 서 있는 자세: 무릎과 허리를 펴고 가슴을 내민 채, 팔은 몸 옆에 늘어뜨리고 고개만 숙여 내려다본다
 const REST := {"hip": Vector3(0, 0.56, 0), "hr": Vector3(-1, 0, 0), "cr": Vector3(-3, 0, 0), "hd": Vector3(12, 0, 0),
 	"l": Vector3(2.5, 2.85, 0.3), "r": Vector3(-2.5, 2.85, 0.3)}
 
 
-## 몸 조각 하나. 맞으면 보스에게 알린다 (갑옷이라 조금만 다친다)
-class Part extends AnimatableBody3D:
-	var boss: Node3D
-	var part := ""
-
-	func take_hit(info: Dictionary, dir: Vector3, attacker: Node3D = null) -> String:
-		return boss.part_hit(self, info, dir, attacker) if boss else "none"
-
-	func set_solid(on: bool) -> void:
-		var l := ColossusRig.SOLID if on else ColossusRig.GHOST
-		if collision_layer != l and collision_layer != 0:
-			collision_layer = l
-
-
-var boss: Node3D
-var parts := {}                  # 이름 -> Part
-var mats := {}
-var glow: StandardMaterial3D     # 봉인 결의 빛 (단계마다 색이 짙어진다)
 var pose := {}
-var _xf := {}                    # 이름 -> 거상 기준 자리 (이번 틀)
 
 
 func setup(who: Node3D) -> void:
 	boss = who
 	_make_mats()
-	_part("pelvis", [["pelvis"]], [[Vector3(2.0, 1.2, 1.4), Vector3(0, -0.2, 0)]])
-	_part("torso", [["torso"]], [[Vector3(2.0, 1.1, 1.4), Vector3(0, 0.45, 0)], [Vector3(3.2, 1.65, 1.9), Vector3(0, 1.75, 0)]])
-	_part("head", [["head"]], [[Vector3(1.2, 1.35, 1.2), Vector3(0, 0.7, 0)]])
+	_part(KIT, "pelvis", [["pelvis"]], [[Vector3(2.0, 1.2, 1.4), Vector3(0, -0.2, 0)]])
+	_part(KIT, "torso", [["torso"]], [[Vector3(2.0, 1.1, 1.4), Vector3(0, 0.45, 0)], [Vector3(3.2, 1.65, 1.9), Vector3(0, 1.75, 0)]])
+	_part(KIT, "head", [["head"]], [[Vector3(1.2, 1.35, 1.2), Vector3(0, 0.7, 0)]])
 	for s in ["l", "r"]:
 		var side := 1.0 if s == "l" else -1.0
-		_part("upper_" + s, [["upperarm"], ["pauldron", Transform3D(Basis.from_scale(Vector3(side, 1, 1)), Vector3.ZERO)]],
+		_part(KIT, "upper_" + s, [["upperarm"], ["pauldron", Transform3D(Basis.from_scale(Vector3(side, 1, 1)), Vector3.ZERO)]],
 				[[Vector3(0.9, 1.9, 0.9), Vector3(0, -0.95, 0)], [Vector3(1.6, 1.2, 1.7), Vector3(side * 0.15, 0.0, 0)]])
-		_part("fore_" + s, [["forearm"], ["fist", Transform3D(Basis(), Vector3(0, -FORE, 0))]],
+		_part(KIT, "fore_" + s, [["forearm"], ["fist", Transform3D(Basis(), Vector3(0, -FORE, 0))]],
 				[[Vector3(1.15, 2.0, 1.15), Vector3(0, -1.0, 0)], [Vector3(1.2, 1.1, 1.2), Vector3(0, -2.45, 0.1)]])
-		_part("thigh_" + s, [["thigh"]], [[Vector3(1.0, 1.6, 1.1), Vector3(0, -0.85, 0)]])
-		_part("shin_" + s, [["shin"]], [[Vector3(1.15, 1.6, 1.25), Vector3(0, -0.75, 0)]])
-		_part("foot_" + s, [["foot"]], [[Vector3(1.25, 0.6, 2.1), Vector3(0, -0.25, 0.2)]])
+		_part(KIT, "thigh_" + s, [["thigh"]], [[Vector3(1.0, 1.6, 1.1), Vector3(0, -0.85, 0)]])
+		_part(KIT, "shin_" + s, [["shin"]], [[Vector3(1.15, 1.6, 1.25), Vector3(0, -0.75, 0)]])
+		_part(KIT, "foot_" + s, [["foot"]], [[Vector3(1.25, 0.6, 2.1), Vector3(0, -0.25, 0.2)]])
 	pose = stand_pose()
 	apply(pose)
 
@@ -89,28 +69,6 @@ func _make_mats() -> void:
 	glow.emission = Color(1.0, 0.50, 0.14)
 	glow.emission_energy_multiplier = 2.2
 	mats.c_glow = glow
-
-
-func _part(name_: String, meshes: Array, shapes: Array) -> void:
-	var b := Part.new()
-	b.name = name_
-	b.part = name_
-	b.boss = boss
-	b.sync_to_physics = false
-	b.collision_layer = SOLID
-	b.collision_mask = 0
-	b.add_to_group("boss_part")
-	for m in meshes:
-		ArenaKit.put(KIT, b, m[0], mats, m[1] if m.size() > 1 else Transform3D.IDENTITY)
-	for sh in shapes:
-		var c := CollisionShape3D.new()
-		var bx := BoxShape3D.new()
-		bx.size = sh[0]
-		c.shape = bx
-		c.position = sh[1]
-		b.add_child(c)
-	add_child(b)
-	parts[name_] = b
 
 
 ## 팔이나 다리를 딛을 수 있게(단단하게) / 지나갈 수 있게(맞기만)
@@ -197,13 +155,24 @@ func apply(p: Dictionary) -> void:
 		(parts[k] as Node3D).transform = _xf[k]
 
 
-## 조각 기준 점의 세상 자리
-func at(part: String, local: Vector3) -> Vector3:
-	return global_transform * ((_xf[part] as Transform3D) * local)
+func net_pose() -> PackedFloat32Array:
+	var out := PackedFloat32Array()
+	for k in POSE_KEYS:
+		var v: Vector3 = pose[k]
+		out.append_array([v.x, v.y, v.z])
+	return out
 
 
-func part_xf(part: String) -> Transform3D:
-	return global_transform * (_xf[part] as Transform3D)
+func pose_size() -> int:
+	return POSE_KEYS.size() * 3
+
+
+func take_net_pose(pa: PackedFloat32Array, pb: PackedFloat32Array, k: float) -> void:
+	var p := {}
+	for n in POSE_KEYS.size():
+		var o := n * 3
+		p[POSE_KEYS[n]] = Vector3(pa[o], pa[o + 1], pa[o + 2]).lerp(Vector3(pb[o], pb[o + 1], pb[o + 2]), k)
+	apply(p)
 
 
 func fist_at(s: String) -> Vector3:

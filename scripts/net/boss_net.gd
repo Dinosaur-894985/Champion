@@ -14,7 +14,7 @@ const EVERY := 4                 # 물리 프레임(초당 120번) 네 번에 �
 const BUFFER := 38.0             # 모습 한 장 간격보다 조금 더 늦게 그린다 (밀리초)
 const MAX_HIT := 2500            # 손님이 한 번에 줄 수 있는 가장 큰 피해
 
-var boss: Colossus
+var boss: Boss
 var link: BossMatch
 var host := false
 var _tick := 0
@@ -26,7 +26,7 @@ var _slows := {}                 # 자리 -> 그 사람이 건 시간 감속
 var _told_slow := 1.0
 
 
-func setup(b: Colossus, l: BossMatch, is_host: bool) -> void:
+func setup(b: Boss, l: BossMatch, is_host: bool) -> void:
 	boss = b
 	link = l
 	host = is_host
@@ -101,7 +101,7 @@ func got_event(m: Dictionary) -> void:
 
 func got_state(s: Array) -> void:
 	if s.size() != 16 or not (s[14] is PackedInt32Array) or s[14].size() != boss.seals.size() \
-			or not (s[15] is PackedFloat32Array) or s[15].size() != Colossus.POSE_KEYS.size() * 3:
+			or not (s[15] is PackedFloat32Array) or s[15].size() != boss.rig.pose_size():
 		return
 	var sent := float(s[1])
 	_clock.push(sent, Net.now_ms(), Vector3.ZERO, Vector3.ZERO, 0.0)

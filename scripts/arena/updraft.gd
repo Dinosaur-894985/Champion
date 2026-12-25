@@ -10,6 +10,7 @@ const LIFT := 16.0           # 중력을 이기고 더하는 힘 (m/s²)
 
 var top := 10.0
 var fighters: Array = []
+var skip: Array = []         # 지금은 띄우지 않을 몸 (이무기 등에 탄 사람)
 var _rings: Array[MeshInstance3D] = []
 var _streaks: Node3D
 var _t := 0.0
@@ -93,7 +94,7 @@ func _physics_process(delta: float) -> void:
 		return
 	var base := global_position.y
 	for f in fighters:
-		if not is_instance_valid(f):
+		if not is_instance_valid(f) or skip.has(f):
 			continue
 		var body := f as CharacterBody3D
 		if bool(body.get("dead")):
