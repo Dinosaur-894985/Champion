@@ -6,6 +6,7 @@ on:
   pull_request:
     paths:
       - "scripts/update/**"
+      - "scripts/ui/update_*.gd"
       - "tests/update_test.gd"
       - "tools/write_version.gd"
       - "export_presets.cfg"
@@ -81,3 +82,25 @@ jobs:
           if ((Get-Content (Join-Path $dir "내 파일.txt")) -ne "그대로") { throw "플레이어 파일이 바뀜" }
           if ((Get-ChildItem -Recurse -File $dir).Count -ne 4) { throw "찌꺼기 파일이 남음" }
           Write-Host "WINDOWS UPDATE => OK"
+
+      # 위는 이 컴퓨터 안의 파일로 한 것. 이번엔 진짜 Releases 에서 확인·받기·바꾸기까지 (인증서, 주소 넘겨주기)
+      - name: 진짜 다운로드 주소에서 업데이트하기
+        shell: pwsh
+        run: |
+          $dir = Join-Path $env:RUNNER_TEMP "진짜 업데이트"
+          Expand-Archive srv/BoundDuelist-Windows.zip $dir
+          $exe = Join-Path $dir "BoundDuelist.exe"
+          $before = (Get-FileHash $exe).Hash
+          Start-Process $exe -ArgumentList "--headless -- update_test=https://github.com/dinosaur-894985/champion/releases/download/latest/"
+          $ok = $false
+          foreach ($i in 1..75) {
+            Start-Sleep 2
+            $p = Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -like "*진짜 업데이트*" }
+            if (($p.CommandLine -match " updated") -and -not (Test-Path (Join-Path $dir "BoundDuelist_update"))) { $ok = $true; break }
+          }
+          Write-Host "$($i * 2)s"; $p | ForEach-Object { Write-Host $_.ProcessId $_.CommandLine }
+          Get-Process | Where-Object { $_.Path -like "*진짜 업데이트*" } | Stop-Process
+          Get-ChildItem "$env:APPDATA/Godot/app_userdata/Bound Duelist/logs" -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "=== $($_.Name)"; Get-Content $_ | Select-Object -Last 15 }
+          if (-not $ok) { throw "진짜 주소에서 업데이트하지 못함" }
+          if ((Get-FileHash $exe).Hash -eq $before) { throw "exe 가 안 바뀜" }
+          Write-Host "REAL UPDATE => OK"
