@@ -15,6 +15,7 @@ const C_STONE2 := Color(0.74, 0.69, 0.62)
 const C_ROCK := Color(0.52, 0.46, 0.42)
 const C_LEAF := Color(0.36, 0.60, 0.38)
 
+const UPDATE_STATUS := preload("res://scripts/ui/update_status.gd")
 const UPDATE_CARD := preload("res://scripts/ui/update_card.gd")
 const LOGO := "res://assets/ui/logo.png"
 
@@ -202,14 +203,12 @@ func _ready() -> void:
 	slot_row.add_theme_constant_override("separation", 10)
 	right.add_child(slot_row)
 
-	# 왼쪽 아래: 버전 번호 (친구와 같은 버전인지 볼 때), 위쪽 가운데: 새 버전 알림 (Windows 앱만)
-	var ver := _label(GameUpdater.node.version_text(), 14, C_NAVY)
-	ver.add_theme_constant_override("outline_size", 0)
+	# 왼쪽 아래: 버전 번호와 업데이트 확인 버튼, 위쪽 가운데: 새 버전 알림 (Windows 앱만)
+	var ver := UPDATE_STATUS.new()
 	ver.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
 	ver.offset_left = 24
-	ver.offset_top = -36
+	ver.offset_top = -50
 	ver.offset_bottom = -14
-	ver.modulate.a = 0.7
 	add_child(ver)
 	var card := UPDATE_CARD.new()
 	card.set_anchors_preset(Control.PRESET_TOP_LEFT)

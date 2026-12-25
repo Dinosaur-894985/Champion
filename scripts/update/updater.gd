@@ -26,14 +26,18 @@ const EXE_NAME := "BoundDuelist.exe"
 const WORK_DIR := "BoundDuelist_update"
 ## 이 시간(초) 동안 한 조각도 못 받으면 끊긴 것으로 본다
 const STALL := 30.0
-## 처음 화면으로 돌아올 때 다시 확인하는 간격(초)
-const RECHECK := 1800.0
+## 처음 화면에 있는 동안 다시 확인하는 간격(초). 켜 둔 채 새 버전이 나와도 알 수 있게
+const RECHECK := 600.0
+## 확인하지 못했을 때(켜자마자 인터넷이 아직 안 붙었거나 등) 다시 해 보는 간격(초)
+const RETRY := 20.0
 ## 옛 게임이 꺼지기를 기다리는 시간(초)
 const WAIT_EXIT := 60.0
 
 var state := State.IDLE
 var remote := {}          # version.json 내용 {build, size, sha256, notes}
 var error := ""
+## 마지막 확인을 못 했으면 그 까닭 (처음 화면 왼쪽 아래에 보여 준다), 했으면 ""
+var check_error := ""
 ## 점검용으로 바꿀 수 있는 것들
 var base_url := RELEASE_URL
 var local_build := 0
@@ -41,6 +45,7 @@ var game_dir := ""
 
 var _http: HTTPRequest
 var _checked_at := -INF
+var _dismissed := 0           # '나중에' 를 누른 버전. 더 새 버전이 나올 때까지 알림 칸을 띄우지 않는다
 var _download_after_check := false
 var _got := 0
 var _got_at := 0.0
@@ -77,6 +82,11 @@ func _ready() -> void:
 	set_process(false)
 	if supported():
 		_clean_up()
+		var timer := Timer.new()
+		timer.wait_time = 5.0
+		timer.timeout.connect(func(): if _at_home(): check())
+		add_child(timer)
+		timer.start()
 
 
 func _exit_tree() -> void:
@@ -92,11 +102,24 @@ func version_text() -> String:
 	return "버전 %d" % local_build if local_build > 0 else ""
 
 
-## 처음 화면이 열릴 때마다 부른다. 새 버전이 있는지 조용히 확인한다 (인터넷이 없으면 아무 일도 없음)
+## 처음 화면이 열릴 때와 열려 있는 동안 부른다. 때가 됐으면 새 버전이 있는지 확인한다
 func check() -> void:
-	if not supported() or state != State.IDLE or _now() - _checked_at < RECHECK:
+	if not supported() or state != State.IDLE or _now() - _checked_at < (RECHECK if check_error == "" else RETRY):
 		return
 	_request_version()
+
+
+## 처음 화면 왼쪽 아래 버튼: 기다리지 않고 바로 확인. 이미 새 버전을 아는데 '나중에' 를 눌렀던 것이면 알림을 다시 띄운다
+func check_now() -> void:
+	if not supported() or state != State.IDLE:
+		return
+	_dismissed = 0
+	_request_version()
+
+
+## 새 버전이 있는 걸 안다
+func has_newer() -> bool:
+	return int(remote.get("build", 0)) > local_build
 
 
 ## '지금 업데이트' / '다시 하기'
@@ -109,10 +132,11 @@ func start() -> void:
 		_request_version()
 
 
-## '나중에' / '확인': 이번에 켜 둔 동안은 다시 묻지 않는다
+## '나중에' / '확인': 이번에 켜 둔 동안은 같은 버전으로 다시 묻지 않는다
 func dismiss() -> void:
 	if state in [State.AVAILABLE, State.FAILED, State.DONE]:
-		_checked_at = INF if state != State.DONE else -INF
+		if state != State.DONE:
+			_dismissed = int(remote.get("build", 0))
 		_set_state(State.IDLE)
 		check()
 
@@ -172,13 +196,16 @@ func _on_version(result: int, code: int, _headers: PackedStringArray, body: Pack
 		info = JSON.parse_string(body.get_string_from_utf8())
 	if not info is Dictionary or int(info.get("build", 0)) <= 0 or int(info.get("size", 0)) <= 0 \
 			or str(info.get("sha256", "")).length() != 64:
+		check_error = "인터넷 %d·%d" % [result, code]
+		push_warning("업데이트 확인 실패: 결과 %d, 응답 %d" % [result, code])
 		if wanted:
 			_fail("새 버전 정보를 받지 못했어요. 인터넷 연결을 확인해 주세요")
 		else:
 			_set_state(State.IDLE)
 		return
 	remote = info
-	if int(remote.build) <= local_build:
+	check_error = ""
+	if not has_newer() or (int(remote.build) == _dismissed and not wanted):
 		_set_state(State.IDLE)
 	elif wanted:
 		_download()
