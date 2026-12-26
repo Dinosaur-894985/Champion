@@ -95,6 +95,15 @@ func _reset(at: Vector3, phase := 1) -> void:
 	await _wait(0.5)
 
 
+## 발이 닿을 때까지 기다린다 (길어야 8초). 공중에 뜬 순간에 재면 헛실패한다.
+## 떨어지다 발코니 끝을 붙잡으면 3.5초 매달렸다 놓치고, 폭풍에 닿아 다시 올라오기까지 오래 걸린다
+func _land() -> void:
+	for i in 120 * 8:
+		if p.is_on_floor():
+			return
+		await physics_frame
+
+
 func _face(at: Vector3) -> void:
 	p.look_at(Vector3(at.x, p.global_position.y, at.z))
 	p.head.rotation.x = 0.0
@@ -153,12 +162,16 @@ func _map() -> void:
 				ok = true
 				break
 		_check("바람 기둥으로 %d층까지 (%d도)" % [it[1], int(it[0])], ok, "y %.1f" % p.global_position.y)
-	# 나선 돌판: 위에 서서 함께 오르내린다
+	# 나선 돌판: 위에 서서 함께 오른다. 앞 점검이 걸린 시간에 따라 돌판 자리가 달라지면
+	# 꼭대기에서 되돌아오거나(처음 높이와 같음) 내려가는 돌판을 놓쳐 헛실패하므로, 늘 오르기 시작한 때로 맞춘다
+	await _reset(Vector3(0, 0.1, 13))
+	sp._t = (ceilf(sp._t / sp.PLATE_TIME) + 0.15) * sp.PLATE_TIME
+	await _wait(0.2)
 	await _reset(sp.plates[0].global_position + Vector3.UP * 0.1)
 	var y0 := p.global_position.y
 	await _wait(6.0)
 	var off := p.global_position.distance_to(sp.plates[0].global_position)
-	_check("나선 돌판이 사람을 싣고 돈다", off < 1.5 and absf(p.global_position.y - y0) > 1.0, "%.1f m 어긋남, y %.1f → %.1f" % [off, y0, p.global_position.y])
+	_check("나선 돌판이 사람을 싣고 돈다", off < 1.5 and p.global_position.y - y0 > 1.0, "%.1f m 어긋남, y %.1f → %.1f" % [off, y0, p.global_position.y])
 	# 아이템 자리는 떠 있는 바위
 	_check("아이템 자리 여섯", _game.arena.pickup_spots().size() == 6)
 
@@ -172,6 +185,7 @@ func _storm() -> void:
 			await _reset(Vector3(at.x, sp.LEVELS[ph] + 1.5, at.z), ph)
 			var hp := p.hp
 			await _wait(3.2)
+			await _land()
 			var t := sp.tier_of(p.global_position)
 			_check("%d단계 폭풍에 빠지면 남은 층으로 (%d, %d)" % [ph, at.x, at.z], p.is_on_floor() and p.global_position.y > sp.level + 1.0, "y %.1f 층 %d 피해 %d" % [p.global_position.y, t, hp - p.hp])
 	await _reset(Vector3(0, 0.1, 13))
@@ -289,6 +303,7 @@ func _ride() -> void:
 	_check("날아오른 등에 탄 채 함께 난다", far > 12.0 and held > 240, "%.0f m, %.1f초" % [far, held / 120.0])
 	_check("오래 타면 몸을 뒤튼다", b.attack == "shake", b.attack)
 	await _wait(5.0)
+	await _land()
 	_check("떨어지면 폭풍이나 층 위로 돌아온다", p.is_on_floor() and p.global_position.y > sp.level, "y %.1f" % p.global_position.y)
 
 
