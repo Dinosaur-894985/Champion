@@ -1,0 +1,52 @@
+<!doctype html><html><head><meta charset="utf-8"><style>
+@font-face{font-family:Anton;src:url(Anton-Regular.ttf)}
+@font-face{font-family:Chakra;src:url(ChakraPetch-Bold.ttf)}
+html,body{margin:0;background:transparent}body.dark{background:#0f1830}body.light{background:#f4e9d8}
+svg{display:block}
+</style></head><body>
+<svg id="logo" width="1600" height="900" viewBox="0 0 1600 900" xmlns="http://www.w3.org/2000/svg">
+<defs>
+  <g id="word" font-family="Anton" font-size="300" fill="#f7f3ea"></g>
+  <clipPath id="top"><polygon id="ct" points=""/></clipPath>
+  <clipPath id="bot"><polygon id="cb" points=""/></clipPath>
+</defs>
+<g id="art"></g>
+</svg>
+<script>
+const NS='http://www.w3.org/2000/svg';
+function el(t,a,p){const e=document.createElementNS(NS,t);for(const k in a)e.setAttribute(k,a[k]);(p||document.getElementById('art')).appendChild(e);return e}
+document.fonts.ready.then(()=>{
+ const W=document.getElementById('word');
+ const BASE=560, CAP=219, GAP=30, SW=60;
+ const R=(CAP-SW)/2;
+ let x=0; const parts=[];
+ for(const ch of ['B','O','U','N','D']){
+   if(ch==='O'){parts.push({ring:true,x:x}); x+=2*R+SW+GAP; continue}
+   const t=el('text',{x:x,y:BASE},W); t.textContent=ch; const w=t.getComputedTextLength(); parts.push({t,x}); x+=w+GAP;
+ }
+ const total=x-GAP, off=(1600-total)/2-50;
+ for(const p of parts){ if(p.ring){ el('circle',{cx:off+p.x+R+SW/2,cy:BASE-CAP/2,r:R,fill:'none',style:'stroke:var(--ring);stroke-width:var(--rw)'},W); window.RX=off+p.x+R+SW/2;} else p.t.setAttribute('x',off+p.x)}
+ window.L=off; window.Rt=off+total;
+ // 벤 자리: 가운데를 조금 위로 비스듬히
+ const y0=BASE-CAP*0.32, k=-0.16, h=14; // 왼쪽 끝 높이, 기울기, 틈 반쪽
+ const yy=xx=>y0+k*(xx-off);
+ const A=xx=>yy(xx);
+ document.getElementById('ct').setAttribute('points',`0,0 1600,0 1600,${A(1600)-h} 0,${A(0)-h}`);
+ document.getElementById('cb').setAttribute('points',`0,${A(0)+h} 1600,${A(1600)+h} 1600,900 0,900`);
+ const art=document.getElementById('art');
+ const g1=el('g',{'clip-path':'url(#top)',transform:'translate(-24,-8)'}), g2=el('g',{'clip-path':'url(#bot)',transform:'translate(24,8)'});
+ for(const g of [g1,g2]){ el('use',{href:'#word',stroke:'#13224a','stroke-width':36,'stroke-linejoin':'round',style:'--ring:#13224a;--rw:96px'},g); }
+ for(const g of [g1,g2]){ el('use',{href:'#word',style:'--ring:#f7f3ea;--rw:60px'},g); }
+ // 칼날 빛 (틈 따라, 오른쪽으로 길게 빠진다)
+ {const x1=off+total+24,x2=off+total+190; el('path',{d:`M${x1},${A(x1)-7} L${x2},${A(x2)} L${x1},${A(x1)+7} Z`,fill:'#ff5a46'});
+ const x3=off-40,x4=off-150; el('path',{d:`M${x3},${A(x3)-4} L${x4},${A(x4)} L${x3},${A(x3)+4} Z`,fill:'#ff5a46',opacity:.8});}
+ // 고리에 매달린 줄 → DUELIST 밑으로 이어진다
+ const rb=BASE+4, rx=window.RX;
+ const dy=BASE+120;
+ el('path',{d:`M${rx},${rb-10} C${rx-10},${rb+70} ${rx+40},${dy-30} ${rx+140},${dy-28}`,fill:'none',stroke:'#13224a','stroke-width':24,'stroke-linecap':'round'});
+ el('path',{d:`M${rx},${rb-10} C${rx-10},${rb+70} ${rx+40},${dy-30} ${rx+140},${dy-28}`,fill:'none',stroke:'#3fd6e6','stroke-width':9,'stroke-linecap':'round','stroke-dasharray':'2 15'});
+ const d1=el('text',{x:off+total+6,y:dy,'font-family':'Chakra','font-size':84,'letter-spacing':26,'text-anchor':'end',fill:'#13224a',stroke:'#13224a','stroke-width':22,'stroke-linejoin':'round'});d1.textContent='DUELIST';
+ const d2=el('text',{x:off+total+6,y:dy,'font-family':'Chakra','font-size':84,'letter-spacing':26,'text-anchor':'end',fill:'#3fd6e6'});d2.textContent='DUELIST';
+ document.body.dataset.ready=1;
+});
+</script></body></html>
