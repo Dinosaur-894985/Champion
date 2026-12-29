@@ -49,6 +49,9 @@ var _remote := ""                 # 상대의 소개 서버 이름
 var _ws := WebSocketPeer.new()
 var _ws_open := false
 var _open_t := 0.0                # 소개 서버에 붙기 시작한 뒤 지난 시간 (OPEN 받기 전)
+var _wait_total := 0.0            # 처음 붙을 때 다시 시도한 것까지 합친 시간 (OPEN_TIMEOUT 과 견준다)
+var _retry_t := -1.0              # 처음 붙다가 끊겼다: 이만큼 뒤 다시 붙는다
+const RETRY_EVERY := 2.0
 var _rtc: WebRTCMultiplayerPeer
 var _conn: WebRTCPeerConnection
 var _hb := 0.0
@@ -298,10 +301,13 @@ func _random(n: int) -> String:
 	return s
 
 
-func _open_ws() -> void:
+func _open_ws(retry := false) -> void:
 	_ws = WebSocketPeer.new()
 	_ws_open = false
 	_open_t = 0.0
+	if not retry:
+		_wait_total = 0.0
+		_retry_t = -1.0
 	var url := "%s?key=%s&id=%s&token=%s" % [server_url, KEY, _my_id, _random(12).to_lower()]
 	# 소개 서버는 Cloudflare 뒤에 있어서, 브라우저 같은 머리말(User-Agent·Origin)이 없으면 문을 닫을 수 있다.
 	# 웹 버전은 브라우저가 알아서 붙이고(여기 값은 무시됨), Windows 앱은 직접 붙인다.
@@ -390,14 +396,22 @@ func _process(delta: float) -> void:
 	if _reopen_t >= 0.0:
 		_reopen_later(delta)
 		return
+	if _retry_t >= 0.0:
+		# 잠든 무료 서버는 깨는 동안 접속을 끊어 버리기도 한다 ([-1]): 잠깐 쉬고 같은 이름으로 다시 붙는다
+		_retry_t -= delta
+		_wait_total += delta
+		if _retry_t < 0.0:
+			_open_ws(true)
+		return
 	_ws.poll()
 	var st := _ws.get_ready_state()
 	if not _ws_open and st != WebSocketPeer.STATE_CLOSED:
-		var before := _open_t
+		var before := _wait_total
 		_open_t += delta
-		if before < WAKE_HINT and _open_t >= WAKE_HINT:
+		_wait_total += delta
+		if before < WAKE_HINT and _wait_total >= WAKE_HINT:
 			status.emit("서버를 깨우는 중이에요 (처음엔 1분쯤 걸려요)")
-		if _open_t > OPEN_TIMEOUT:
+		if _open_t > OPEN_TIMEOUT or (not _opened and _wait_total > OPEN_TIMEOUT):
 			if _opened:
 				_ws.close()
 				_reopen_later(0.0)
@@ -434,6 +448,12 @@ func _process(delta: float) -> void:
 			_closed_tries += 1
 			_slot += 1
 			_claim()
+			return
+		if not _ws_open and _wait_total < OPEN_TIMEOUT:
+			if _wait_total < WAKE_HINT:
+				_wait_total = WAKE_HINT   # 바로 "깨우는 중" 을 보인다
+				status.emit("서버를 깨우는 중이에요 (처음엔 1분쯤 걸려요)")
+			_retry_t = RETRY_EVERY
 			return
 		var why := "" if _ws_open else " [%d]" % _ws.get_close_code()   # 붙기 전에 닫혔으면 원인 번호를 함께 보인다
 		_fail("소개 서버와 연결이 끊겼어요 (인터넷 연결을 확인해 주세요)%s" % why)
